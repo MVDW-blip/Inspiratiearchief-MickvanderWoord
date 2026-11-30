@@ -428,6 +428,21 @@ window.COLLECTIONS = [
     "images": []
   },
   {
+    "slug": "dag17",
+    "page": "24days",
+    "title": "dag 17",
+    "question": "",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag17/IMG_1445.jpg",
+      "dag17/IMG_1449-2.jpg",
+      "dag17/IMG_1450.jpg",
+      "dag17/test.jpg"
+    ],
+    "links": []
+  },
+  {
     "slug": "dag16",
     "page": "24days",
     "title": "dag 16",
@@ -859,18 +874,6 @@ window.COLLECTIONS = [
         "url": "https://intelpoint.co/insights/venezuela-saudi-arabia-and-iran-hold-over-50-of-the-worlds-1-57-trillion-barrels-in-recoverable-crude-oil-reserves-with-nigeria-among-top-10/",
         "image": "images/links/intelpoint-oil.jpg"
       }
-    ]
-  },
-  {
-    "slug": "test",
-    "page": "24days",
-    "title": "test",
-    "question": "",
-    "text": "",
-    "links": [],
-    "folder": "images/24days",
-    "images": [
-      "test.jpg"
     ]
   },
   {
