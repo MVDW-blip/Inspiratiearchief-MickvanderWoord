@@ -217,6 +217,7 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "Scherm_afbeelding 2026-11-30 om 17.57.17.png",
       "danielle-smit-ai-als-god.pdf",
       "all_neurons_Flywire_MRC_LMB_UniversityofCambridge-crop-1536x878.jpg",
       "img-7c654451f0324768-3381411089380146.webp",
