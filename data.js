@@ -5,6 +5,7 @@
 // - page: op welke pagina het staat ("themas", "connectors", "24days" of "presearch").
 // - Pdf? Zet elke pagina als beeld in de map "pages" (naam-1.jpg, naam-2.jpg, ...) en het aantal bij "pages".
 // - Nieuwe link? Voeg { title, url, image } toe aan "links" (image mag leeg blijven).
+//   Een bestand om te downloaden (bijv. een script)? Zet het in de map en voeg { title, url: "images/...", image: "", download: true } toe.
 // - Eigen html (een test-out)? Voeg { title, url } toe aan "embeds": hij draait dan in de pagina, tussen beelden en links.
 //   Onder de test-out staat alleen "open ↗"; de title is niet zichtbaar (alleen voor schermlezers).
 // - In "text" en "question" maakt \n een nieuwe regel.
@@ -426,6 +427,50 @@ window.COLLECTIONS = [
     "links": [],
     "folder": "images/24days",
     "images": []
+  },
+  {
+    "slug": "dag19",
+    "page": "24days",
+    "title": "dag 19",
+    "question": "tanden leken mij een goede body om aan dit gevonden uncanny persona te voegen",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag19/IMG_1471.mp4",
+      "dag19/IMG_1472.mp4"
+    ],
+    "links": [
+      {
+        "title": "alive-teeth – download (uitpakken in Downloads, hoort bij alive.js)",
+        "url": "images/24days/dag19/alive-teeth.zip",
+        "image": "",
+        "download": true
+      }
+    ]
+  },
+  {
+    "slug": "dag18",
+    "page": "24days",
+    "title": "dag 18",
+    "question": "Tests in verband met ons verbeelden van een persona geven aan levenloze objecten. Test om de computer levend te maken. knipperend beeldscherm als eerste test, hart in keypad, in verband met hoe snel je beweegt op het scherm, erg rare ervaring, ik schrok de hele tijd als het ging werken. Uiteindelijk random data van alle hoekjes uit het internet gecombineerd, als taal. Wat ook een sterk verband met de dead internet theory opwekte. download JS om zelf uit te proberen.",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag18/IMG_1458.jpeg",
+      "dag18/IMG_1460.mp4",
+      "dag18/IMG_1465.mp4",
+      "dag18/IMG_1467.mp4",
+      "dag18/schermopname-2026-11-30.mp4",
+      "dag18/Scherm_afbeelding 2026-11-30 om 21.37.12.png"
+    ],
+    "links": [
+      {
+        "title": "alive.js – download (macOS, start in Terminal: osascript -l JavaScript ~/Downloads/alive.js)",
+        "url": "images/24days/dag18/alive.js",
+        "image": "",
+        "download": true
+      }
+    ]
   },
   {
     "slug": "dag17",

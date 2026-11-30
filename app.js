@@ -129,19 +129,22 @@ function makeImageBlock(c, f, i, items) {
 function makeLinkBlock(c, link, i) {
   const a = document.createElement("a");
   a.className = "cell link-block";
-  a.href = link.url;
-  a.target = "_blank";
-  a.rel = "noopener";
+  // download: true → het bestand wordt gedownload in plaats van geopend (bijv. een script)
+  const file = link.download ? link.url.split("/").pop() : "";
+  a.href = link.download ? encodeURI(link.url) : link.url;
+  if (link.download) a.download = file;
+  else { a.target = "_blank"; a.rel = "noopener"; }
+  const where = link.download ? file : domain(link.url);
   a.innerHTML = `
     <div class="link-slot">
       <div class="link-preview floater">
-        ${link.image ? `<img src="${encodeURI(link.image)}" alt="" loading="lazy" draggable="false">` : `<span class="link-empty">${esc(domain(link.url))}</span>`}
-        <span class="link-tag">Link ↗</span>
+        ${link.image ? `<img src="${encodeURI(link.image)}" alt="" loading="lazy" draggable="false">` : `<span class="link-empty">${esc(where)}</span>`}
+        <span class="link-tag">${link.download ? "Download ↓" : "Link ↗"}</span>
       </div>
     </div>
     <div class="link-meta">
       <span class="link-title">${esc(link.title)}</span>
-      <span class="link-url">${esc(domain(link.url))}</span>
+      <span class="link-url">${esc(where)}</span>
     </div>`;
   const title = a.querySelector(".link-title");
   editable(title, `${c.slug}.link.${i}`, v => (link.title = v));
