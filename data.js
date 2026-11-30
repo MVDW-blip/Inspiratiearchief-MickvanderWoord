@@ -213,6 +213,56 @@ window.COLLECTIONS = [
         "title": "Human Or Animal Faces Associated With At Least 90 Percent Of Cars By One-third Of Population (ScienceDaily)",
         "url": "https://www.sciencedaily.com/releases/2008/09/080922100156.htm",
         "image": "images/links/sciencedaily-car-faces.png"
+      },
+      {
+        "title": "Information storage in the brain (AI Impacts)",
+        "url": "https://aiimpacts.org/information-storage-in-the-brain/",
+        "image": "images/links/aiimpacts-brain-storage.jpg"
+      },
+      {
+        "title": "Salk Finds Brain's Capacity Equal to a Petabyte of Data (Times of San Diego)",
+        "url": "https://timesofsandiego.com/tech/2016/01/22/salk-finds-brains-capacity-equal-to-a-pentabyte-of-data/",
+        "image": "images/links/salk-petabyte.jpg"
+      },
+      {
+        "title": "World's first commercial biological computer (ConnectSci)",
+        "url": "https://connectsci.au/news/news-parent/3010/World-s-first-commercial-biological-computer",
+        "image": ""
+      },
+      {
+        "title": "Cortical Labs CL1 is the first living biocomputer (TechRadar)",
+        "url": "https://www.techradar.com/pro/a-breakthrough-in-computing-cortical-labs-cl1-is-the-first-living-biocomputer-and-costs-almost-the-same-as-apples-best-failure",
+        "image": "images/links/techradar-cl1.jpg"
+      },
+      {
+        "title": "Tech firms are making computer chips with human cells – is it ethical? (University of Melbourne)",
+        "url": "https://findanexpert.unimelb.edu.au/news/45474-tech-firms-are-making-computer-chips-with-human-cells-%E2%80%93-is-it-ethical%3F",
+        "image": "images/links/unimelb-human-cell-chips.jpg"
+      },
+      {
+        "title": "Neuralink — Pioneering Brain Computer Interfaces",
+        "url": "https://neuralink.com/",
+        "image": "images/links/neuralink.jpg"
+      },
+      {
+        "title": "Thinking Slowly: The Paradoxical Slowness of Human Behavior (Caltech)",
+        "url": "https://thisis.caltech.edu/news/thinking-slowly-the-paradoxical-slowness-of-human-behavior",
+        "image": "images/links/caltech-thinking-slowly.jpg"
+      },
+      {
+        "title": "The Media Equation – Byron Reeves & Clifford Nass (CSLI Publications)",
+        "url": "https://web.stanford.edu/group/cslipublications/cslipublications/site/1575860538.shtml",
+        "image": "images/links/media-equation.jpg"
+      },
+      {
+        "title": "Ian Cheng – BOB (Bag Of Beliefs)",
+        "url": "https://iancheng.com/BOB",
+        "image": "images/links/ian-cheng-bob.jpg"
+      },
+      {
+        "title": "Patricia Piccinini",
+        "url": "https://patriciapiccinini.net/",
+        "image": "images/links/patricia-piccinini.jpg"
       }
     ],
     "folder": "images/greymatterv1",
