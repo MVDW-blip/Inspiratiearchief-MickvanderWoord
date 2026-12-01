@@ -264,6 +264,16 @@ window.COLLECTIONS = [
         "title": "Patricia Piccinini",
         "url": "https://patriciapiccinini.net/",
         "image": "images/links/patricia-piccinini.jpg"
+      },
+      {
+        "title": "Intieme gesprekken van miljoenen chatbotgebruikers dreigen verkocht te worden (NOS Nieuwsuur)",
+        "url": "https://nos.nl/nieuwsuur/artikel/2641455-intieme-gesprekken-van-miljoenen-chatbotgebruikers-dreigen-verkocht-te-worden",
+        "image": "images/links/nos-chatbotgesprekken.jpg"
+      },
+      {
+        "title": "Pareidolie – Wikipedia",
+        "url": "https://nl.wikipedia.org/wiki/Pareidolie",
+        "image": "images/links/pareidolie.jpg"
       }
     ],
     "folder": "images/greymatterv1",
