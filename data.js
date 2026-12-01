@@ -278,6 +278,7 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "Rorschach1.jpg",
       "Scherm_afbeelding 2026-11-30 om 17.57.17.png",
       "danielle-smit-ai-als-god.pdf",
       "all_neurons_Flywire_MRC_LMB_UniversityofCambridge-crop-1536x878.jpg",
@@ -437,6 +438,51 @@ window.COLLECTIONS = [
     "links": [],
     "folder": "images/24days",
     "images": []
+  },
+  {
+    "slug": "dag21",
+    "page": "24days",
+    "title": "dag 21",
+    "question": "tests met downloadbare artefacten - wat voor waarde hebben deze na vergaan van veel tijd. Van gebeurtenis tot vervormd worden in een 3d printer, verzachten/verdraaien van waarde? nep maken?",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag21/IMG_1486.jpeg",
+      "dag21/IMG_1487.jpeg",
+      "dag21/IMG_1488.jpeg",
+      "dag21/IMG_1489.jpeg",
+      "dag21/IMG_1490.jpeg",
+      "dag21/IMG_1491.jpeg",
+      "dag21/IMG_1492.jpeg",
+      "dag21/IMG_1493.jpeg",
+      "dag21/MG_117_A_Porcelain_figure_of_a_puppy.jpeg",
+      "dag21/Scherm_afbeelding 2026-12-01 om 12.36.25.jpg",
+      "dag21/Scherm_afbeelding 2026-12-01 om 12.36.40.jpg",
+      "dag21/Scherm_afbeelding 2026-12-01 om 12.41.36.jpg",
+      "dag21/Scherm_afbeelding 2026-12-01 om 12.43.37.jpg"
+    ],
+    "links": [
+      {
+        "title": "Vrouwelijk schedel met steekwonden (1297) – Europeana",
+        "url": "https://www.europeana.eu/nl/item/181/share3d_2454",
+        "image": "images/links/europeana-schedel-steekwonden.jpg"
+      }
+    ]
+  },
+  {
+    "slug": "dag20",
+    "page": "24days",
+    "title": "dag 20",
+    "question": "",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag20/IMG_1475.jpeg",
+      "dag20/IMG_1480.jpeg",
+      "dag20/IMG_1483.jpeg",
+      "dag20/IMG_1484.jpeg",
+      "dag20/IMG_1485.jpeg"
+    ]
   },
   {
     "slug": "dag19",
