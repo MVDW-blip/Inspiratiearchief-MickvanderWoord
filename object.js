@@ -1,7 +1,7 @@
 // De zwevende 3D-objecten op de index, in metaal.
 // Ze drijven vrij over de pagina, om het vierkant met beelden heen, botsen op elkaar,
 // en een klik erop opent hun eigen pagina.
-// Nieuw object? Voeg een regel toe aan OBJECTS onderaan (stl of obj).
+// Nieuw object? Voeg een regel toe in objects.js (stl of obj), of gebruik "+ Pagina" in de Archief Editor.
 
 // glass: true maakt een object van glas in plaats van metaal.
 
@@ -15,14 +15,8 @@ const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironm
 const SIZE = 220;    // grootte van een object op het scherm (px)
 const SPEED = 1.6;   // drijfsnelheid (px per frame)
 
-const OBJECTS = [
-  { model: "images/connectors/connectors.stl", fallback: "images/connectors/connectors.stl.js",
-    link: "connectors.html", label: "overige connecties", start: [0.12, 0.65] },
-  { model: "images/24days/Asset 1.obj",
-    link: "24days.html", label: "24 days challenge", start: [0.78, 0.7], glass: true },
-  { model: "images/icon/container.obj",
-    link: "alles.html", label: "alle beelden", start: [0.84, 0.08], glass: true },
-];
+// de lijst staat in objects.js (ook aan te passen in de Archief Editor)
+const OBJECTS = window.OBJECTS || [];
 
 // Model laden. Stl: online via het bestand, direct vanuit de map via de kopie in .stl.js
 async function loadBuffer(o) {

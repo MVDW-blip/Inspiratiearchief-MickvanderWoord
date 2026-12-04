@@ -883,7 +883,8 @@ if (current === "index") {
   bar.append(heatBtn);
   document.body.append(bar);
 }
-if (["themas", "connectors", "24days", "presearch"].includes(current)) {
+// elke andere pagina (ook nieuwe, gemaakt in de Archief Editor) is een archiefpagina
+if (current && !["index", "alles"].includes(current)) {
   buildArchief();
   buildChrome();
 }

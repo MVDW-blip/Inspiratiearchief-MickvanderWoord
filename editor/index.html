@@ -14,31 +14,40 @@
 </head>
 <body data-page="editor">
 
-  <span class="corner">inspiratiearchief Mick van der Woord <b>— editor</b></span>
-
   <main id="archief"></main>
 
-  <!-- glazen navigatie aan de zijkant -->
+  <!-- de index als kijkdoos: de echte index, met de zwevende objecten -->
+  <iframe class="index-view" id="indexView" title="index" hidden></iframe>
+  <div class="drop-cover" id="dropCover" hidden></div>
+  <button class="drop-page glass" id="dropPage" hidden title="Maak een nieuwe pagina met een eigen zwevend 3D-object op de index">
+    <b>+ nieuwe pagina</b>
+    <span>sleep een .stl of .obj hierheen, of klik</span>
+  </button>
+
+  <!-- glazen kolom aan de zijkant -->
   <aside class="nav glass" id="nav">
+    <div class="nav-head">inspiratiearchief <b>— editor</b></div>
     <div class="nav-tools">
       <button class="tool" id="publishBtn" title="Zet alles online via GitHub"><i>↑</i><span>Publiceer</span><em class="tool-new" id="pending" hidden></em></button>
       <button class="tool" id="undoBtn" title="Ongedaan maken (⌘Z)"><i>↶</i><span>Terug</span></button>
       <button class="tool" id="redoBtn" title="Opnieuw (⇧⌘Z)"><i>↷</i><span>Opnieuw</span></button>
-      <button class="tool" id="addBtn" title="Nieuwe dag of sectie"><i>+</i><span id="addLabel">Dag</span></button>
+      <button class="tool" id="addBtn" title="Nieuwe dag, sectie of pagina"><i>+</i><span id="addLabel">Dag</span></button>
       <button class="tool" id="viewBtn" title="Bekijk deze pagina in je browser"><i>↗</i><span>Bekijk</span></button>
-      <button class="tool" id="hideBtn" title="Navigatie verbergen"><i>›</i><span>Verberg</span></button>
+      <button class="tool" id="hideBtn" title="Kolom verbergen (⌘\)"><i>‹</i><span>Verberg</span></button>
     </div>
-    <div class="nav-pages" id="navPages"></div>
     <div class="nav-list" id="navList"></div>
     <div class="nav-status">
       <div id="saveState">Laden…</div>
       <div id="gitState"></div>
     </div>
   </aside>
-  <button class="nav-show glass tool" id="showBtn" hidden title="Navigatie tonen"><i>‹</i><span>Menu</span></button>
+  <button class="nav-show glass tool" id="showBtn" hidden title="Kolom tonen (⌘\)"><i>›</i><span>Menu</span></button>
+
+  <!-- invoegstreep bij het slepen: knippert als een tekstcursor -->
+  <div class="caret" id="caret" hidden><i></i></div>
 
   <div class="conflict glass" id="conflict" hidden>
-    <span>data.js is buiten de editor veranderd.</span>
+    <span>data.js of objects.js is buiten de editor veranderd.</span>
     <button id="conflictReload">Laad die versie</button>
     <button id="conflictForce">Houd mijn versie</button>
   </div>
@@ -46,6 +55,7 @@
   <div class="modal" id="modal" hidden><div class="sheet glass" id="sheet"></div></div>
   <div class="toast glass" id="toast" hidden></div>
   <input type="file" id="fileInput" multiple hidden>
+  <input type="file" id="modelInput" accept=".stl,.obj" hidden>
 
   <script src="editor.js"></script>
 </body>

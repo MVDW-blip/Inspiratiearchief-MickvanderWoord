@@ -33,6 +33,10 @@ BIN = EDITOR / "bin"
 TOOLS = EDITOR / "tools"
 DATA = ROOT / "data.js"
 MARK = "window.COLLECTIONS = "
+OBJECTS = ROOT / "objects.js"   # de zwevende 3D-objecten op de index
+OMARK = "window.OBJECTS = "
+PAGE_TEMPLATE = ROOT / "connectors.html"  # een nieuwe pagina is een kopie hiervan
+RESERVED_PAGES = {"index", "alles", "presentatie", "editor", "themas", "24days", "connectors", "presearch"}
 TOKEN = secrets.token_urlsafe(24)
 TRASH = Path.home() / ".Trash" / "archief-editor"
 DATA_LOCK = threading.Lock()
@@ -153,6 +157,30 @@ def write_data(head, cols):
     return str(DATA.stat().st_mtime_ns)
 
 
+def read_objects():
+    if not OBJECTS.exists():
+        return "", [], ""
+    text = OBJECTS.read_text(encoding="utf-8")
+    i = text.index(OMARK)
+    return text[: i + len(OMARK)], json.loads(text[i + len(OMARK):].rstrip().rstrip(";")), str(OBJECTS.stat().st_mtime_ns)
+
+
+def write_objects(head, objs):
+    out = head + json.dumps(objs, ensure_ascii=False, indent=2) + ";\n"
+    tmp = OBJECTS.with_suffix(".js.tmp")
+    tmp.write_text(out, encoding="utf-8")
+    os.replace(tmp, OBJECTS)
+    return str(OBJECTS.stat().st_mtime_ns)
+
+
+def validate_objects(objs):
+    if not isinstance(objs, list):
+        raise ApiError("objects moet een lijst zijn")
+    for o in objs:
+        if not isinstance(o, dict) or not isinstance(o.get("model"), str) or not isinstance(o.get("link"), str):
+            raise ApiError("een object mist model of link")
+
+
 def validate(cols):
     if not isinstance(cols, list):
         raise ApiError("collections moet een lijst zijn")
@@ -174,9 +202,13 @@ def is_local(url):
     return bool(url) and not re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I) and not url.startswith("//")
 
 
-def refs(cols):
+def refs(cols, objs=()):
     """Alle bestanden waar het archief naar verwijst (repo-relatief)."""
     out = set()
+    for o in objs:
+        for u in (o.get("model"), o.get("fallback")):
+            if is_local(u):
+                out.add(posixpath.normpath(u))
     for c in cols:
         folder = c.get("folder", "")
         for f in c.get("images", []):
@@ -399,8 +431,23 @@ def head_cols():
         return []
 
 
+def head_objects():
+    r = git("show", "HEAD:objects.js")
+    if r.returncode != 0:
+        return []
+    try:
+        return json.loads(r.stdout[r.stdout.index(OMARK) + len(OMARK):].rstrip().rstrip(";"))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def page_files(objs):
+    """De html-pagina's waar de objecten op de index naartoe linken."""
+    return {o["link"] for o in objs if is_local(o.get("link")) and re.fullmatch(r"[\w.-]+\.html", o["link"])}
+
+
 def porcelain():
-    r = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "data.js", "images")
+    r = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "data.js", "objects.js", "images", "*.html")
     items = {}
     parts = r.stdout.split("\x00")
     i = 0
@@ -416,9 +463,13 @@ def porcelain():
     return items
 
 
-def describe(old, new):
+def describe(old, new, old_objs=(), objs=()):
     o = {c["slug"]: c for c in old}
     names = []
+    old_links = {x.get("link") for x in old_objs}
+    names += [f"nieuwe pagina {x.get('label', x['link'])}" for x in objs if x.get("link") not in old_links]
+    if list(old_objs) != list(objs) and not names:
+        names.append("index")
     for c in new:
         p = o.get(c["slug"])
         if p is None:
@@ -436,17 +487,19 @@ def describe(old, new):
 
 def plan():
     _, cols, _ = read_data()
-    old = head_cols()
-    now_refs, old_refs = refs(cols), refs(old)
+    _, objs, _ = read_objects()
+    old, old_objs = head_cols(), head_objects()
+    now_refs, old_refs = refs(cols, objs), refs(old, old_objs)
     st = porcelain()
-    add = sorted(p for p in now_refs if p in st and (ROOT / p).exists())
-    missing = sorted(p for p in now_refs if not (ROOT / p).exists())
+    pages = page_files(objs)
+    add = sorted(p for p in now_refs | pages if p in st and (ROOT / p).exists())
+    missing = sorted(p for p in now_refs | pages if not (ROOT / p).exists())
     remove = sorted(p for p in old_refs - now_refs if (ROOT / p).exists())
     tracked_changed = sorted(p for p, code in st.items() if p.startswith("images/") and code[0] != "?" and p not in add)
-    data_changed = "data.js" in st
-    changes = len(add) + len(remove) + len(tracked_changed) + (1 if data_changed else 0)
+    data_changed = "data.js" in st or "objects.js" in st
+    changes = len(add) + len(remove) + len(tracked_changed) + (1 if "data.js" in st else 0) + (1 if "objects.js" in st else 0)
     return {
-        "cols": cols, "old": old, "add": add, "remove": remove, "missing": missing,
+        "cols": cols, "old": old, "objs": objs, "old_objs": old_objs, "add": add, "remove": remove, "missing": missing,
         "tracked": tracked_changed, "data": data_changed, "changes": changes,
     }
 
@@ -463,7 +516,7 @@ def status():
     return {
         "changes": p["changes"], "add": len(p["add"]), "remove": len(p["remove"]),
         "missing": p["missing"], "dataChanged": p["data"], "branch": branch,
-        "message": describe(p["old"], p["cols"]), "live": live_url(),
+        "message": describe(p["old"], p["cols"], p["old_objs"], p["objs"]), "live": live_url(),
     }
 
 
@@ -477,11 +530,11 @@ def publish(message):
         log = []
         for rel in p["remove"]:
             to_trash(ROOT / rel)
-        git("add", "--", "data.js", check=True)
+        git("add", "--", "data.js", *(["objects.js"] if OBJECTS.exists() else []), check=True)
         git("add", "-u", "--", "images", check=True)
         if p["add"]:
             git("add", "--pathspec-from-file=-", "--pathspec-file-nul", input="\x00".join(p["add"]), check=True)
-        msg = (message or "").strip() or describe(p["old"], p["cols"])
+        msg = (message or "").strip() or describe(p["old"], p["cols"], p["old_objs"], p["objs"])
         r = git("commit", "-q", "-m", msg + "\n\n(via Archief Editor)")
         if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
             raise ApiError("commit mislukt:\n" + (r.stderr or r.stdout))
@@ -621,7 +674,36 @@ class Handler(BaseHTTPRequestHandler):
     def api_get_data(self, q):
         with DATA_LOCK:
             head, cols, mtime = read_data()
-        return {"collections": cols, "mtime": mtime, "header": head}
+            _, objs, omtime = read_objects()
+        return {"collections": cols, "mtime": mtime, "objects": objs, "omtime": omtime}
+
+    def api_post_objects(self, q):
+        body = self.read_json()
+        objs = body.get("objects")
+        validate_objects(objs)
+        with DATA_LOCK:
+            head, _, mtime = read_objects()
+            if not head:
+                raise ApiError("objects.js ontbreekt")
+            if not body.get("force") and str(body.get("mtime")) != mtime:
+                raise ApiError("objects.js is ondertussen buiten de editor veranderd", 409)
+            return {"mtime": write_objects(head, objs)}
+
+    def api_post_newpage(self, q):
+        """Maakt een nieuwe pagina (een kopie van connectors.html met een eigen naam)."""
+        body = self.read_json()
+        slug = body.get("slug", "")
+        label = (body.get("label") or slug).strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", slug or "") or slug in RESERVED_PAGES:
+            raise ApiError("ongeldige naam voor een pagina")
+        dest = ROOT / f"{slug}.html"
+        if dest.exists():
+            raise ApiError(f"{slug}.html bestaat al")
+        t = PAGE_TEMPLATE.read_text(encoding="utf-8")
+        t = re.sub(r"<title>.*?</title>", f"<title>{html.escape(label)} — Inspiratiearchief</title>", t, count=1, flags=re.S)
+        t = re.sub(r'<body data-page="[^"]*">', f'<body data-page="{slug}">', t, count=1)
+        dest.write_text(t, encoding="utf-8")
+        return {"file": dest.name}
 
     def api_post_data(self, q):
         body = self.read_json()

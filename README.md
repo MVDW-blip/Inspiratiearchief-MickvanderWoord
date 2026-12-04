@@ -40,17 +40,23 @@ de volgende pagina's; linksonder staat dan je route door de site.
 
 `editor/` is de bewerkbare versie van het archief: een Mac-app waarin je alles kunt slepen,
 rangschikken en aanpassen, en met één knop online zet. Hij gebruikt dezelfde `style.css` als de site,
-dus hij ziet er precies zo uit; de knoppen staan in een matglazen navigatie aan de zijkant
-(⌘\\ of "Verberg" klapt hem in). Ga met de muis over een sectie voor "+ beelden · + link · + vraag ·
-+ tekst · + html · verwijder"; klik op een titel, vraag of tekst om hem direct aan te passen.
+dus hij ziet er precies zo uit. Links staat een matglazen kolom die zo hoog is als de regels erin:
+de knoppen, de pagina's, en onder de open pagina de secties (⌘\\ of "Verberg" klapt hem in).
+Ga met de muis over een sectie voor "+ beelden · + link · + vraag · + tekst · + html · verwijder";
+klik op een titel, vraag of tekst om hem direct aan te passen.
 
 - **Bouwen (eenmalig):** `zsh editor/build.sh` → `editor/Archief Editor.app`. Sleep hem naar je Dock.
 - **Beelden toevoegen:** sleep foto's, video's, pdf's, html of hele mappen uit de Finder in een sectie
-  (of op een sectie in de zijbalk). Foto's worden max. 1600 px (kleine blijven zo), screenshots worden jpg,
+  (of op een sectie in de kolom). Foto's worden max. 1600 px (kleine blijven zo), screenshots worden jpg,
   video's worden kleiner en **zonder geluid**, pdf's krijgen hun pagina's. Originelen gaan naar de prullenbak
   (`archief-editor/originelen-…`).
-- **Rangschikken:** sleep beelden binnen het raster of naar een andere sectie (ook via de navigatie);
-  sleep links; sleep secties in de navigatie, of op een andere pagina (thema's, 24 days…) om ze te verhuizen.
+- **Rangschikken:** sleep beelden binnen het raster of naar een andere sectie (ook via de kolom);
+  sleep links; sleep secties in de kolom, of op een andere pagina (thema's, 24 days…) om ze te verhuizen.
+  Een knipperende, gestippelde rode streep laat zien waar het terechtkomt.
+- **Index en nieuwe pagina's:** "index" in de kolom toont de echte index als kijkdoos. Sleep een `.stl` of `.obj`
+  op de index (of op "+ nieuwe pagina") → er komt een nieuwe pagina bij, met dat model als zwevend object op de
+  index. Klik op een object in de kolom om de naam te veranderen, glas/metaal te kiezen of het weg te halen.
+  De objecten staan in `objects.js`.
 - **Links:** "+ link" of sleep een link uit je browser → titel en voorbeeldbeeld worden opgehaald. Klik op het
   voorbeeld om zelf een beeld te kiezen, op het adres om het te veranderen, op "Link ↗" om er een download van te maken.
 - **Bewaren:** alles wordt meteen in `data.js` opgeslagen. ⌘Z / ⇧⌘Z = ongedaan maken / opnieuw.

@@ -72,6 +72,10 @@ function xhrUpload(query, file, onProgress) {
 
 let cols = [];
 let mtime = "";
+let objs = [];       // de zwevende 3D-objecten op de index (objects.js)
+let omtime = "";
+let savedCols = "";  // wat er het laatst is opgeslagen, zodat alleen veranderde bestanden worden geschreven
+let savedObjs = "";
 let page = params.get("page") || localStorage.getItem("archief-page") || "themas";
 let undoStack = [];
 let redoStack = [];
@@ -80,6 +84,7 @@ let saveTimer = 0;
 let savePromise = null;
 let conflict = false;
 let dragSrc = null; // { kind: "image" | "link" | "section", slug, idx }
+const RESERVED = ["index", "alles", "presentatie", "editor"];
 const shown = new Set(); // lege vraag/tekst die je net hebt geopend ("slug.question")
 const busy = []; // uploads die bezig zijn: { slug, name, pct, el }
 
@@ -107,8 +112,15 @@ function subFor(c) {
 
 // ---------------------------------------------------------------- wijzigen, ongedaan maken, opslaan
 
+const snapshot = () => JSON.stringify({ cols, objs });
+function restoreSnapshot(json) {
+  const o = JSON.parse(json);
+  cols = o.cols;
+  objs = o.objs;
+}
+
 function pushUndo() {
-  undoStack.push(JSON.stringify(cols));
+  undoStack.push(snapshot());
   if (undoStack.length > 200) undoStack.shift();
   redoStack = [];
   updateUndo();
@@ -123,16 +135,16 @@ function change(fn) {
 
 function undo() {
   if (!undoStack.length) return;
-  redoStack.push(JSON.stringify(cols));
-  cols = JSON.parse(undoStack.pop());
+  redoStack.push(snapshot());
+  restoreSnapshot(undoStack.pop());
   render();
   scheduleSave();
 }
 
 function redo() {
   if (!redoStack.length) return;
-  undoStack.push(JSON.stringify(cols));
-  cols = JSON.parse(redoStack.pop());
+  undoStack.push(snapshot());
+  restoreSnapshot(redoStack.pop());
   render();
   scheduleSave();
 }
@@ -161,9 +173,22 @@ async function saveNow(force) {
   if ((!dirty || conflict) && !force) return;
   dirty = false;
   setSaveState("opslaan…");
-  savePromise = api("data", { collections: cols, mtime, force: !!force })
-    .then(r => {
+  savePromise = (async () => {
+    const c = JSON.stringify(cols);
+    const o = JSON.stringify(objs);
+    if (force || c !== savedCols) {
+      const r = await api("data", { collections: cols, mtime, force: !!force });
       mtime = r.mtime;
+      savedCols = c;
+    }
+    if (force || o !== savedObjs) {
+      const r = await api("objects", { objects: objs, mtime: omtime, force: !!force });
+      omtime = r.mtime;
+      savedObjs = o;
+      reloadIndexView();
+    }
+  })()
+    .then(() => {
       conflict = false;
       $("#conflict").hidden = true;
       if (!dirty) setSaveState("opgeslagen op je computer");
@@ -216,7 +241,7 @@ async function refreshGit() {
 // ---------------------------------------------------------------- tekenen
 
 function render() {
-  if (!PAGES[page] && !cols.some(c => pageOf(c) === page)) page = "themas";
+  if (page !== "index" && !PAGES[page] && !cols.some(c => pageOf(c) === page)) page = "themas";
   renderNav();
   renderPage();
   updateUndo();
@@ -224,51 +249,80 @@ function render() {
 }
 
 function pageOrder() {
-  const seen = Object.keys(PAGES);
+  const seen = ["index", ...Object.keys(PAGES)];
   cols.forEach(c => { if (!seen.includes(pageOf(c))) seen.push(pageOf(c)); });
   return seen;
 }
 
-function renderNav() {
-  // pagina's
-  const pages = $("#navPages");
-  pages.innerHTML = "";
-  pageOrder().forEach(p => {
-    const b = document.createElement("button");
-    b.textContent = PAGES[p]?.name || p;
-    b.className = p === page ? "on" : "";
-    b.onclick = () => setPage(p);
-    // een sectie op een andere pagina laten vallen = verhuizen naar die pagina
-    b.addEventListener("dragover", e => { if (dragSrc && dragSrc.kind === "section" && p !== page) { e.preventDefault(); b.classList.add("drop-into"); } });
-    b.addEventListener("dragleave", () => b.classList.remove("drop-into"));
-    b.addEventListener("drop", e => {
-      e.preventDefault();
-      b.classList.remove("drop-into");
-      if (!dragSrc || dragSrc.kind !== "section") return;
-      const slug = dragSrc.slug;
-      dragSrc = null;
-      change(() => { bySlug(slug).page = p; });
-      toast(`Verplaatst naar ${PAGES[p]?.name || p}`);
-    });
-    pages.appendChild(b);
-  });
-  $("#addLabel").textContent = page === "24days" ? "Dag" : "Sectie";
+// naam en bestand van een pagina (ook van nieuwe pagina's die je met een 3D-object hebt gemaakt)
+function pageName(p) {
+  if (p === "index") return "index";
+  return PAGES[p]?.name || objs.find(o => o.link === p + ".html")?.label || p;
+}
+function pageFile(p) {
+  if (p === "index") return "index.html";
+  return PAGES[p]?.file || p + ".html";
+}
 
-  // secties van deze pagina
+function renderNav() {
   const list = $("#navList");
   const scroll = list.scrollTop;
   list.innerHTML = "";
-  onPage().forEach(c => {
-    const it = document.createElement("div");
-    it.className = "nav-item";
-    it.draggable = true;
-    it.dataset.slug = c.slug;
-    it.innerHTML = `<span class="t">${esc(c.title || c.slug)}</span><span class="n">${c.images.length || ""}</span>`;
-    it.onclick = () => scrollToSection(c.slug);
-    bindNavDrop(it, c.slug);
-    list.appendChild(it);
+  pageOrder().forEach(p => {
+    // een regel per pagina
+    const line = document.createElement("div");
+    line.className = "nav-page" + (p === page ? " on" : "");
+    line.textContent = pageName(p);
+    line.onclick = () => setPage(p);
+    if (p !== "index") {
+      // een sectie op een andere pagina laten vallen = verhuizen naar die pagina
+      line.addEventListener("dragover", e => {
+        if (dragSrc && dragSrc.kind === "section" && p !== page) { e.preventDefault(); line.classList.add("drop-into"); }
+      });
+      line.addEventListener("dragleave", () => line.classList.remove("drop-into"));
+      line.addEventListener("drop", e => {
+        e.preventDefault();
+        line.classList.remove("drop-into");
+        if (!dragSrc || dragSrc.kind !== "section") return;
+        const slug = dragSrc.slug;
+        dragSrc = null;
+        change(() => { bySlug(slug).page = p; });
+        toast(`Verplaatst naar ${pageName(p)}`);
+      });
+    }
+    list.appendChild(line);
+    if (p !== page) return;
+
+    // daaronder: wat er op deze pagina staat
+    if (p === "index") {
+      objs.forEach((o, i) => {
+        const it = document.createElement("div");
+        it.className = "nav-item";
+        it.innerHTML = `<span class="t">${esc(o.label || o.link)}</span><span class="n">${o.glass ? "glas" : "metaal"}</span>`;
+        it.title = `${o.model.split("/").pop()} → ${o.link}\nKlik om aan te passen`;
+        it.onclick = () => editObject(i);
+        list.appendChild(it);
+      });
+      const add = document.createElement("div");
+      add.className = "nav-item add";
+      add.textContent = "+ nieuwe pagina (.stl / .obj)";
+      add.onclick = pickModel;
+      list.appendChild(add);
+      return;
+    }
+    onPage().forEach(c => {
+      const it = document.createElement("div");
+      it.className = "nav-item";
+      it.draggable = true;
+      it.dataset.slug = c.slug;
+      it.innerHTML = `<span class="t">${esc(c.title || c.slug)}</span><span class="n">${c.images.length || ""}</span>`;
+      it.onclick = () => scrollToSection(c.slug);
+      bindNavDrop(it, c.slug);
+      list.appendChild(it);
+    });
   });
   list.scrollTop = scroll;
+  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : "Sectie";
 }
 
 function setPage(p) {
@@ -284,7 +338,7 @@ function scrollToSection(slug) {
   if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// welke sectie is in beeld? → rood lichtje in de navigatie
+// welke sectie is in beeld? → die regel in de kolom licht op
 function markCurrent() {
   const secs = [...document.querySelectorAll("#archief .theme")];
   let cur = secs[0];
@@ -295,6 +349,8 @@ function markCurrent() {
 }
 
 function renderPage() {
+  showIndex(page === "index");
+  if (page === "index") return;
   const wrap = $("#archief");
   const focus = captureFocus();
   const frag = document.createDocumentFragment();
@@ -303,11 +359,94 @@ function renderPage() {
   if (!list.length) {
     const p = document.createElement("p");
     p.className = "empty-page";
-    p.textContent = "Nog niets op deze pagina. Maak een sectie met + in de navigatie.";
+    p.textContent = "Nog niets op deze pagina. Maak een sectie met + in de kolom.";
     frag.appendChild(p);
   }
   wrap.replaceChildren(frag);
   restoreFocus(focus);
+}
+
+// ---------------------------------------------------------------- de index als kijkdoos
+
+function showIndex(on) {
+  const v = $("#indexView");
+  $("#archief").hidden = on;
+  v.hidden = !on;
+  $("#dropPage").hidden = !on;
+  document.body.classList.toggle("on-index", on);
+  if (on && (!v.getAttribute("src") || v.dataset.stale)) {
+    delete v.dataset.stale;
+    v.setAttribute("src", "/index.html?t=" + Date.now());
+  }
+}
+
+function reloadIndexView() {
+  const v = $("#indexView");
+  if (!v.getAttribute("src")) return;
+  if (v.hidden) v.dataset.stale = "1";
+  else v.setAttribute("src", "/index.html?t=" + Date.now());
+}
+
+function pickModel() {
+  const inp = $("#modelInput");
+  inp.value = "";
+  inp.onchange = () => inp.files[0] && createPage(inp.files[0]);
+  inp.click();
+}
+
+function slugify(s) {
+  return s.trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+// een 3D-model wordt een nieuwe pagina, met het model als zwevend object op de index
+async function createPage(file) {
+  if (!/\.(stl|obj)$/i.test(file.name)) return toast("Sleep een .stl of .obj (een 3D-model) om een pagina te maken.", true);
+  const base = file.name.replace(/\.(stl|obj)$/i, "").replace(/[_]+/g, " ");
+  const label = (prompt("Naam van de nieuwe pagina:", base) || "").trim();
+  if (!label) return;
+  let slug = slugify(label) || "pagina";
+  const taken = s => pageOrder().includes(s) || RESERVED.includes(s) || Object.keys(PAGES).includes(s);
+  for (let i = 2; taken(slug); i++) slug = `${slugify(label) || "pagina"}-${i}`;
+  try {
+    await api("newpage", { slug, label });
+    toast(`Model uploaden…${file.size > 12e6 ? " (groot model: de index laadt dan wat trager)" : ""}`);
+    const r = await xhrUpload(new URLSearchParams({ folder: "images/objects", sub: slug, name: file.name }).toString(), file, () => {});
+    const round = n => Math.round(n * 100) / 100;
+    change(() => {
+      objs.push({ model: r.path, link: slug + ".html", label, start: [round(0.08 + Math.random() * 0.7), round(0.1 + Math.random() * 0.6)] });
+      cols.push({ slug: uniqueSlug(slug), page: slug, title: label, question: "", text: "", folder: "images/" + slug, images: [], links: [] });
+    });
+    toast(`Pagina “${label}” gemaakt — het object zweeft nu op de index. Klik links op “${label}” om beelden toe te voegen.`);
+  } catch (e) {
+    toast("Nieuwe pagina maken mislukt: " + e.message, true);
+  }
+}
+
+function editObject(i) {
+  const o = objs[i];
+  const el = sheet(`
+    <h2>${esc(o.label || o.link)}</h2>
+    <p>Zwevend object op de index: <b>${esc(o.model.split("/").pop())}</b>, linkt naar <b>${esc(o.link)}</b>.</p>
+    <label>naam (zie je als je erover gaat)<input id="olabel" value="${esc(o.label || "")}"></label>
+    <div class="buttons">
+      <button id="odel">Van de index halen</button>
+      <button id="oglass">${o.glass ? "Maak metaal" : "Maak glas"}</button>
+      <button class="go" id="ook">Klaar</button>
+    </div>`);
+  el.querySelector("#ook").onclick = () => {
+    const v = el.querySelector("#olabel").value.trim();
+    if (v && v !== o.label) change(() => { objs[i].label = v; });
+    closeSheet();
+  };
+  el.querySelector("#oglass").onclick = () => {
+    change(() => { if (objs[i].glass) delete objs[i].glass; else objs[i].glass = true; });
+    closeSheet();
+  };
+  el.querySelector("#odel").onclick = () => {
+    if (!confirm(`“${o.label}” van de index halen?\n\nDe pagina zelf blijft bestaan; ⌘Z zet het object terug.`)) return;
+    change(() => { objs.splice(i, 1); });
+    closeSheet();
+  };
 }
 
 function captureFocus() {
@@ -391,7 +530,7 @@ function renderSection(c) {
     const cell = cellFor(c, f, seen[f]);
     cell.dataset.idx = i;
     cell.querySelector("figcaption .nr").textContent = pad(i + 1, 3);
-    cell.classList.remove("dragging", "drop-before", "drop-after");
+    cell.classList.remove("dragging");
     grid.appendChild(cell);
   });
   busy.filter(b => b.slug === c.slug).forEach(b => grid.appendChild(busyCell(b)));
@@ -560,7 +699,10 @@ function bindGalleryDrop(grid, kind) {
     const cell = e.target.closest && e.target.closest(".cell[data-idx]");
     if (cell && grid.contains(cell)) {
       const r = cell.getBoundingClientRect();
-      cell.classList.add(e.clientX > r.left + r.width / 2 ? "drop-after" : "drop-before");
+      showCaret(cell, e.clientX > r.left + r.width / 2);
+    } else {
+      const cells = grid.querySelectorAll(".cell[data-idx]");
+      if (cells.length) showCaret(cells[cells.length - 1], true);
     }
   });
   grid.addEventListener("dragleave", e => {
@@ -601,8 +743,29 @@ function bindGalleryDrop(grid, kind) {
 }
 
 function clearMarks(except) {
-  document.querySelectorAll(".drop-before, .drop-after, .drop-into").forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into"));
+  document.querySelectorAll(".drop-into").forEach(el => el.classList.remove("drop-into"));
   document.querySelectorAll(".gallery.over").forEach(g => { if (g !== except) g.classList.remove("over"); });
+  $("#caret").hidden = true;
+}
+
+// de knipperende streep: verticaal tussen twee blokken, horizontaal tussen twee regels
+function showCaret(el, after, horizontal) {
+  const c = $("#caret");
+  const r = el.getBoundingClientRect();
+  c.classList.toggle("h", !!horizontal);
+  if (horizontal) {
+    c.style.left = r.left + "px";
+    c.style.width = r.width + "px";
+    c.style.top = (after ? r.bottom : r.top) - 2 + "px";
+    c.style.height = "";
+  } else {
+    const gap = parseFloat(getComputedStyle(el.parentElement).columnGap) || 24;
+    c.style.left = (after ? r.right + gap / 2 : r.left - gap / 2) - 2 + "px";
+    c.style.top = r.top + "px";
+    c.style.height = r.height + "px";
+    c.style.width = "";
+  }
+  c.hidden = false;
 }
 
 function moveWithin(slug, from, to) {
@@ -886,12 +1049,12 @@ function bindNavDrop(it, slug) {
     clearMarks();
     if (dragSrc && dragSrc.kind === "section") {
       const r = it.getBoundingClientRect();
-      it.classList.add(e.clientY > r.top + r.height / 2 ? "drop-after" : "drop-before");
+      showCaret(it, e.clientY > r.top + r.height / 2, true);
     } else if (!(dragSrc && dragSrc.slug === slug)) {
       it.classList.add("drop-into");
     }
   });
-  it.addEventListener("dragleave", () => it.classList.remove("drop-before", "drop-after", "drop-into"));
+  it.addEventListener("dragleave", () => it.classList.remove("drop-into"));
   it.addEventListener("drop", async e => {
     e.preventDefault();
     e.stopPropagation();
@@ -927,6 +1090,7 @@ function uniqueSlug(base) {
 }
 
 function newSection() {
+  if (page === "index") return pickModel();
   let sec;
   let at;
   if (page === "24days") {
@@ -938,7 +1102,7 @@ function newSection() {
     const head = cols.findIndex(c => c.slug === "24days-2");
     at = head >= 0 ? head + 1 : cols.findIndex(c => pageOf(c) === page);
   } else {
-    const title = prompt(`Naam van de nieuwe sectie op “${PAGES[page]?.name || page}”:`);
+    const title = prompt(`Naam van de nieuwe sectie op “${pageName(page)}”:`);
     if (!title || !title.trim()) return;
     const base = title.trim().toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
     const slug = uniqueSlug(base || "sectie");
@@ -1044,6 +1208,7 @@ function toast(msg, err) {
 function setNav(open) {
   $("#nav").hidden = !open;
   $("#showBtn").hidden = open;
+  document.body.classList.toggle("nav-closed", !open);
   localStorage.setItem("archief-nav", open ? "1" : "0");
 }
 
@@ -1056,9 +1221,8 @@ function bindGlobal() {
   $("#showBtn").onclick = () => setNav(true);
   setNav(localStorage.getItem("archief-nav") !== "0");
   $("#viewBtn").onclick = () => {
-    const file = (PAGES[page] || {}).file || "index.html";
-    const cur = document.querySelector(".nav-item.on");
-    window.open(`${location.origin}/${file}${cur ? "#" + encodeURIComponent(cur.dataset.slug) : ""}`, "_blank");
+    const cur = page !== "index" && document.querySelector(".nav-item.on");
+    window.open(`${location.origin}/${pageFile(page)}${cur ? "#" + encodeURIComponent(cur.dataset.slug) : ""}`, "_blank");
   };
   $("#conflictReload").onclick = async () => {
     conflict = false;
@@ -1091,6 +1255,46 @@ function bindGlobal() {
   });
   document.addEventListener("drop", () => { depth = 0; document.body.classList.remove("drag-files"); }, true);
 
+  // op de index: een .stl of .obj loslaten maakt een nieuwe pagina
+  const cover = $("#dropCover");
+  const dropPage = $("#dropPage");
+  dropPage.onclick = pickModel;
+  const takeModel = async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    cover.hidden = true;
+    cover.classList.remove("over");
+    dropPage.classList.remove("over");
+    const f = (await filesFromDrop(e.dataTransfer))[0];
+    if (f) createPage(f);
+  };
+  [cover, dropPage].forEach(el => {
+    el.addEventListener("dragover", e => { e.preventDefault(); e.stopPropagation(); cover.classList.add("over"); dropPage.classList.add("over"); });
+    el.addEventListener("drop", takeModel);
+  });
+  cover.addEventListener("dragleave", e => { if (!e.relatedTarget) { cover.hidden = true; cover.classList.remove("over"); dropPage.classList.remove("over"); } });
+  // slepen boven de index zelf gebeurt in het iframe: dan het opvangvlak tonen
+  $("#indexView").addEventListener("load", () => {
+    const v = $("#indexView");
+    try {
+      // klik je in de kijkdoos op een object, dan opent die pagina hier in de editor
+      const file = decodeURIComponent(v.contentWindow.location.pathname.replace(/^\//, "")) || "index.html";
+      if (file !== "index.html") {
+        const p = pageOrder().find(q => q !== "index" && pageFile(q) === file);
+        v.setAttribute("src", "/index.html?t=" + Date.now());
+        if (p) setPage(p);
+        else window.open(`${location.origin}/${file}`, "_blank");
+        return;
+      }
+      v.contentWindow.addEventListener("dragenter", e => {
+        if (e.dataTransfer && e.dataTransfer.types.includes("Files")) cover.hidden = false;
+      });
+    } catch { /* ander domein: niets */ }
+  });
+  document.addEventListener("dragenter", e => {
+    if (page === "index" && e.dataTransfer.types.includes("Files")) cover.hidden = false;
+  });
+
   window.addEventListener("scroll", () => requestAnimationFrame(markCurrent), { passive: true });
   window.addEventListener("beforeunload", e => { if (dirty) { saveNow(); e.preventDefault(); } });
   setInterval(refreshGit, 30000);
@@ -1101,6 +1305,11 @@ async function load() {
     const r = await api("data");
     cols = r.collections;
     mtime = r.mtime;
+    objs = r.objects || [];
+    omtime = r.omtime;
+    savedCols = JSON.stringify(cols);
+    savedObjs = JSON.stringify(objs);
+    reloadIndexView();
     undoStack = [];
     redoStack = [];
     cellCache.clear();
