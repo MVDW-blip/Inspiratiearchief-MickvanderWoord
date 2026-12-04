@@ -279,7 +279,9 @@ window.COLLECTIONS = [
     "folder": "images/greymatterv1",
     "images": [
       "Rorschach1.jpg",
+      "Scherm_afbeelding 2026-11-30 om 18.50.24.jpg",
       "Scherm_afbeelding 2026-11-30 om 17.57.17.png",
+      "Scherm_afbeelding 2026-11-30 om 17.07.36.jpg",
       "danielle-smit-ai-als-god.pdf",
       "all_neurons_Flywire_MRC_LMB_UniversityofCambridge-crop-1536x878.jpg",
       "img-7c654451f0324768-3381411089380146.webp",
@@ -440,6 +442,96 @@ window.COLLECTIONS = [
     "images": []
   },
   {
+    "slug": "dag24-27",
+    "page": "24days",
+    "title": "dag 24 t/m 27",
+    "question": "",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag24-27/Scherm_afbeelding 2026-12-02 om 14.46.01.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-02 om 14.51.20.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-02 om 16.29.34.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.24.22.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.24.25.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.24.27.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.24.39.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.29.14.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.32.21.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 15.36.29.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 16.54.56.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 17.55.10.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 17.55.20.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 18.00.20.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 18.07.11.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 18.13.24.jpg",
+      "dag24-27/Scherm_afbeelding 2026-12-03 om 18.22.02.jpg",
+      "dag24-27/WhatsApp_2026-12-03_14.56.56.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_01.mp4",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_07.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_08.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_10.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_11.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_12.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_13.jpeg",
+      "dag24-27/WhatsApp_2026-12-04_16.17.54_14.jpeg",
+      "dag24-27/sizewheeltop.pdf"
+    ],
+    "pages": {
+      "dag24-27/sizewheeltop.pdf": 1
+    }
+  },
+  {
+    "slug": "dag23",
+    "page": "24days",
+    "title": "dag 23",
+    "question": "",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag23/WhatsApp_2026-12-03_13.42.36.mp4",
+      "dag23/WhatsApp_2026-12-03_13.42.36_02.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_03.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_04.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_05.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_06.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_07.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_08.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_09.jpeg",
+      "dag23/WhatsApp_2026-12-03_13.42.36_10.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54.mp4",
+      "dag23/WhatsApp_2026-12-04_16.17.54_01.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54_02.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54_03.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54_04.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54_05.jpeg",
+      "dag23/WhatsApp_2026-12-04_16.17.54_06.jpeg"
+    ]
+  },
+  {
+    "slug": "dag22",
+    "page": "24days",
+    "title": "dag 22",
+    "question": "",
+    "text": "",
+    "folder": "images/24days",
+    "images": [
+      "dag22/Scherm_afbeelding 2026-12-01 om 11.00.56.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 11.01.40.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 13.57.03.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 13.57.27.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 14.10.42.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 14.10.47.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 14.40.34.jpg",
+      "dag22/Scherm_afbeelding 2026-12-01 om 14.40.45.jpg",
+      "dag22/WhatsApp_2026-12-03_13.42.34.jpeg",
+      "dag22/WhatsApp_2026-12-03_13.42.36.jpeg",
+      "dag22/WhatsApp_2026-12-03_13.42.36_01.jpeg",
+      "dag22/blank-white-female-head-front-view-human-41041470-3649030818.jpg"
+    ]
+  },
+  {
     "slug": "dag21",
     "page": "24days",
     "title": "dag 21",
@@ -568,7 +660,8 @@ window.COLLECTIONS = [
       "dag16/IMG_1372.mp4",
       "dag16/IMG_1373.mp4",
       "dag16/IMG_1374.mp4",
-      "dag16/IMG_1375.jpg"
+      "dag16/IMG_1375.jpg",
+      "dag16/Scherm_afbeelding 2026-12-01 om 14.51.55.jpg"
     ],
     "links": [
       {
