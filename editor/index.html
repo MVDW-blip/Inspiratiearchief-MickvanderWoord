@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Archief Editor</title>
+<link rel="icon" type="image/png" href="../images/icon/favicon-32.png">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">Archief Editor</div>
+    <div class="state" id="saveState">Laden…</div>
+    <div class="spacer"></div>
+    <button id="undoBtn" title="Ongedaan maken (⌘Z)">↶</button>
+    <button id="redoBtn" title="Opnieuw (⇧⌘Z)">↷</button>
+    <button id="viewBtn" title="Bekijk deze sectie op de site (op je computer)">Bekijk ↗</button>
+    <div class="online" id="gitState"></div>
+    <button id="publishBtn" class="primary">Publiceer online</button>
+  </header>
+
+  <div class="conflict" id="conflict" hidden>
+    <span>data.js is buiten de editor veranderd (bijvoorbeeld door Claude of een andere editor).</span>
+    <button id="conflictReload">Laad die versie (mijn laatste wijzigingen vervallen)</button>
+    <button id="conflictForce">Overschrijf met mijn versie</button>
+  </div>
+
+  <div class="layout">
+    <nav class="side" id="side"></nav>
+    <main class="main" id="main"></main>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="sheet" id="sheet"></div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="editor.js"></script>
+</body>
+</html>

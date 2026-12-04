@@ -36,6 +36,25 @@ bijgehouden waar je muis is geweest — een spoor als je beweegt, warmer waar je
 eigen browser; weg zodra je het tabblad sluit. De knop laat het zien als warmtebeeld en blijft aan op
 de volgende pagina's; linksonder staat dan je route door de site.
 
+## Archief Editor (bewerken op je Mac)
+
+`editor/` is de bewerkbare versie van het archief: een Mac-app waarin je alles kunt slepen,
+rangschikken en aanpassen, en met één knop online zet.
+
+- **Bouwen (eenmalig):** `zsh editor/build.sh` → `editor/Archief Editor.app`. Sleep hem naar je Dock.
+- **Beelden toevoegen:** sleep foto's, video's, pdf's, html of hele mappen uit de Finder in een sectie
+  (of op een sectie in de zijbalk). Foto's worden max. 1600 px (kleine blijven zo), screenshots worden jpg,
+  video's worden kleiner en **zonder geluid**, pdf's krijgen hun pagina's. Originelen gaan naar de prullenbak
+  (`archief-editor/originelen-…`).
+- **Rangschikken:** sleep beelden binnen het raster; sleep een beeld op een andere dag in de zijbalk om het
+  te verplaatsen; sleep secties in de zijbalk; sleep links aan ⋮⋮.
+- **Links:** plak een webadres → titel en voorbeeldbeeld worden opgehaald. Klik op het voorbeeld om zelf een
+  beeld te kiezen. Een bestand in de links laten vallen maakt er een download van.
+- **Bewaren:** alles wordt meteen in `data.js` opgeslagen. ⌘Z / ⇧⌘Z = ongedaan maken / opnieuw.
+- **Publiceer online:** commit + push naar `presentatie` en `main`; na ±1 minuut live. Beelden die je uit het
+  archief hebt gehaald gaan dan naar de prullenbak.
+- Zonder app: `python3 editor/server.py --open` (opent de editor in je browser).
+
 ## Teksten aanpassen
 
 Pas titel, vraag en tekst van het thema aan in `data.js` en push de wijziging.

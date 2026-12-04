@@ -5,3 +5,7 @@ _originelen/
 
 # originele .mov-bestanden van de presentatie: de site gebruikt de .mp4-versies
 images/presentatiebeeld/*.mov
+
+# Archief Editor: gebouwde app en hulpprogramma's (maak je opnieuw met: zsh editor/build.sh)
+editor/bin/
+editor/*.app/
