@@ -278,6 +278,7 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "5168da0e8df6e026487b8b3e3dc376ab.jpg",
       "Rorschach1.jpg",
       "Scherm_afbeelding 2026-11-30 om 18.50.24.jpg",
       "Scherm_afbeelding 2026-11-30 om 17.57.17.png",
