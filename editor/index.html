@@ -4,37 +4,48 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Archief Editor</title>
-<link rel="icon" type="image/png" href="../images/icon/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;700;900&display=swap" rel="stylesheet">
+<!-- dezelfde stijl als de site: de editor ziet er precies zo uit en verandert mee -->
+<link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="editor.css">
+<link rel="icon" type="image/png" sizes="32x32" href="../images/icon/favicon-32.png">
 </head>
-<body>
-  <header class="bar">
-    <div class="brand">Archief Editor</div>
-    <div class="state" id="saveState">Laden…</div>
-    <div class="spacer"></div>
-    <button id="undoBtn" title="Ongedaan maken (⌘Z)">↶</button>
-    <button id="redoBtn" title="Opnieuw (⇧⌘Z)">↷</button>
-    <button id="viewBtn" title="Bekijk deze sectie op de site (op je computer)">Bekijk ↗</button>
-    <div class="online" id="gitState"></div>
-    <button id="publishBtn" class="primary">Publiceer online</button>
-  </header>
+<body data-page="editor">
 
-  <div class="conflict" id="conflict" hidden>
-    <span>data.js is buiten de editor veranderd (bijvoorbeeld door Claude of een andere editor).</span>
-    <button id="conflictReload">Laad die versie (mijn laatste wijzigingen vervallen)</button>
-    <button id="conflictForce">Overschrijf met mijn versie</button>
+  <span class="corner">inspiratiearchief Mick van der Woord <b>— editor</b></span>
+
+  <main id="archief"></main>
+
+  <!-- glazen navigatie aan de zijkant -->
+  <aside class="nav glass" id="nav">
+    <div class="nav-tools">
+      <button class="tool" id="publishBtn" title="Zet alles online via GitHub"><i>↑</i><span>Publiceer</span><em class="tool-new" id="pending" hidden></em></button>
+      <button class="tool" id="undoBtn" title="Ongedaan maken (⌘Z)"><i>↶</i><span>Terug</span></button>
+      <button class="tool" id="redoBtn" title="Opnieuw (⇧⌘Z)"><i>↷</i><span>Opnieuw</span></button>
+      <button class="tool" id="addBtn" title="Nieuwe dag of sectie"><i>+</i><span id="addLabel">Dag</span></button>
+      <button class="tool" id="viewBtn" title="Bekijk deze pagina in je browser"><i>↗</i><span>Bekijk</span></button>
+      <button class="tool" id="hideBtn" title="Navigatie verbergen"><i>›</i><span>Verberg</span></button>
+    </div>
+    <div class="nav-pages" id="navPages"></div>
+    <div class="nav-list" id="navList"></div>
+    <div class="nav-status">
+      <div id="saveState">Laden…</div>
+      <div id="gitState"></div>
+    </div>
+  </aside>
+  <button class="nav-show glass tool" id="showBtn" hidden title="Navigatie tonen"><i>‹</i><span>Menu</span></button>
+
+  <div class="conflict glass" id="conflict" hidden>
+    <span>data.js is buiten de editor veranderd.</span>
+    <button id="conflictReload">Laad die versie</button>
+    <button id="conflictForce">Houd mijn versie</button>
   </div>
 
-  <div class="layout">
-    <nav class="side" id="side"></nav>
-    <main class="main" id="main"></main>
-  </div>
-
-  <div class="modal" id="modal" hidden>
-    <div class="sheet" id="sheet"></div>
-  </div>
-
-  <div class="toast" id="toast" hidden></div>
+  <div class="modal" id="modal" hidden><div class="sheet glass" id="sheet"></div></div>
+  <div class="toast glass" id="toast" hidden></div>
+  <input type="file" id="fileInput" multiple hidden>
 
   <script src="editor.js"></script>
 </body>

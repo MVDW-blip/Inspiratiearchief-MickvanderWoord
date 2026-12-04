@@ -39,17 +39,20 @@ de volgende pagina's; linksonder staat dan je route door de site.
 ## Archief Editor (bewerken op je Mac)
 
 `editor/` is de bewerkbare versie van het archief: een Mac-app waarin je alles kunt slepen,
-rangschikken en aanpassen, en met één knop online zet.
+rangschikken en aanpassen, en met één knop online zet. Hij gebruikt dezelfde `style.css` als de site,
+dus hij ziet er precies zo uit; de knoppen staan in een matglazen navigatie aan de zijkant
+(⌘\\ of "Verberg" klapt hem in). Ga met de muis over een sectie voor "+ beelden · + link · + vraag ·
++ tekst · + html · verwijder"; klik op een titel, vraag of tekst om hem direct aan te passen.
 
 - **Bouwen (eenmalig):** `zsh editor/build.sh` → `editor/Archief Editor.app`. Sleep hem naar je Dock.
 - **Beelden toevoegen:** sleep foto's, video's, pdf's, html of hele mappen uit de Finder in een sectie
   (of op een sectie in de zijbalk). Foto's worden max. 1600 px (kleine blijven zo), screenshots worden jpg,
   video's worden kleiner en **zonder geluid**, pdf's krijgen hun pagina's. Originelen gaan naar de prullenbak
   (`archief-editor/originelen-…`).
-- **Rangschikken:** sleep beelden binnen het raster; sleep een beeld op een andere dag in de zijbalk om het
-  te verplaatsen; sleep secties in de zijbalk; sleep links aan ⋮⋮.
-- **Links:** plak een webadres → titel en voorbeeldbeeld worden opgehaald. Klik op het voorbeeld om zelf een
-  beeld te kiezen. Een bestand in de links laten vallen maakt er een download van.
+- **Rangschikken:** sleep beelden binnen het raster of naar een andere sectie (ook via de navigatie);
+  sleep links; sleep secties in de navigatie, of op een andere pagina (thema's, 24 days…) om ze te verhuizen.
+- **Links:** "+ link" of sleep een link uit je browser → titel en voorbeeldbeeld worden opgehaald. Klik op het
+  voorbeeld om zelf een beeld te kiezen, op het adres om het te veranderen, op "Link ↗" om er een download van te maken.
 - **Bewaren:** alles wordt meteen in `data.js` opgeslagen. ⌘Z / ⇧⌘Z = ongedaan maken / opnieuw.
 - **Publiceer online:** commit + push naar `presentatie` en `main`; na ±1 minuut live. Beelden die je uit het
   archief hebt gehaald gaan dan naar de prullenbak.

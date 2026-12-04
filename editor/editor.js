@@ -1,15 +1,20 @@
 "use strict";
 // Archief Editor — de bewerkbare versie van het archief.
-// Praat met editor/server.py (alleen op je eigen computer). Alles wat je hier doet wordt
-// meteen in data.js opgeslagen; "Publiceer online" zet het via git op GitHub.
+// De pagina wordt opgebouwd zoals op de site (zelfde style.css en dezelfde opbouw als app.js),
+// met daarbovenop: slepen, rangschikken, tekst aanpassen en een glazen navigatie aan de zijkant.
+// Praat met editor/server.py (alleen op je eigen computer). Alles wordt meteen in data.js
+// opgeslagen; "Publiceer" zet het via git op GitHub.
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const fileUrl = p => "/" + p.split("/").map(encodeURIComponent).join("/");
-const extOf = f => (f.split(".").pop() || "").toLowerCase();
-const IMG = ["jpg", "jpeg", "png", "gif", "webp", "avif", "svg"];
-const VID = ["mp4", "mov", "m4v", "webm"];
+const pad = (n, l = 2) => String(n).padStart(l, "0");
 const isPdf = f => /\.(pdf|ai)$/i.test(f);
+const isVideo = f => /\.(mp4|webm|mov|m4v)$/i.test(f);
+const isHtml = f => /\.html?$/i.test(f);
+const isImage = f => /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(f);
+const isLocal = u => !!u && !/^[a-z][a-z0-9+.-]*:/i.test(u) && !u.startsWith("//");
+const domain = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 const PAGES = {
@@ -23,10 +28,8 @@ const PAGES = {
 
 const params = new URLSearchParams(location.search);
 const TOKEN = params.get("token") || sessionStorage.getItem("archief-token") || "";
-if (params.get("token")) {
-  sessionStorage.setItem("archief-token", TOKEN);
-  history.replaceState(null, "", location.pathname);
-}
+if (params.get("token")) sessionStorage.setItem("archief-token", TOKEN);
+if (location.search) history.replaceState(null, "", location.pathname);
 
 async function api(path, body) {
   const opts = { headers: { "X-Token": TOKEN } };
@@ -69,19 +72,20 @@ function xhrUpload(query, file, onProgress) {
 
 let cols = [];
 let mtime = "";
-let selSlug = localStorage.getItem("archief-sel") || "";
+let page = params.get("page") || localStorage.getItem("archief-page") || "themas";
 let undoStack = [];
 let redoStack = [];
 let dirty = false;
 let saveTimer = 0;
 let savePromise = null;
 let conflict = false;
-let dragSrc = null; // { kind: "image" | "section" | "link", slug, idx }
-const subOverride = {};
-const busy = []; // uploads die bezig zijn: { slug, name, pct }
+let dragSrc = null; // { kind: "image" | "link" | "section", slug, idx }
+const shown = new Set(); // lege vraag/tekst die je net hebt geopend ("slug.question")
+const busy = []; // uploads die bezig zijn: { slug, name, pct, el }
 
 const bySlug = slug => cols.find(c => c.slug === slug);
-const cur = () => bySlug(selSlug) || cols[0];
+const pageOf = c => c.page || "themas";
+const onPage = () => cols.filter(c => pageOf(c) === page);
 
 function newFirst(c) {
   const v = localStorage.getItem("archief-newfirst:" + c.slug);
@@ -90,7 +94,6 @@ function newFirst(c) {
 
 // In welke submap komen nieuwe bestanden van deze sectie?
 function subFor(c) {
-  if (subOverride[c.slug] != null) return subOverride[c.slug];
   const count = {};
   c.images.forEach(f => {
     const d = f.includes("/") ? f.split("/")[0] : "";
@@ -142,12 +145,12 @@ function updateUndo() {
 function setSaveState(text, err) {
   const el = $("#saveState");
   el.textContent = text;
-  el.classList.toggle("err", !!err);
+  el.className = err ? "err" : "";
 }
 
 function scheduleSave() {
   dirty = true;
-  setSaveState("Niet opgeslagen…");
+  setSaveState("niet opgeslagen…");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 500);
 }
@@ -157,13 +160,13 @@ async function saveNow(force) {
   if (savePromise) await savePromise;
   if ((!dirty || conflict) && !force) return;
   dirty = false;
-  setSaveState("Opslaan…");
+  setSaveState("opslaan…");
   savePromise = api("data", { collections: cols, mtime, force: !!force })
     .then(r => {
       mtime = r.mtime;
       conflict = false;
       $("#conflict").hidden = true;
-      if (!dirty) setSaveState("Alles opgeslagen op je computer");
+      if (!dirty) setSaveState("opgeslagen op je computer");
       refreshGitSoon();
     })
     .catch(e => {
@@ -171,9 +174,9 @@ async function saveNow(force) {
       if (e.status === 409) {
         conflict = true;
         $("#conflict").hidden = false;
-        setSaveState("Niet opgeslagen: data.js is veranderd", true);
+        setSaveState("niet opgeslagen", true);
       } else {
-        setSaveState("Opslaan mislukt: " + e.message, true);
+        setSaveState("opslaan mislukt: " + e.message, true);
       }
     })
     .finally(() => { savePromise = null; });
@@ -197,310 +200,409 @@ async function refreshGit() {
   try {
     const s = await api("status");
     const el = $("#gitState");
-    if (s.changes) el.innerHTML = `<b>${s.changes}</b> ${s.changes === 1 ? "wijziging" : "wijzigingen"} nog niet online`;
-    else el.textContent = "Alles staat online";
-    if (s.missing.length) el.innerHTML += ` · <span style="color:var(--warn)">${s.missing.length} bestand(en) ontbreken</span>`;
+    const badge = $("#pending");
+    if (s.changes) {
+      el.innerHTML = `<b>${s.changes}</b> ${s.changes === 1 ? "wijziging" : "wijzigingen"} nog niet online`;
+      badge.textContent = s.changes;
+      badge.hidden = false;
+    } else {
+      el.textContent = "alles staat online";
+      badge.hidden = true;
+    }
+    if (s.missing.length) el.innerHTML += `<br><span class="err">${s.missing.length} bestand(en) ontbreken</span>`;
   } catch { /* stil */ }
 }
 
 // ---------------------------------------------------------------- tekenen
 
 function render() {
-  if (!cur() && cols.length) selSlug = cols[0].slug;
-  renderSide();
-  renderMain();
+  if (!PAGES[page] && !cols.some(c => pageOf(c) === page)) page = "themas";
+  renderNav();
+  renderPage();
   updateUndo();
+  markCurrent();
 }
 
 function pageOrder() {
   const seen = Object.keys(PAGES);
-  cols.forEach(c => { if (!seen.includes(c.page)) seen.push(c.page); });
+  cols.forEach(c => { if (!seen.includes(pageOf(c))) seen.push(pageOf(c)); });
   return seen;
 }
 
-function renderSide() {
-  const side = $("#side");
-  const scroll = side.scrollTop;
-  side.innerHTML = "";
-  pageOrder().forEach(page => {
-    const g = document.createElement("div");
-    g.className = "group";
-    g.innerHTML = `<div class="group-head"><span>${esc(PAGES[page]?.name || page)}</span>
-      <button title="Nieuwe ${page === "24days" ? "dag" : "sectie"}">+ ${page === "24days" ? "dag" : "nieuw"}</button></div>`;
-    g.querySelector("button").onclick = () => newSection(page);
-    cols.filter(c => c.page === page).forEach(c => {
-      const it = document.createElement("div");
-      it.className = "item" + (c.slug === cur()?.slug ? " sel" : "");
-      it.draggable = true;
-      it.dataset.slug = c.slug;
-      it.innerHTML = `<span class="t">${esc(c.title || c.slug)}</span><span class="n">${c.images.length || ""}</span>`;
-      it.onclick = () => select(c.slug);
-      bindSideDrop(it, c.slug, page);
-      g.appendChild(it);
+function renderNav() {
+  // pagina's
+  const pages = $("#navPages");
+  pages.innerHTML = "";
+  pageOrder().forEach(p => {
+    const b = document.createElement("button");
+    b.textContent = PAGES[p]?.name || p;
+    b.className = p === page ? "on" : "";
+    b.onclick = () => setPage(p);
+    // een sectie op een andere pagina laten vallen = verhuizen naar die pagina
+    b.addEventListener("dragover", e => { if (dragSrc && dragSrc.kind === "section" && p !== page) { e.preventDefault(); b.classList.add("drop-into"); } });
+    b.addEventListener("dragleave", () => b.classList.remove("drop-into"));
+    b.addEventListener("drop", e => {
+      e.preventDefault();
+      b.classList.remove("drop-into");
+      if (!dragSrc || dragSrc.kind !== "section") return;
+      const slug = dragSrc.slug;
+      dragSrc = null;
+      change(() => { bySlug(slug).page = p; });
+      toast(`Verplaatst naar ${PAGES[p]?.name || p}`);
     });
-    side.appendChild(g);
+    pages.appendChild(b);
   });
-  side.scrollTop = scroll;
+  $("#addLabel").textContent = page === "24days" ? "Dag" : "Sectie";
+
+  // secties van deze pagina
+  const list = $("#navList");
+  const scroll = list.scrollTop;
+  list.innerHTML = "";
+  onPage().forEach(c => {
+    const it = document.createElement("div");
+    it.className = "nav-item";
+    it.draggable = true;
+    it.dataset.slug = c.slug;
+    it.innerHTML = `<span class="t">${esc(c.title || c.slug)}</span><span class="n">${c.images.length || ""}</span>`;
+    it.onclick = () => scrollToSection(c.slug);
+    bindNavDrop(it, c.slug);
+    list.appendChild(it);
+  });
+  list.scrollTop = scroll;
 }
 
-function select(slug) {
-  selSlug = slug;
-  localStorage.setItem("archief-sel", slug);
-  $("#main").scrollTop = 0;
+function setPage(p) {
+  if (p === page) return;
+  page = p;
+  localStorage.setItem("archief-page", p);
+  window.scrollTo(0, 0);
   render();
 }
 
-function renderMain() {
-  const main = $("#main");
-  const c = cur();
-  if (!c) {
-    main.innerHTML = `<div class="empty">Nog niets in het archief.</div>`;
-    return;
+function scrollToSection(slug) {
+  const el = document.getElementById("sec-" + slug);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// welke sectie is in beeld? → rood lichtje in de navigatie
+function markCurrent() {
+  const secs = [...document.querySelectorAll("#archief .theme")];
+  let cur = secs[0];
+  for (const s of secs) {
+    if (s.getBoundingClientRect().top < window.innerHeight * 0.35) cur = s;
   }
-  const keep = main.dataset.slug === c.slug ? main.scrollTop : 0;
-  const active = document.activeElement && document.activeElement.dataset.field;
-  main.dataset.slug = c.slug;
-  const pageOpts = pageOrder().map(p => `<option value="${esc(p)}" ${p === c.page ? "selected" : ""}>${esc(PAGES[p]?.name || p)}</option>`).join("");
-  main.innerHTML = `
-    <div class="fields">
-      <input class="title-input" data-field="title" value="${esc(c.title)}" placeholder="Titel">
-      <label>Vraag<textarea data-field="question" rows="3" placeholder="(geen)">${esc(c.question)}</textarea></label>
-      <label>Tekst<textarea data-field="text" rows="3" placeholder="(geen)">${esc(c.text)}</textarea></label>
-    </div>
-    <details class="more">
-      <summary>Meer instellingen</summary>
-      <div class="grid3 fields">
-        <label>Pagina<select data-meta="page">${pageOpts}</select></label>
-        <label>Slug (anker op de site)<input data-meta="slug" value="${esc(c.slug)}"></label>
-        <label>Map<input value="${esc(c.folder)}" readonly title="De map waar de beelden van deze sectie staan"></label>
+  document.querySelectorAll(".nav-item").forEach(it => it.classList.toggle("on", !!cur && it.dataset.slug === cur.dataset.slug));
+}
+
+function renderPage() {
+  const wrap = $("#archief");
+  const focus = captureFocus();
+  const frag = document.createDocumentFragment();
+  const list = onPage();
+  list.forEach(c => frag.appendChild(renderSection(c)));
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "empty-page";
+    p.textContent = "Nog niets op deze pagina. Maak een sectie met + in de navigatie.";
+    frag.appendChild(p);
+  }
+  wrap.replaceChildren(frag);
+  restoreFocus(focus);
+}
+
+function captureFocus() {
+  const a = document.activeElement;
+  if (!a || !a.isContentEditable) return null;
+  const sec = a.closest(".theme");
+  return sec ? { slug: sec.dataset.slug, key: a.dataset.field || a.dataset.link } : null;
+}
+
+function restoreFocus(f) {
+  if (!f) return;
+  const sec = document.getElementById("sec-" + f.slug);
+  const el = sec && sec.querySelector(`[data-field="${f.key}"], [data-link="${f.key}"]`);
+  if (!el) return;
+  el.focus();
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.collapse(false);
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+
+function renderSection(c) {
+  const sec = document.createElement("section");
+  sec.className = "theme";
+  sec.id = "sec-" + c.slug;
+  sec.dataset.slug = c.slug;
+  sec.innerHTML = `
+    <div class="sec-head">
+      <div class="sec-tools">
+        <button data-act="files">+ beelden</button>
+        <button data-act="link">+ link</button>
+        ${c.question ? "" : `<button data-act="question">+ vraag</button>`}
+        ${c.text ? "" : `<button data-act="text">+ tekst</button>`}
+        <button data-act="html">+ html</button>
+        <button data-act="order" title="Waar nieuwe beelden in deze sectie komen">nieuwe ${newFirst(c) ? "bovenaan" : "onderaan"}</button>
+        <button data-act="delete" class="del">verwijder</button>
       </div>
-    </details>
-
-    <h3>Beelden <span style="font-weight:400">(${c.images.length})</span>
-      <span class="tools">
-        <label title="Waar nieuwe beelden in de lijst komen"><input type="checkbox" id="newFirst" ${newFirst(c) ? "checked" : ""}> nieuwe bovenaan</label>
-        <label title="Submap in ${esc(c.folder)} waar nieuwe bestanden komen">map <input type="text" id="subInput" value="${esc(subFor(c))}" placeholder="(geen)"></label>
-        <button id="pickFiles">Bestanden kiezen…</button>
-      </span>
-    </h3>
-    <div class="grid" id="grid"></div>
-
-    <h3>Links <span style="font-weight:400">(${(c.links || []).length})</span></h3>
-    <div class="links" id="links"></div>
-    <div class="add-link">
-      <input id="linkInput" placeholder="Plak een webadres (https://…) en druk op Enter — of sleep een link hierheen">
-      <button id="linkAdd">Link toevoegen</button>
+      <h2 class="theme-title" data-field="title" contenteditable="plaintext-only" spellcheck="false"></h2>
     </div>
+    <p class="theme-q" data-field="question" data-ph="vraag…" contenteditable="plaintext-only"></p>
+    <p class="theme-text" data-field="text" data-ph="tekst…" contenteditable="plaintext-only"></p>
+    <div class="gallery" data-kind="images"></div>`;
+  sec.querySelector(".theme-title").textContent = c.title;
+  sec.querySelector(".theme-q").textContent = c.question || "";
+  sec.querySelector(".theme-text").textContent = c.text || "";
+  ["question", "text"].forEach(k => { if (shown.has(c.slug + "." + k)) sec.querySelector(`[data-field="${k}"]`).classList.add("show"); });
+  sec.querySelectorAll("[data-field]").forEach(el => bindText(el, c.slug, el.dataset.field));
 
-    ${(c.embeds && c.embeds.length) ? `<h3>Eigen html in de pagina</h3><div class="links" id="embeds"></div>` : ""}
-
-    <div class="danger-zone">
-      <button id="addEmbed" class="ghost">+ eigen html (embed)</button>
-      <div class="spacer"></div>
-      <button id="delSection" class="danger">Sectie verwijderen</button>
-    </div>
-    <input type="file" id="fileInput" multiple hidden>`;
-
-  // tekstvelden
-  main.querySelectorAll("[data-field]").forEach(el => bindField(el, c.slug, el.dataset.field));
-  if (active) main.querySelector(`[data-field="${active}"]`)?.focus();
-  main.querySelector('[data-meta="page"]').onchange = e => change(() => { bySlug(c.slug).page = e.target.value; });
-  main.querySelector('[data-meta="slug"]').onchange = e => renameSlug(c.slug, e.target.value, e.target);
-
-  $("#newFirst").onchange = e => localStorage.setItem("archief-newfirst:" + c.slug, e.target.checked ? "1" : "0");
-  $("#subInput").onchange = e => { subOverride[c.slug] = e.target.value.trim().replace(/^\/+|\/+$/g, ""); };
-  $("#pickFiles").onclick = () => {
-    const inp = $("#fileInput");
-    inp.value = "";
-    inp.onchange = () => uploadFiles(c.slug, [...inp.files], null);
-    inp.click();
-  };
-  $("#linkAdd").onclick = () => addLinkFromInput(c.slug);
-  $("#linkInput").onkeydown = e => { if (e.key === "Enter") addLinkFromInput(c.slug); };
-  $("#delSection").onclick = () => deleteSection(c.slug);
-  $("#addEmbed").onclick = () => {
-    const url = prompt("Pad naar het html-bestand (bijv. images/24days/dag2/iets.html):");
-    if (url) change(() => { const s = bySlug(c.slug); (s.embeds ||= []).push({ title: url.split("/").pop(), url: url.trim() }); });
+  sec.querySelector(".sec-tools").onclick = e => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    if (act === "files") pickFiles(files => uploadFiles(c.slug, files, null));
+    if (act === "link") {
+      const url = prompt("Plak het webadres (https://…):");
+      if (url && url.trim()) addLink(c.slug, url.trim());
+    }
+    if (act === "question" || act === "text") {
+      shown.add(c.slug + "." + act);
+      const el = sec.querySelector(`[data-field="${act}"]`);
+      el.classList.add("show");
+      el.focus();
+    }
+    if (act === "html") {
+      const url = prompt("Pad naar het html-bestand (bijv. images/24days/dag2/iets.html):");
+      if (url && url.trim()) change(() => { const s = bySlug(c.slug); (s.embeds ||= []).push({ title: url.trim().split("/").pop(), url: url.trim() }); });
+    }
+    if (act === "order") {
+      localStorage.setItem("archief-newfirst:" + c.slug, newFirst(c) ? "0" : "1");
+      render();
+    }
+    if (act === "delete") deleteSection(c.slug);
   };
 
-  renderGrid(c);
-  renderLinks(c);
-  if (c.embeds && c.embeds.length) renderEmbeds(c);
-  main.scrollTop = keep;
+  // beelden
+  const grid = sec.querySelector(".gallery");
+  const seen = {};
+  c.images.forEach((f, i) => {
+    seen[f] = (seen[f] || 0) + 1;
+    const cell = cellFor(c, f, seen[f]);
+    cell.dataset.idx = i;
+    cell.querySelector("figcaption .nr").textContent = pad(i + 1, 3);
+    cell.classList.remove("dragging", "drop-before", "drop-after");
+    grid.appendChild(cell);
+  });
+  busy.filter(b => b.slug === c.slug).forEach(b => grid.appendChild(busyCell(b)));
+  bindGalleryDrop(grid, "images");
+
+  // eigen html in de pagina (zoals op de site)
+  if (c.embeds && c.embeds.length) {
+    const eg = document.createElement("div");
+    eg.className = "embed-gallery";
+    c.embeds.forEach((m, i) => {
+      const fig = document.createElement("figure");
+      fig.className = "embed";
+      fig.innerHTML = `
+        <div class="embed-frame"><iframe src="${fileUrl(m.url)}" loading="lazy" title="${esc(m.title)}"></iframe></div>
+        <figcaption><span>${esc(m.url)}</span><button>× weghalen</button></figcaption>`;
+      fig.querySelector("button").onclick = () => change(() => {
+        const s = bySlug(c.slug);
+        s.embeds.splice(i, 1);
+        if (!s.embeds.length) delete s.embeds;
+      });
+      eg.appendChild(fig);
+    });
+    sec.appendChild(eg);
+  }
+
+  // links onderaan, in een eigen rij (zoals op de site)
+  const links = c.links || [];
+  if (links.length) {
+    const lg = document.createElement("div");
+    lg.className = "gallery link-gallery";
+    lg.dataset.kind = "links";
+    links.forEach((l, i) => lg.appendChild(linkCell(c, l, i)));
+    bindGalleryDrop(lg, "links");
+    sec.appendChild(lg);
+  }
+
+  // bestanden die ergens anders op de sectie vallen: toevoegen aan de beelden
+  sec.addEventListener("dragover", e => {
+    if (e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list")) e.preventDefault();
+  });
+  sec.addEventListener("drop", async e => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const files = await filesFromDrop(e.dataTransfer);
+    if (files.length) return uploadFiles(c.slug, files, null);
+    const url = urlFromDrop(e.dataTransfer);
+    if (url) addLink(c.slug, url);
+  });
+  return sec;
 }
 
-// tekstvakken groeien mee met de tekst
-function autoGrow(el) {
-  if (el.tagName !== "TEXTAREA") return;
-  el.style.height = "auto";
-  el.style.height = el.scrollHeight + 2 + "px";
-}
-
-function bindField(el, slug, key) {
-  requestAnimationFrame(() => autoGrow(el));
-  el.addEventListener("input", () => autoGrow(el));
+// tekst aanpassen in de pagina zelf
+function bindText(el, slug, key) {
   let snap = false;
   el.addEventListener("focus", () => { snap = false; });
+  el.addEventListener("keydown", e => {
+    if (key === "title" && e.key === "Enter") { e.preventDefault(); el.blur(); }
+    if (e.key === "Escape") el.blur();
+  });
   el.addEventListener("input", () => {
     if (!snap) { pushUndo(); snap = true; }
     const c = bySlug(slug);
     if (!c) return;
-    c[key] = el.value;
+    c[key] = el.innerText.replace(/\n+$/, "");
     if (key === "title") {
-      const t = document.querySelector(`.item[data-slug="${CSS.escape(slug)}"] .t`);
-      if (t) t.textContent = el.value || slug;
+      const t = document.querySelector(`.nav-item[data-slug="${CSS.escape(slug)}"] .t`);
+      if (t) t.textContent = c.title || slug;
     }
     scheduleSave();
   });
+  el.addEventListener("blur", () => {
+    if ((key === "question" || key === "text") && !el.textContent.trim()) {
+      shown.delete(slug + "." + key);
+      el.textContent = "";
+      el.classList.remove("show");
+      const c = bySlug(slug);
+      if (c && c[key]) { c[key] = ""; scheduleSave(); }
+    }
+  });
 }
 
-function renameSlug(old, value, input) {
-  const slug = value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!slug || (slug !== old && bySlug(slug))) {
-    toast(slug ? `"${slug}" bestaat al` : "Slug mag niet leeg zijn", true);
-    input.value = old;
-    return;
-  }
-  if (slug === old) return;
-  change(() => { bySlug(old).slug = slug; selSlug = slug; });
-  localStorage.setItem("archief-sel", slug);
-}
+// ---------------------------------------------------------------- beelden (blokken zoals op de site)
 
-// ---------------------------------------------------------------- beelden
+const cellCache = new Map();
 
-const tileCache = new Map();
-
-function tileFor(c, f, n) {
-  const key = `${c.folder}/${f}#${n}`;
-  let el = tileCache.get(key);
+function cellFor(c, f, n) {
+  const key = `${c.slug}|${c.folder}/${f}#${n}`;
+  let el = cellCache.get(key);
   if (!el) {
-    el = makeTile(c, f);
-    tileCache.set(key, el);
+    el = makeCell(c, f);
+    cellCache.set(key, el);
   }
   return el;
 }
 
-function makeTile(c, f) {
-  const el = document.createElement("div");
-  el.className = "tile";
-  el.draggable = true;
-  const e = extOf(f);
+function makeCell(c, f) {
+  const cell = document.createElement("figure");
+  cell.className = "cell";
+  cell.draggable = true;
   const path = `${c.folder}/${f}`;
-  let inner;
-  if (IMG.includes(e)) inner = `<img src="${fileUrl(path)}" loading="lazy" draggable="false" alt="">`;
-  else if (VID.includes(e)) inner = `<video src="${fileUrl(path)}#t=0.1" muted playsinline loop preload="metadata"></video><span class="badge">VIDEO</span>`;
-  else if (isPdf(f)) inner = `<img src="${fileUrl(`${c.folder}/pages/${f.replace(/\.(pdf|ai)$/i, "")}-1.jpg`)}" loading="lazy" draggable="false" alt=""><span class="badge">PDF</span>`;
-  else inner = `<div class="label">${esc(f.split("/").pop())}</div><span class="badge">${esc(e.toUpperCase())}</span>`;
-  el.innerHTML = inner + `<div class="name">${esc(f)}</div><button class="x" title="Uit het archief halen">×</button>`;
-  el.title = f + "\nSlepen om te verplaatsen · dubbelklik om te openen";
+  let media;
+  if (isHtml(f)) media = `<iframe class="floater" src="${fileUrl(path)}" loading="lazy" scrolling="no"></iframe>`;
+  else if (isVideo(f)) media = `<video class="floater" src="${fileUrl(path)}" autoplay muted loop playsinline preload="metadata" draggable="false"></video>`;
+  else if (isPdf(f)) media = `<img class="floater" src="${fileUrl(`${c.folder}/pages/${f.replace(/\.(pdf|ai)$/i, "")}-1.jpg`)}" alt="" loading="lazy" draggable="false">`;
+  else if (isImage(f)) media = `<img class="floater" src="${fileUrl(path)}" alt="" loading="lazy" draggable="false">`;
+  else media = `<span class="link-empty">${esc(f.split("/").pop())}</span>`;
+  const name = f.split("/").pop();
+  cell.innerHTML = `
+    <button class="cell-x" title="Uit het archief halen">×</button>
+    <div class="cell-img">${media}</div>
+    <figcaption><span class="nr"></span>${isPdf(f) ? " · pdf" : ""}<span class="fname">${esc(name)}</span></figcaption>`;
+  cell.title = `${name}\nSlepen om te verplaatsen (ook naar een andere sectie) · dubbelklik om te openen`;
 
-  const media = el.querySelector("img, video");
-  if (media) {
-    media.addEventListener("error", () => {
-      el.classList.add("missing");
-      media.remove();
-      el.insertAdjacentHTML("afterbegin", `<div class="label">ontbreekt:<br>${esc(f)}</div>`);
+  const m = cell.querySelector("img, video");
+  if (m) {
+    m.addEventListener("error", () => {
+      cell.classList.add("missing");
+      cell.querySelector(".cell-img").textContent = "ontbreekt: " + f;
     });
   }
-  const vid = el.querySelector("video");
-  if (vid) {
-    el.addEventListener("mouseenter", () => vid.play().catch(() => {}));
-    el.addEventListener("mouseleave", () => vid.pause());
-  }
-  el.querySelector(".x").onclick = ev => {
-    ev.stopPropagation();
-    removeImage(selSlug, +el.dataset.idx);
+  cell.querySelector(".cell-x").onclick = e => {
+    e.stopPropagation();
+    removeImage(cell.closest(".theme").dataset.slug, +cell.dataset.idx);
   };
-  el.ondblclick = () => window.open(fileUrl(path), "_blank");
-  el.addEventListener("dragstart", ev => {
-    dragSrc = { kind: "image", slug: selSlug, idx: +el.dataset.idx };
-    ev.dataTransfer.effectAllowed = "move";
-    ev.dataTransfer.setData("text/plain", f);
-    el.classList.add("dragging");
+  cell.ondblclick = () => window.open(location.origin + fileUrl(path), "_blank");
+  cell.addEventListener("dragstart", e => {
+    dragSrc = { kind: "image", slug: cell.closest(".theme").dataset.slug, idx: +cell.dataset.idx };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", f);
+    requestAnimationFrame(() => cell.classList.add("dragging"));
   });
-  el.addEventListener("dragend", () => {
-    el.classList.remove("dragging");
+  cell.addEventListener("dragend", () => {
+    cell.classList.remove("dragging");
     dragSrc = null;
     clearMarks();
   });
+  return cell;
+}
+
+function busyCell(b) {
+  const el = document.createElement("figure");
+  el.className = "cell busy-cell";
+  el.innerHTML = `<div class="cell-img"><span class="bn">${esc(b.name)}</span><span class="bp"></span><span class="bar-p"></span></div><figcaption>&nbsp;</figcaption>`;
+  b.el = el;
+  updateBusy(b);
   return el;
 }
 
-function renderGrid(c) {
-  const grid = $("#grid");
-  const seen = {};
-  c.images.forEach((f, i) => {
-    seen[f] = (seen[f] || 0) + 1;
-    const el = tileFor(c, f, seen[f]);
-    el.dataset.idx = i;
-    el.classList.remove("dragging", "drop-before", "drop-after");
-    grid.appendChild(el);
-  });
-  busy.filter(b => b.slug === c.slug).forEach(b => {
-    const el = document.createElement("div");
-    el.className = "tile busy";
-    el.innerHTML = `<div class="label">${esc(b.name)}<br>${b.pct < 1 ? Math.round(b.pct * 100) + "%" : "verwerken…"}</div><div class="bar-p" style="width:${Math.round(b.pct * 100)}%"></div>`;
-    b.el = el;
-    grid.appendChild(el);
-  });
-  if (!c.images.length && !busy.some(b => b.slug === c.slug)) {
-    grid.innerHTML = `<div class="hint">Sleep hier foto's, video's, pdf's of html-bestanden naartoe</div>`;
-  }
+function updateBusy(b) {
+  if (!b.el) return;
+  b.el.querySelector(".bp").textContent = b.pct < 1 ? `uploaden ${Math.round(b.pct * 100)}%` : "verkleinen…";
+  b.el.querySelector(".bar-p").style.width = Math.round(b.pct * 100) + "%";
+}
 
-  grid.addEventListener("dragover", ev => {
-    if (!acceptsDrop(ev)) return;
-    ev.preventDefault();
-    ev.stopPropagation();
+// slepen in een raster (beelden of links)
+function bindGalleryDrop(grid, kind) {
+  grid.addEventListener("dragover", e => {
+    const t = e.dataTransfer.types;
+    const ok = dragSrc ? dragSrc.kind === (kind === "images" ? "image" : "link") : (t.includes("Files") || t.includes("text/uri-list"));
+    if (!ok) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = dragSrc ? "move" : "copy";
     grid.classList.add("over");
-    markTile(ev);
-  });
-  grid.addEventListener("dragleave", ev => {
-    if (!grid.contains(ev.relatedTarget)) { grid.classList.remove("over"); clearMarks(); }
-  });
-  grid.addEventListener("drop", async ev => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    grid.classList.remove("over");
-    const at = dropIndex(ev);
-    clearMarks();
-    const slug = cur().slug;
-    if (dragSrc && dragSrc.kind === "image") {
-      const src = dragSrc;
-      dragSrc = null;
-      if (src.slug === slug) moveWithin(slug, src.idx, at);
-      else await moveImage(src.slug, src.idx, slug, at);
-      return;
+    clearMarks(grid);
+    const cell = e.target.closest && e.target.closest(".cell[data-idx]");
+    if (cell && grid.contains(cell)) {
+      const r = cell.getBoundingClientRect();
+      cell.classList.add(e.clientX > r.left + r.width / 2 ? "drop-after" : "drop-before");
     }
-    const files = await filesFromDrop(ev.dataTransfer);
-    if (files.length) return uploadFiles(slug, files, at);
-    const url = urlFromDrop(ev.dataTransfer);
-    if (url) fetchImage(slug, url, at);
+  });
+  grid.addEventListener("dragleave", e => {
+    if (!grid.contains(e.relatedTarget)) { grid.classList.remove("over"); clearMarks(); }
+  });
+  grid.addEventListener("drop", async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    grid.classList.remove("over");
+    const slug = grid.closest(".theme").dataset.slug;
+    const c = bySlug(slug);
+    const cell = e.target.closest && e.target.closest(".cell[data-idx]");
+    const total = kind === "images" ? c.images.length : (c.links || []).length;
+    let at = total;
+    if (cell && grid.contains(cell)) {
+      const r = cell.getBoundingClientRect();
+      at = +cell.dataset.idx + (e.clientX > r.left + r.width / 2 ? 1 : 0);
+    }
+    clearMarks();
+    const src = dragSrc;
+    dragSrc = null;
+    if (src && src.kind === "image" && kind === "images") {
+      if (src.slug === slug) return moveWithin(slug, src.idx, at);
+      return moveImage(src.slug, src.idx, slug, at);
+    }
+    if (src && src.kind === "link" && kind === "links") {
+      if (src.slug === slug) return moveLink(slug, src.idx, at);
+      return change(() => {
+        const [l] = bySlug(src.slug).links.splice(src.idx, 1);
+        bySlug(slug).links.splice(at, 0, l);
+      });
+    }
+    const files = await filesFromDrop(e.dataTransfer);
+    if (files.length) return kind === "images" ? uploadFiles(slug, files, at) : uploadDownloads(slug, files);
+    const url = urlFromDrop(e.dataTransfer);
+    if (url) return kind === "images" ? fetchImage(slug, url, at) : addLink(slug, url);
   });
 }
 
-function markTile(ev) {
-  clearMarks();
-  const t = ev.target.closest && ev.target.closest(".tile:not(.busy)");
-  if (!t) return;
-  const r = t.getBoundingClientRect();
-  t.classList.add(ev.clientX > r.left + r.width / 2 ? "drop-after" : "drop-before");
-}
-
-function dropIndex(ev) {
-  const c = cur();
-  const t = ev.target.closest && ev.target.closest(".tile:not(.busy)");
-  if (!t) return c.images.length;
-  const r = t.getBoundingClientRect();
-  return +t.dataset.idx + (ev.clientX > r.left + r.width / 2 ? 1 : 0);
-}
-
-function clearMarks() {
+function clearMarks(except) {
   document.querySelectorAll(".drop-before, .drop-after, .drop-into").forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into"));
-}
-
-function acceptsDrop(ev) {
-  const t = ev.dataTransfer.types;
-  return !!dragSrc || t.includes("Files") || t.includes("text/uri-list");
+  document.querySelectorAll(".gallery.over").forEach(g => { if (g !== except) g.classList.remove("over"); });
 }
 
 function moveWithin(slug, from, to) {
@@ -512,18 +614,30 @@ function moveWithin(slug, from, to) {
   });
 }
 
+function moveLink(slug, from, to) {
+  if (to === from || to === from + 1) return;
+  change(() => {
+    const L = bySlug(slug).links;
+    const [x] = L.splice(from, 1);
+    L.splice(to > from ? to - 1 : to, 0, x);
+  });
+}
+
+function dropPages(c, f) {
+  if (c.pages && f in c.pages && !c.images.includes(f)) {
+    delete c.pages[f];
+    if (!Object.keys(c.pages).length) delete c.pages;
+  }
+}
+
 function removeImage(slug, idx) {
-  const c = bySlug(slug);
-  const f = c.images[idx];
+  const f = bySlug(slug).images[idx];
   change(() => {
     const s = bySlug(slug);
     s.images.splice(idx, 1);
-    if (s.pages && f in s.pages && !s.images.includes(f)) {
-      delete s.pages[f];
-      if (!Object.keys(s.pages).length) delete s.pages;
-    }
+    dropPages(s, f);
   });
-  toast("Uit het archief gehaald (⌘Z zet het terug). Bij publiceren gaat het bestand naar de prullenbak.");
+  toast("Uit het archief gehaald — ⌘Z zet het terug. Bij publiceren gaat het bestand naar de prullenbak.");
 }
 
 async function moveImage(fromSlug, idx, toSlug, at) {
@@ -534,7 +648,7 @@ async function moveImage(fromSlug, idx, toSlug, at) {
   const pages = a.pages && a.pages[f];
   let entry = f;
   if (a.folder !== b.folder) {
-    // ander map: het bestand verhuist mee (of wordt gekopieerd als het nog ergens anders gebruikt wordt)
+    // andere map: het bestand verhuist mee (of wordt gekopieerd als het nog ergens anders gebruikt wordt)
     const elsewhere = cols.some(c => c.folder === a.folder && c.images.filter(x => x === f).length > (c === a ? 1 : 0));
     try {
       const r = await api("move", { fromFolder: a.folder, rel: f, toFolder: b.folder, toSub: subFor(b), pages: isPdf(f) ? (pages || 1) : 0, copy: elsewhere });
@@ -547,18 +661,22 @@ async function moveImage(fromSlug, idx, toSlug, at) {
     const A = bySlug(fromSlug);
     const B = bySlug(toSlug);
     A.images.splice(idx, 1);
-    if (A.pages && f in A.pages && !A.images.includes(f)) {
-      delete A.pages[f];
-      if (!Object.keys(A.pages).length) delete A.pages;
-    }
+    dropPages(A, f);
     const pos = at == null ? (newFirst(B) ? 0 : B.images.length) : at;
     B.images.splice(pos, 0, entry);
     if (pages) (B.pages ||= {})[entry] = pages;
   });
-  toast(`Verplaatst naar "${b.title}"`);
+  toast(`Verplaatst naar “${b.title}”`);
 }
 
-// Bestanden (en mappen) uit een drop halen
+function pickFiles(then) {
+  const inp = $("#fileInput");
+  inp.value = "";
+  inp.onchange = () => { if (inp.files.length) then([...inp.files].sort(byName)); };
+  inp.click();
+}
+
+// bestanden (en hele mappen) uit een drop halen
 async function filesFromDrop(dt) {
   const items = [...(dt.items || [])].filter(i => i.kind === "file");
   const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
@@ -592,17 +710,11 @@ async function uploadFiles(slug, files, at) {
   let pos = at == null ? (newFirst(c) ? 0 : c.images.length) : at;
   const jobs = files.map(f => ({ slug, name: f.name, pct: 0, file: f }));
   busy.push(...jobs);
-  if (cur().slug === slug) renderMain();
+  render();
   for (const job of jobs) {
     const q = new URLSearchParams({ folder: c.folder, sub, name: job.file.name });
     try {
-      const r = await xhrUpload(q.toString(), job.file, p => {
-        job.pct = p;
-        if (job.el) {
-          job.el.querySelector(".bar-p").style.width = Math.round(p * 100) + "%";
-          job.el.querySelector(".label").innerHTML = `${esc(job.name)}<br>${p < 1 ? Math.round(p * 100) + "%" : "verwerken…"}`;
-        }
-      });
+      const r = await xhrUpload(q.toString(), job.file, p => { job.pct = p; updateBusy(job); });
       busy.splice(busy.indexOf(job), 1);
       const p = pos++;
       change(() => {
@@ -641,131 +753,100 @@ async function fetchImage(slug, url, at) {
   }
 }
 
-// ---------------------------------------------------------------- links
+// ---------------------------------------------------------------- links (blokken zoals op de site)
 
-function renderLinks(c) {
-  const box = $("#links");
-  const links = c.links || [];
-  if (!links.length) box.innerHTML = `<div class="hint" style="color:var(--muted);padding:12px;text-align:center">Nog geen links. Sleep een link of een bestand (wordt een download) hierheen.</div>`;
-  links.forEach((l, i) => {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.dataset.idx = i;
-    row.innerHTML = `
-      <span class="handle" title="Slepen om te verplaatsen">⋮⋮</span>
-      <span class="thumb" title="Klik of sleep een beeld hierop om het voorbeeldbeeld te veranderen"></span>
-      <input data-k="title" value="${esc(l.title)}" placeholder="Titel">
-      <input data-k="url" value="${esc(l.url)}" placeholder="https://…">
-      <label class="dl" title="Bestand wordt gedownload in plaats van geopend"><input type="checkbox" ${l.download ? "checked" : ""}> download</label>
-      <button class="ghost" title="Link weghalen">×</button>`;
-    const thumb = row.querySelector(".thumb");
-    if (l.image) thumb.style.backgroundImage = `url("${fileUrl(l.image)}")`;
-    row.querySelectorAll("input[data-k]").forEach(inp => {
-      let snap = false;
-      inp.addEventListener("focus", () => { snap = false; });
-      inp.addEventListener("input", () => {
-        if (!snap) { pushUndo(); snap = true; }
-        bySlug(c.slug).links[i][inp.dataset.k] = inp.value;
-        scheduleSave();
-      });
-    });
-    row.querySelector(".dl input").onchange = e => change(() => {
-      const L = bySlug(c.slug).links[i];
-      if (e.target.checked) L.download = true; else delete L.download;
-    });
-    row.querySelector("button").onclick = () => change(() => bySlug(c.slug).links.splice(i, 1));
-    thumb.onclick = () => {
-      const inp = $("#fileInput");
-      inp.value = "";
-      inp.onchange = () => inp.files[0] && setLinkImage(c.slug, i, inp.files[0]);
-      inp.click();
-    };
-    // slepen aan het handvat
-    const handle = row.querySelector(".handle");
-    handle.onmousedown = () => { row.draggable = true; };
-    row.addEventListener("mouseup", () => { row.draggable = false; });
-    row.addEventListener("dragstart", ev => {
-      dragSrc = { kind: "link", slug: c.slug, idx: i };
-      ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", l.url);
-    });
-    row.addEventListener("dragend", () => { row.draggable = false; dragSrc = null; clearMarks(); });
-    // een beeld op het voorbeeld laten vallen
-    thumb.addEventListener("dragover", ev => { if (ev.dataTransfer.types.includes("Files")) { ev.preventDefault(); ev.stopPropagation(); } });
-    thumb.addEventListener("drop", async ev => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const f = (await filesFromDrop(ev.dataTransfer))[0];
-      if (f) setLinkImage(c.slug, i, f);
-    });
-    box.appendChild(row);
+function linkCell(c, l, i) {
+  const cell = document.createElement("figure");
+  cell.className = "cell link-block";
+  cell.draggable = true;
+  cell.dataset.idx = i;
+  const file = l.download ? l.url.split("/").pop() : "";
+  const where = l.download ? file : domain(l.url);
+  cell.innerHTML = `
+    <button class="cell-x" title="Link weghalen">×</button>
+    <div class="link-slot">
+      <div class="link-preview floater" title="Klik om een ander voorbeeldbeeld te kiezen (of sleep er een beeld op)">
+        ${l.image ? `<img src="${fileUrl(l.image)}" alt="" loading="lazy" draggable="false">` : `<span class="link-empty">${esc(where)}</span>`}
+        <span class="link-tag${isLocal(l.url) ? " toggle" : ""}" title="${isLocal(l.url) ? "Klik: link of download" : ""}">${l.download ? "Download ↓" : "Link ↗"}</span>
+      </div>
+    </div>
+    <div class="link-meta">
+      <span class="link-title" data-link="${i}" contenteditable="plaintext-only" spellcheck="false"></span>
+      <span class="link-url" title="Klik om het adres te veranderen · dubbelklik om te openen">${esc(where)}</span>
+    </div>`;
+  const title = cell.querySelector(".link-title");
+  title.textContent = l.title;
+  let snap = false;
+  title.addEventListener("focus", () => { snap = false; });
+  title.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); title.blur(); } });
+  title.addEventListener("input", () => {
+    if (!snap) { pushUndo(); snap = true; }
+    bySlug(c.slug).links[i].title = title.innerText.trim();
+    scheduleSave();
   });
+  // tekst selecteren mag niet het blok gaan slepen
+  title.addEventListener("mousedown", () => { cell.draggable = false; });
+  title.addEventListener("blur", () => { cell.draggable = true; });
 
-  box.addEventListener("dragover", ev => {
-    if (!acceptsDrop(ev) || (dragSrc && dragSrc.kind !== "link")) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    box.classList.add("over");
-    clearMarks();
-    const r = ev.target.closest && ev.target.closest(".row");
-    if (r && dragSrc) {
-      const b = r.getBoundingClientRect();
-      r.classList.add(ev.clientY > b.top + b.height / 2 ? "drop-after" : "drop-before");
-    }
-  });
-  box.addEventListener("dragleave", ev => { if (!box.contains(ev.relatedTarget)) { box.classList.remove("over"); clearMarks(); } });
-  box.addEventListener("drop", async ev => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    box.classList.remove("over");
-    const r = ev.target.closest && ev.target.closest(".row");
-    clearMarks();
-    const slug = cur().slug;
-    if (dragSrc && dragSrc.kind === "link") {
-      const from = dragSrc.idx;
-      dragSrc = null;
-      let to = (bySlug(slug).links || []).length;
-      if (r) { const b = r.getBoundingClientRect(); to = +r.dataset.idx + (ev.clientY > b.top + b.height / 2 ? 1 : 0); }
-      if (to === from || to === from + 1) return;
+  cell.querySelector(".cell-x").onclick = e => {
+    e.stopPropagation();
+    change(() => bySlug(c.slug).links.splice(i, 1));
+  };
+  cell.querySelector(".link-preview").onclick = e => {
+    if (e.target.classList.contains("toggle")) {
       return change(() => {
-        const L = bySlug(slug).links;
-        const [x] = L.splice(from, 1);
-        L.splice(to > from ? to - 1 : to, 0, x);
+        const L = bySlug(c.slug).links[i];
+        if (L.download) delete L.download; else L.download = true;
       });
     }
-    const files = await filesFromDrop(ev.dataTransfer);
-    if (files.length) return uploadDownloads(slug, files);
-    const url = urlFromDrop(ev.dataTransfer);
-    if (url) addLink(slug, url);
-  });
-}
+    pickFiles(files => setLinkImage(c.slug, i, files[0]));
+  };
+  const url = cell.querySelector(".link-url");
+  url.onclick = () => {
+    const v = prompt("Webadres van deze link:", l.url);
+    if (v != null && v.trim() && v.trim() !== l.url) change(() => { bySlug(c.slug).links[i].url = v.trim(); });
+  };
+  url.ondblclick = () => window.open(isLocal(l.url) ? location.origin + fileUrl(l.url) : l.url, "_blank");
 
-async function addLinkFromInput(slug) {
-  const inp = $("#linkInput");
-  const url = inp.value.trim();
-  if (!url) return;
-  if (!/^https?:\/\//i.test(url)) return toast("Begin het webadres met https://", true);
-  inp.value = "";
-  await addLink(slug, url);
+  // een beeld op het voorbeeld laten vallen = nieuw voorbeeldbeeld
+  const prev = cell.querySelector(".link-preview");
+  prev.addEventListener("dragover", e => { if (!dragSrc && e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); } });
+  prev.addEventListener("drop", async e => {
+    if (dragSrc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const f = (await filesFromDrop(e.dataTransfer))[0];
+    if (f) setLinkImage(c.slug, i, f);
+  });
+
+  cell.addEventListener("dragstart", e => {
+    dragSrc = { kind: "link", slug: c.slug, idx: i };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", l.url);
+    requestAnimationFrame(() => cell.classList.add("dragging"));
+  });
+  cell.addEventListener("dragend", () => { cell.classList.remove("dragging"); dragSrc = null; clearMarks(); });
+  return cell;
 }
 
 async function addLink(slug, url) {
-  const btn = $("#linkAdd");
-  if (btn) { btn.disabled = true; btn.textContent = "Ophalen…"; }
+  if (!/^https?:\/\//i.test(url)) return toast("Begin het webadres met https://", true);
+  toast("Link ophalen…");
   let title = url;
   let image = "";
   try {
     const r = await api("link", { url });
     title = r.title || url;
     image = r.image || "";
-    if (!image) toast("Link toegevoegd, maar er was geen voorbeeldbeeld te vinden. Klik op het vakje om er zelf een te kiezen.");
+    toast(image ? "Link toegevoegd" : "Link toegevoegd, zonder voorbeeldbeeld — klik op het vak om er zelf een te kiezen.");
   } catch (e) {
-    toast("Website gaf geen voorbeeld (" + e.message + "). Link is wel toegevoegd.", true);
+    toast("De website gaf geen voorbeeld (" + e.message + "). De link is wel toegevoegd.", true);
   }
   change(() => { const s = bySlug(slug); (s.links ||= []).push({ title, url, image }); });
 }
 
 async function setLinkImage(slug, i, file) {
+  if (!file) return;
   try {
     const r = await xhrUpload(new URLSearchParams({ folder: "images/links", sub: "", name: file.name }).toString(), file, () => {});
     change(() => { bySlug(slug).links[i].image = r.path; });
@@ -787,60 +868,35 @@ async function uploadDownloads(slug, files) {
   }
 }
 
-function renderEmbeds(c) {
-  const box = $("#embeds");
-  c.embeds.forEach((m, i) => {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.style.gridTemplateColumns = "1fr 1fr auto";
-    row.innerHTML = `<input data-k="title" value="${esc(m.title)}"><input data-k="url" value="${esc(m.url)}"><button class="ghost" title="Weghalen">×</button>`;
-    row.querySelectorAll("input").forEach(inp => {
-      let snap = false;
-      inp.addEventListener("focus", () => { snap = false; });
-      inp.addEventListener("input", () => {
-        if (!snap) { pushUndo(); snap = true; }
-        bySlug(c.slug).embeds[i][inp.dataset.k] = inp.value;
-        scheduleSave();
-      });
-    });
-    row.querySelector("button").onclick = () => change(() => {
-      const s = bySlug(c.slug);
-      s.embeds.splice(i, 1);
-      if (!s.embeds.length) delete s.embeds;
-    });
-    box.appendChild(row);
-  });
-}
-
 // ---------------------------------------------------------------- secties
 
-function bindSideDrop(it, slug, page) {
-  it.addEventListener("dragstart", ev => {
+function bindNavDrop(it, slug) {
+  it.addEventListener("dragstart", e => {
     dragSrc = { kind: "section", slug };
-    ev.dataTransfer.effectAllowed = "move";
-    ev.dataTransfer.setData("text/plain", slug);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", slug);
   });
   it.addEventListener("dragend", () => { dragSrc = null; clearMarks(); });
-  it.addEventListener("dragover", ev => {
-    const files = ev.dataTransfer.types.includes("Files");
+  it.addEventListener("dragover", e => {
+    const files = e.dataTransfer.types.includes("Files");
     if (!dragSrc && !files) return;
     if (dragSrc && dragSrc.kind === "link") return;
-    ev.preventDefault();
-    ev.stopPropagation();
+    e.preventDefault();
+    e.stopPropagation();
     clearMarks();
     if (dragSrc && dragSrc.kind === "section") {
       const r = it.getBoundingClientRect();
-      it.classList.add(ev.clientY > r.top + r.height / 2 ? "drop-after" : "drop-before");
+      it.classList.add(e.clientY > r.top + r.height / 2 ? "drop-after" : "drop-before");
     } else if (!(dragSrc && dragSrc.slug === slug)) {
       it.classList.add("drop-into");
     }
   });
   it.addEventListener("dragleave", () => it.classList.remove("drop-before", "drop-after", "drop-into"));
-  it.addEventListener("drop", async ev => {
-    ev.preventDefault();
-    ev.stopPropagation();
+  it.addEventListener("drop", async e => {
+    e.preventDefault();
+    e.stopPropagation();
     const r = it.getBoundingClientRect();
-    const after = ev.clientY > r.top + r.height / 2;
+    const after = e.clientY > r.top + r.height / 2;
     clearMarks();
     const src = dragSrc;
     dragSrc = null;
@@ -849,15 +905,15 @@ function bindSideDrop(it, slug, page) {
       return change(() => {
         const from = cols.findIndex(c => c.slug === src.slug);
         const [moved] = cols.splice(from, 1);
-        moved.page = page;
+        moved.page = pageOf(bySlug(slug));
         const to = cols.findIndex(c => c.slug === slug) + (after ? 1 : 0);
         cols.splice(to, 0, moved);
       });
     }
     if (src && src.kind === "image") return moveImage(src.slug, src.idx, slug, null);
-    const files = await filesFromDrop(ev.dataTransfer);
+    const files = await filesFromDrop(e.dataTransfer);
     if (files.length) {
-      select(slug);
+      scrollToSection(slug);
       uploadFiles(slug, files, null);
     }
   });
@@ -870,41 +926,45 @@ function uniqueSlug(base) {
   return s;
 }
 
-function newSection(page) {
+function newSection() {
   let sec;
   let at;
   if (page === "24days") {
-    const nums = cols.filter(c => c.page === "24days").flatMap(c => (c.slug.match(/\d+/g) || []).map(Number));
+    const nums = cols.filter(c => pageOf(c) === "24days").flatMap(c => (c.slug.match(/\d+/g) || []).map(Number));
     const n = (nums.length ? Math.max(...nums) : 0) + 1;
     const slug = uniqueSlug("dag" + n);
     sec = { slug, page, title: "dag " + n, question: "", text: "", folder: "images/24days", images: [], links: [] };
-    subOverride[slug] = slug;
     // nieuwste dag bovenaan, direct onder de kop van de huidige vraag
     const head = cols.findIndex(c => c.slug === "24days-2");
-    at = head >= 0 ? head + 1 : cols.findIndex(c => c.page === page);
+    at = head >= 0 ? head + 1 : cols.findIndex(c => pageOf(c) === page);
   } else {
-    const title = prompt(`Naam van de nieuwe sectie op "${PAGES[page]?.name || page}":`);
+    const title = prompt(`Naam van de nieuwe sectie op “${PAGES[page]?.name || page}”:`);
     if (!title || !title.trim()) return;
     const base = title.trim().toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
     const slug = uniqueSlug(base || "sectie");
     sec = { slug, page, title: title.trim(), question: "", text: "", folder: "images/" + slug, images: [], links: [] };
-    const last = cols.map(c => c.page).lastIndexOf(page);
+    const last = cols.map(pageOf).lastIndexOf(page);
     at = last >= 0 ? last + 1 : cols.length;
   }
   if (at < 0) at = cols.length;
-  change(() => { cols.splice(at, 0, sec); selSlug = sec.slug; });
-  localStorage.setItem("archief-sel", sec.slug);
-  setTimeout(() => { const t = $(".title-input"); t && t.focus(); t && t.select(); }, 0);
+  change(() => { cols.splice(at, 0, sec); });
+  requestAnimationFrame(() => {
+    scrollToSection(sec.slug);
+    const t = document.querySelector(`#sec-${CSS.escape(sec.slug)} .theme-title`);
+    if (t) {
+      t.focus();
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    }
+  });
 }
 
 function deleteSection(slug) {
   const c = bySlug(slug);
-  if (!confirm(`"${c.title}" helemaal verwijderen?\n\nJe kunt dit nog terugzetten met ⌘Z. Bij publiceren gaan de bestanden van deze sectie naar de prullenbak.`)) return;
-  const i = cols.indexOf(c);
-  change(() => {
-    cols.splice(i, 1);
-    selSlug = (cols[i] || cols[i - 1] || {}).slug;
-  });
+  if (!confirm(`“${c.title}” helemaal verwijderen?\n\nJe kunt dit terugzetten met ⌘Z. Bij publiceren gaan de bestanden van deze sectie naar de prullenbak.`)) return;
+  change(() => { cols.splice(cols.indexOf(bySlug(slug)), 1); });
 }
 
 // ---------------------------------------------------------------- publiceren
@@ -920,7 +980,7 @@ function closeSheet() { $("#modal").hidden = true; }
 
 async function openPublish() {
   await window.flushSave();
-  if (conflict) return toast("Los eerst het probleem met data.js op (balk bovenaan).", true);
+  if (conflict) return toast("Los eerst het probleem met data.js op (bovenaan).", true);
   let s;
   try {
     s = await api("status");
@@ -928,41 +988,43 @@ async function openPublish() {
     return toast("Kan de status niet lezen: " + e.message, true);
   }
   if (!s.changes) {
-    const el = sheet(`<h2>Alles staat al online</h2><p>Er is niets nieuws om te publiceren.</p>
-      <div class="buttons">${s.live ? `<a href="${esc(s.live)}" target="_blank">Bekijk de site ↗</a><div class="spacer"></div>` : ""}<button class="primary" id="ok">Oké</button></div>`);
+    const el = sheet(`<h2 class="ok"><span class="light"></span>Alles staat al online</h2><p>Er is niets nieuws om te publiceren.</p>
+      <div class="buttons">${s.live ? `<button id="live">Bekijk de site ↗</button>` : ""}<button class="go" id="ok">Oké</button></div>`);
     el.querySelector("#ok").onclick = closeSheet;
+    const lv = el.querySelector("#live");
+    if (lv) lv.onclick = () => window.open(s.live, "_blank");
     return;
   }
   const parts = [];
-  if (s.dataChanged) parts.push("teksten/volgorde aangepast");
+  if (s.dataChanged) parts.push("teksten en volgorde");
   if (s.add) parts.push(`${s.add} nieuw${s.add === 1 ? "" : "e"} bestand${s.add === 1 ? "" : "en"}`);
   if (s.remove) parts.push(`${s.remove} bestand${s.remove === 1 ? "" : "en"} weg`);
   const el = sheet(`
-    <h2>Publiceer online</h2>
-    <p>${esc(parts.join(" · ") || s.changes + " wijzigingen")}. Het archief wordt via GitHub online gezet (branch <b>${esc(s.branch)}</b>${s.branch !== "main" ? " en <b>main</b>" : ""}).</p>
-    ${s.missing.length ? `<p class="err">Deze bestanden ontbreken op je computer — haal ze eerst uit het archief:</p><pre>${esc(s.missing.join("\n"))}</pre>` : ""}
-    <label style="display:grid;gap:4px;font-size:12px;color:var(--muted)">Beschrijving van deze versie
-      <textarea id="msg" rows="2">${esc(s.message)}</textarea></label>
-    <div class="buttons"><button id="cancel">Annuleer</button><button class="primary" id="go" ${s.missing.length ? "disabled" : ""}>Publiceer</button></div>`);
+    <h2>Publiceer</h2>
+    <p>${esc(parts.join(" · ") || s.changes + " wijzigingen")}. Het archief gaat via GitHub online (<b>${esc(s.branch)}</b>${s.branch !== "main" ? " en <b>main</b>" : ""}).</p>
+    ${s.missing.length ? `<p style="color:var(--red)">Deze bestanden ontbreken op je computer — haal ze eerst uit het archief:</p><pre>${esc(s.missing.join("\n"))}</pre>` : ""}
+    <label>beschrijving van deze versie<textarea id="msg" rows="2">${esc(s.message)}</textarea></label>
+    <div class="buttons"><button id="cancel">Annuleer</button><button class="go" id="go" ${s.missing.length ? "disabled" : ""}>Publiceer ↑</button></div>`);
   el.querySelector("#cancel").onclick = closeSheet;
   el.querySelector("#go").onclick = async () => {
     const msg = el.querySelector("#msg").value;
-    sheet(`<h2>Bezig met publiceren…</h2><p>Bestanden toevoegen en naar GitHub sturen. Dit kan even duren als er grote bestanden bij zitten.</p>`, { closable: false });
+    $("#publishBtn").classList.add("busy");
+    sheet(`<h2>Bezig…</h2><p>Bestanden toevoegen en naar GitHub sturen. Met grote bestanden kan dit even duren.</p>`, { closable: false });
     try {
       const r = await api("publish", { message: msg });
       const done = sheet(`
-        <h2 class="ok">${r.nothing ? "Niets nieuws" : "Staat online ✓"}</h2>
+        <h2 class="ok"><span class="light"></span>${r.nothing ? "Niets nieuws" : "Staat online"}</h2>
         <p>${r.nothing ? esc(r.log) : `GitHub bouwt de site nu opnieuw; over ongeveer een minuut is het te zien${r.live ? ` op <a href="${esc(r.live)}" target="_blank">${esc(r.live.replace(/^https:\/\//, ""))}</a>` : ""}.`}</p>
-        ${r.nothing ? "" : `<pre>${esc(r.log)}</pre>`}
-        <div class="buttons"><button class="primary" id="ok">Oké</button></div>`);
+        <div class="buttons"><button class="go" id="ok">Oké</button></div>`);
       done.querySelector("#ok").onclick = closeSheet;
     } catch (e) {
-      const fail = sheet(`<h2 class="err">Publiceren is niet gelukt</h2>
+      const fail = sheet(`<h2 class="err"><span class="light red"></span>Niet gelukt</h2>
         <pre>${esc(e.message)}</pre>
-        <p>${e.data && e.data.committed ? "Je wijzigingen zijn wel lokaal bewaard in git; probeer later opnieuw te publiceren." : "Er is niets verloren gegaan; je kunt het opnieuw proberen."}</p>
-        <div class="buttons"><button class="primary" id="ok">Oké</button></div>`);
+        <p>${e.data && e.data.committed ? "Je wijzigingen zijn wel bewaard in git; probeer het later opnieuw." : "Er is niets verloren gegaan; je kunt het opnieuw proberen."}</p>
+        <div class="buttons"><button class="go" id="ok">Oké</button></div>`);
       fail.querySelector("#ok").onclick = closeSheet;
     }
+    $("#publishBtn").classList.remove("busy");
     refreshGit();
   };
 }
@@ -979,14 +1041,24 @@ function toast(msg, err) {
   toastTimer = setTimeout(() => { t.hidden = true; }, err ? 7000 : 3500);
 }
 
+function setNav(open) {
+  $("#nav").hidden = !open;
+  $("#showBtn").hidden = open;
+  localStorage.setItem("archief-nav", open ? "1" : "0");
+}
+
 function bindGlobal() {
   $("#undoBtn").onclick = undo;
   $("#redoBtn").onclick = redo;
   $("#publishBtn").onclick = openPublish;
+  $("#addBtn").onclick = newSection;
+  $("#hideBtn").onclick = () => setNav(false);
+  $("#showBtn").onclick = () => setNav(true);
+  setNav(localStorage.getItem("archief-nav") !== "0");
   $("#viewBtn").onclick = () => {
-    const c = cur();
-    const file = (PAGES[c.page] || {}).file || "index.html";
-    window.open(`${location.origin}/${file}#${encodeURIComponent(c.slug)}`, "_blank");
+    const file = (PAGES[page] || {}).file || "index.html";
+    const cur = document.querySelector(".nav-item.on");
+    window.open(`${location.origin}/${file}${cur ? "#" + encodeURIComponent(cur.dataset.slug) : ""}`, "_blank");
   };
   $("#conflictReload").onclick = async () => {
     conflict = false;
@@ -998,38 +1070,28 @@ function bindGlobal() {
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal" && $("#modal").dataset.closable) closeSheet(); });
 
   document.addEventListener("keydown", e => {
-    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    const inField = e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
     if (e.key === "Escape" && !$("#modal").hidden && $("#modal").dataset.closable) closeSheet();
     if (!(e.metaKey || e.ctrlKey)) return;
     const k = e.key.toLowerCase();
     if (k === "s") { e.preventDefault(); saveNow(); }
     if (k === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    if (k === "\\") { e.preventDefault(); setNav($("#nav").hidden); }
   });
 
-  // overal elders in het hoofdpaneel loslaten = toevoegen aan de sectie
-  const main = $("#main");
+  // nooit het bestand openen als je ernaast loslaat
   let depth = 0;
-  document.addEventListener("dragover", e => {
-    e.preventDefault(); // anders opent de browser het bestand
-    e.dataTransfer.dropEffect = acceptsDrop(e) && main.contains(e.target) ? (dragSrc ? "move" : "copy") : "none";
-  });
+  document.addEventListener("dragover", e => e.preventDefault());
   document.addEventListener("drop", e => e.preventDefault());
-  main.addEventListener("dragenter", e => { if (e.dataTransfer.types.includes("Files")) { depth++; main.classList.add("drag-files"); } });
-  main.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; main.classList.remove("drag-files"); } });
-  main.addEventListener("drop", async e => {
-    depth = 0;
-    main.classList.remove("drag-files");
-    if (e.defaultPrevented) return;
-    e.preventDefault();
-    const slug = cur().slug;
-    const files = await filesFromDrop(e.dataTransfer);
-    if (files.length) return uploadFiles(slug, files, null);
-    const url = urlFromDrop(e.dataTransfer);
-    if (url) addLink(slug, url);
+  document.addEventListener("dragenter", e => {
+    if (e.dataTransfer.types.includes("Files")) { depth++; document.body.classList.add("drag-files"); }
   });
-  // ook als de grid/links de drop afhandelen moet de markering weg
-  document.addEventListener("drop", () => { depth = 0; main.classList.remove("drag-files"); }, true);
+  document.addEventListener("dragleave", e => {
+    if (e.dataTransfer.types.includes("Files") && --depth <= 0) { depth = 0; document.body.classList.remove("drag-files"); }
+  });
+  document.addEventListener("drop", () => { depth = 0; document.body.classList.remove("drag-files"); }, true);
 
+  window.addEventListener("scroll", () => requestAnimationFrame(markCurrent), { passive: true });
   window.addEventListener("beforeunload", e => { if (dirty) { saveNow(); e.preventDefault(); } });
   setInterval(refreshGit, 30000);
 }
@@ -1041,15 +1103,15 @@ async function load() {
     mtime = r.mtime;
     undoStack = [];
     redoStack = [];
-    tileCache.clear();
+    cellCache.clear();
     render();
-    setSaveState("Alles opgeslagen op je computer");
+    setSaveState("opgeslagen op je computer");
     refreshGit();
   } catch (e) {
-    $("#main").innerHTML = `<div class="empty"><b>De editor kan het archief niet laden.</b><br><br>
-      Open de editor via de app <b>Archief Editor</b>, of start hem in Terminal met<br>
-      <code>python3 editor/server.py --open</code><br><br><small>${esc(e.message)}</small></div>`;
-    setSaveState("Niet verbonden", true);
+    $("#archief").innerHTML = `<section class="theme"><h2 class="theme-title">De editor kan het archief niet laden</h2>
+      <p class="theme-text">Open de editor via de app Archief Editor, of start hem in Terminal met
+      python3 editor/server.py --open\n\n${esc(e.message)}</p></section>`;
+    setSaveState("niet verbonden", true);
     $("#publishBtn").disabled = true;
   }
 }
