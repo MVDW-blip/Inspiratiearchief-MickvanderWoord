@@ -349,7 +349,8 @@ window.Kit = (() => {
   // een model uit assets/modellen (plekken en normalen als hele getallen; past altijd in een bol met straal 1)
   async function model(naam) {
     try {
-      const b = await (await fetch("assets/modellen/" + naam + ".bin")).arrayBuffer(), [v, f] = new Uint32Array(b, 0, 2);
+      const haal = async () => { const r = await fetch("assets/modellen/" + naam + ".bin"); if (!r.ok) throw r; return r.arrayBuffer(); };
+      const b = await haal().catch(e => location.protocol === "file:" ? Promise.reject(e) : new Promise(r => setTimeout(r, 700)).then(haal)), [v, f] = new Uint32Array(b, 0, 2);
       return { pos: new Int16Array(b, 8, v * 4), nor: new Int8Array(b, 8 + v * 8, v * 4), idx: new Uint16Array(b, 8 + v * 12, f * 3), v };
     } catch { // direct vanuit de map geopend: dan wordt het een bol
       const n = 24, pos = [], nor = [], idx = [];
@@ -364,7 +365,8 @@ window.Kit = (() => {
   }
   // een camera die om het midden draait: m = alles in één (voor gl_Position), r = alleen de draaiing (voor licht)
   function camera({ om = 0, op = 0, ver = 3, asp = 1, hoek = 0.75, hoogte = 0 }) {
-    const c = Math.cos(om), s = Math.sin(om), d = Math.cos(op), e = Math.sin(op), f = 1 / Math.tan(hoek / 2) * Math.min(1, asp), n = 0.05, v = 60, A = -(v + n) / (v - n), B = -2 * v * n / (v - n);
+    const c = Math.cos(om), s = Math.sin(om), d = Math.cos(op), e = Math.sin(op), f = 1 / Math.tan(hoek / 2) * Math.min(1, asp * 1.18), // op een staand scherm iets dichterbij
+       n = 0.05, v = 60, A = -(v + n) / (v - n), B = -2 * v * n / (v - n);
     const x = [c, 0, s, 0], y = [e * s, d, -e * c, -d * hoogte], z = [-d * s, e, d * c, -e * hoogte - ver];
     const m = new Float32Array(16), r = new Float32Array(16);
     for (let i = 0; i < 4; i++) {

@@ -54,10 +54,10 @@ const uit = pot(false), glas = pot(true);
 
 function zet() {
   kaars = [];
-  const rijen = Kit.tile ? 3 : 4, b0 = Math.max(Math.min(c.w, c.h * 1.5) / (Kit.tile ? 12 : 22), 16);
+  const staand = !Kit.tile && c.h > c.w * 1.15, rijen = Kit.tile ? 3 : staand ? 5 : 4, b0 = Math.max(staand ? c.w / 8.5 : Math.min(c.w, c.h * 1.5) / (Kit.tile ? 12 : 22), 16), onder = staand ? 112 * c.dpr : 0; // op een telefoon staan ze boven de knoppen
   for (let j = 0; j < rijen; j++) {
     const m = b0 * (0.8 + j * 0.2), n = Math.ceil(c.w / (m * 1.5)) + 1;
-    for (let i = 0; i < n; i++) kaars.push({ x: (i - (n - 1) / 2 + (j % 2 ? 0.5 : 0)) * m * 1.5 + c.w / 2 + r(-0.1, 0.1) * m, y: c.h - (rijen - 1 - j) * b0 * 1.35 - b0 * 1.2, m, l: 0, doel: Math.random() < 0.16 ? 1 : 0, b: 0, s: r(0, 99), h: r(0.9, 1.12) });
+    for (let i = 0; i < n; i++) kaars.push({ x: (i - (n - 1) / 2 + (j % 2 ? 0.5 : 0)) * m * 1.5 + c.w / 2 + r(-0.1, 0.1) * m, y: c.h - (rijen - 1 - j) * b0 * 1.35 - b0 * 1.2 - onder, m, l: 0, doel: Math.random() < 0.16 ? 1 : 0, b: 0, s: r(0, 99), h: r(0.9, 1.12) });
   }
   kaars = kaars.filter(k => k.x > -k.m && k.x < c.w + k.m);
   licht = doek(c.w / 10, c.h / 10);
@@ -123,7 +123,7 @@ Kit.loop((t, dt) => {
   g.globalAlpha = 1;
   g.fillStyle = "#000";
   g.fillRect(0, 0, c.w, c.h);
-  if (foto) { const f = Math.max(c.w * 0.62 / foto.width, c.h * 1.15 / foto.height), w = foto.width * f, h = foto.height * f; g.drawImage(foto, (c.w - w) / 2 - w * 0.02, c.h * 0.36 - h * 0.5, w, h); }
+  if (foto) { const f = Math.max(c.w * 0.62 / foto.width, (c.h > c.w ? c.w * 1.25 / foto.width : c.h * 1.15 / foto.height)), w = foto.width * f, h = foto.height * f; g.drawImage(foto, (c.w - w) / 2 - w * 0.02, c.h * 0.36 - h * 0.5, w, h); }
   g.globalCompositeOperation = "multiply";
   g.imageSmoothingQuality = "high";
   g.drawImage(licht, 0, 0, c.w, c.h);

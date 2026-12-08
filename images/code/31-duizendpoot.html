@@ -21,7 +21,7 @@ function strooi(x, y) { voer.push({ x, y, b: beeld(), h: r(-3, 3), s: 0 }); if (
 const poot = (s, k) => ({ x: s.x, y: s.y, k, u: 1, vx: s.x, vy: s.y, nx: s.x, ny: s.y });
 function stuk(x, y) { const s = { x, y, a: 0, b: beeld() }; s.p = [poot(s, -1), poot(s, 1)]; return s; }
 function begin() {
-  maat = Math.min(c.w, c.h) * (Kit.tile ? 0.13 : 0.092);
+  maat = Math.min(c.w, c.h) * (Kit.tile ? 0.13 : c.h > c.w ? 0.145 : 0.092);
   lijf = [];
   voer = [];
   hk = -0.5;

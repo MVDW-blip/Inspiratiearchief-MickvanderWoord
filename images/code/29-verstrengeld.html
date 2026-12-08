@@ -49,8 +49,8 @@ if (net) {
 }
 let pak = null;
 if (!LOS) {
-  Kit.hint("versleep de vensters — klik voor nog een — of maak er echte vensters van");
-  Kit.knop("echt venster", () => { const n = ver.size; window.open(location.pathname + "#venster", "_blank", `popup,width=380,height=380,left=${screenX + 60 + n * 130},top=${screenY + 140 + n * 70}`); });
+  Kit.hint("versleep de vensters — klik voor nog een" + (Kit.touch ? "" : " — of maak er echte vensters van"));
+  if (!Kit.touch) Kit.knop("echt venster", () => { const n = ver.size; window.open(location.pathname + "#venster", "_blank", `popup,width=380,height=380,left=${screenX + 60 + n * 130},top=${screenY + 140 + n * 70}`); });
   Kit.knop("opnieuw", zet);
   Kit.onTap(p => {
     const x = p.x * innerWidth, y = p.y * innerHeight, m = Math.min(innerWidth, innerHeight) * (0.24 + Math.random() * 0.16);
