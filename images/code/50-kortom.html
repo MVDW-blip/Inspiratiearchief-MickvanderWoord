@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kortom</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  main { position: fixed; inset: 0; padding: 3vmin 3.5vmin 70px; box-sizing: border-box; display: flex; align-items: center; overflow: hidden; }
+  html.tegel main { padding: 5vmin; }
+  #tekst { margin: 0; width: 100%; font-weight: 600; font-size: 40px; line-height: 1; letter-spacing: -0.045em; color: #fff; hyphens: none; }
+  #tekst .w { display: inline-block; will-change: transform; white-space: pre; transform-origin: 0 0; }
+  #tekst .w.in { padding-right: 0.045em; }
+  #tekst button { font: inherit; letter-spacing: inherit; color: #ff4b1f; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; display: inline; border-radius: 0; text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.1em; }
+  #tekst button:hover, #tekst button.wijs { background: #ff4b1f; color: #000; text-decoration-color: transparent; }
+  #tekst button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #tekst .punt { color: #fff; }
+  #tekst img { height: 0.82em; width: auto; max-width: 1.4em; object-fit: cover; aspect-ratio: 1; vertical-align: -0.1em; display: inline-block; }
+</style>
+</head>
+<body>
+<main><p id="tekst" aria-live="polite"></p></main>
+<script>
+// Over mij, in zo weinig woorden als je wilt. Het begint met één woord; elk oranje woord dat je aanklikt legt zichzelf uit.
+// De tekst vult altijd het hele scherm: hoe meer je vraagt, hoe kleiner de letters. De tekst staat in werk.js.
+const tekst = document.getElementById("tekst"), hoofd = document.querySelector("main");
+/* ---------- [kort|lang] lezen ---------- */
+let teller = 0;
+function lees(s) {
+  let i = 0;
+  const reeks = stop => { const uit = []; let t = ""; const leeg = () => { if (t) uit.push(t); t = ""; };
+    while (i < s.length && !stop.includes(s[i])) {
+      if (s[i] === "[") { leeg(); i++; const kort = reeks("|]"); if (s[i] === "|") i++; const lang = reeks("]"); i++; uit.push({ id: teller++, kort, lang }); }
+      else if (s[i] === "{") { leeg(); const e = s.indexOf("}", i); uit.push({ beeld: s.slice(i + 1, e) }); i = e + 1; }
+      else t += s[i++];
+    }
+    leeg(); return uit; };
+  return reeks("");
+}
+const boom = lees(WERK.over), open = [], knoppen = () => [...tekst.querySelectorAll("button")];
+// elk woord krijgt een vaste naam, zodat het van de oude naar de nieuwe plek kan schuiven
+function schrijf() {
+  const oud = new Map([...tekst.querySelectorAll(".w")].map(e => [e.dataset.n, e.getBoundingClientRect()]));
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : null;
+  tekst.replaceChildren();
+  const los = (t, naam, ouder) => {
+    // een komma of punt blijft aan het woord ervoor vastzitten
+    const p = /^[,.!?:;]+/.exec(t), vorige = p && [...tekst.querySelectorAll(".w")].pop();
+    if (vorige) { const l = document.createElement("span"); l.className = "punt"; l.textContent = p[0]; vorige.append(l); t = t.slice(p[0].length); }
+    t.split(/(\s+)/).forEach((w, k) => { if (!w) return; if (/^\s+$/.test(w)) return ouder.append(" "); const e = document.createElement("span"); e.className = "w"; e.dataset.n = naam + "." + k; e.textContent = w; ouder.append(e); }); };
+  const loop = (lijst, pad, ouder) => lijst.forEach((x, k) => {
+    const naam = pad + "/" + k;
+    if (typeof x === "string") los(x, naam, ouder);
+    else if (x.beeld) { const e = document.createElement("span"), im = new Image(); e.className = "w"; e.dataset.n = naam; im.src = "assets/werk/" + x.beeld; im.alt = ""; e.append(im); ouder.append(e); }
+    else if (open.includes(x.id)) loop(x.lang, naam + "+", ouder);
+    else { const b = document.createElement("button"); b.dataset.id = x.id; b.setAttribute("aria-expanded", "false"); b.onclick = () => meer(x.id); ouder.append(b); loop(x.kort, naam + "-", b); }
+  });
+  loop(boom, "", tekst);
+  pas();
+  if (!Kit.calm) tekst.querySelectorAll(".w").forEach((e, k) => {
+    const o = oud.get(e.dataset.n), r = e.getBoundingClientRect();
+    if (o && o.width) e.animate([{ transform: `translate(${o.left - r.left}px, ${o.top - r.top}px) scale(${o.height / r.height})` }, { transform: "none" }], { duration: 620, easing: "cubic-bezier(0.2, 0.9, 0.2, 1)" });
+    else if (oud.size) e.animate([{ opacity: 0, transform: "translateY(0.5em) scale(0.6)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 180 + Math.min(500, k * 14), fill: "backwards", easing: "cubic-bezier(0.2, 0.9, 0.2, 1)" });
+  });
+  if (focus !== null && focus !== undefined) { const b = knoppen()[0]; if (b) b.focus({ preventScroll: true }); }
+}
+// de grootste letter waarmee alles past
+function pas() {
+  const cs = getComputedStyle(hoofd), W = hoofd.clientWidth - parseFloat(cs.paddingLeft) * 2, H = hoofd.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  let lo = 8, hi = Math.max(innerWidth, innerHeight);
+  const woorden = [...tekst.querySelectorAll(".w")];
+  for (let i = 0; i < 13; i++) { const m = (lo + hi) / 2; tekst.style.fontSize = m + "px"; tekst.style.lineHeight = m < 60 ? 1.12 : 0.98; tekst.offsetHeight <= H && woorden.every(e => e.offsetWidth <= W) ? (lo = m) : (hi = m); }
+  tekst.style.fontSize = lo + "px"; tekst.style.lineHeight = lo < 60 ? 1.12 : 0.98;
+}
+function meer(id) { if (!open.includes(id)) open.push(id); rust = 0; schrijf(); }
+function korter() { open.pop(); rust = 0; schrijf(); }
+function alles() { for (let k = 0; k < 60 && knoppen().length; k++) { open.push(+knoppen()[0].dataset.id); tekst.replaceChildren(); stil(); } rust = 0; schrijf(); }
+function stil() { const loop = (l, o) => l.forEach(x => { if (x && x.id !== undefined) { if (open.includes(x.id)) loop(x.lang, o); else { const b = document.createElement("button"); b.dataset.id = x.id; o.append(b); } } }); loop(boom, tekst); }
+addEventListener("resize", pas);
+addEventListener("keydown", e => { if ((e.key === "Backspace" || e.key === "Escape") && open.length) korter(); });
+Kit.hint("klik op een oranje woord — hoe meer je vraagt, hoe kleiner de letters").style.cssText = "top:auto;bottom:16px;left:auto;right:16px";
+Kit.knop("korter", korter);
+Kit.knop("alles", alles);
+document.querySelector(".knoppen").style.bottom = "16px";
+let rust = 0;
+if (Kit.calm && Kit.tile) open.push(...[0, 1].filter(i => i < teller));
+schrijf();
+if (document.fonts) document.fonts.ready.then(pas);
+
+Kit.loop((t, dt) => {
+  rust += dt;
+  if (Kit.pointer.real && !Kit.tile) rust = Math.min(rust, 3);
+  // niemand die iets vraagt: dan vertelt hij het zelf
+  const b = knoppen(), wijs = rust > (Kit.tile ? 0.9 : 4.5) && b[0];
+  b.forEach((e, i) => e.classList.toggle("wijs", !i && !!wijs));
+  if (!Kit.calm && rust > (Kit.tile ? 1.7 : 5.8)) { rust = Kit.tile ? 0 : 3; if (b.length) meer(+b[0].dataset.id); else if (Kit.tile || !Kit.pointer.real) { open.length = 0; schrijf(); } if (!Kit.tile) rust = 3; }
+});
+</script>
+</body>
+</html>

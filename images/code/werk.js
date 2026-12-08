@@ -1,11 +1,20 @@
-// werk.js — de inhoud van alle portfolio-stukken (kier, laden, vouwblad, vermist …). Eén lijst: pas hem hier aan en alles verandert mee.
+// werk.js — de inhoud van alle portfolio-stukken (kier, laden, vouwblad, vermist, rits, kortom, bel, kookwekker …). Eén lijst: pas hem hier aan en alles verandert mee.
 //   titel  één kort woord werkt het best
 //   beeld  een bestand in assets/werk/ (ongeveer 1100 pixels, staand of liggend)
 //   zin    één of twee zinnen
 //   url    mag leeg blijven; anders komt er een knop naar de projectpagina
+// over     de tekst van kortom: [kort|lang] is een woord dat bij een klik langer wordt (dat mag in elkaar), {benen.jpg} is een beeld in de regel
+// contact  de deurbellen van bel. Dit zijn voorbeelden: vul je eigen tekst en url in (bijvoorbeeld "mailto:…")
 window.WERK = {
   naam: "Mick van der Woord",
   thuis: "../../index.html", // waar de knop "terug naar het begin" heen gaat
+  over: "[Hoi.|Ik maak [dingen|[lampen|lampen op benen {benen.jpg}], [gezichten|gezichten die pas bestaan als het licht aangaat {gezicht.jpg}] en [ramen|ramen die het licht breken {raam.jpg}]]. [Waarom?|Omdat we [vergeten|tussen het dagelijks leven door vergeten] dat we [dieren zijn|zelf ook dieren zijn, met [een brein|een grijze massa] voor een wereld die niet meer bestaat {masker.jpg}]. We zien [onszelf|ons eigen binnenste] terug in [alles|de dingen om ons heen {verbinding.jpg}]. Zo maken we [het onbekende vertrouwd|het onbekende vertrouwd, en het levenloze levend {tv.jpg}].]]",
+  contact: [
+    { titel: "mail", tekst: "jij@voorbeeld.nl", url: "" },
+    { titel: "instagram", tekst: "@jouwnaam", url: "" },
+    { titel: "telefoon", tekst: "bel mij", url: "" },
+    { titel: "werk", tekst: "kom binnen", url: "45-kier.html" }
+  ],
   projecten: [
     { titel: "benen", beeld: "benen.jpg", zin: "Een lamp op eigen benen. De experimenten van de 24 dagen, samengevoegd tot één object.", url: "" },
     { titel: "gezicht", beeld: "gezicht.jpg", zin: "Een gezicht van oranje filament. Het bestaat pas als het licht aangaat.", url: "" },

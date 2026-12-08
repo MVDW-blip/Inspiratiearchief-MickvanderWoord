@@ -1173,13 +1173,17 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Achtenveertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Tweeënvijftig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "45-kier.html",
       "46-laden.html",
       "47-vouwblad.html",
       "48-vermist.html",
+      "49-rits.html",
+      "50-kortom.html",
+      "51-bel.html",
+      "52-kookwekker.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",
@@ -1465,6 +1469,46 @@ window.COLLECTIONS = [
         "title": "27b, 404 → vermist",
         "url": "https://27-b.com/projects/404",
         "image": "images/links/27b-404.jpg"
+      },
+      {
+        "title": "Unveil → rits",
+        "url": "https://unveil.fr/",
+        "image": "images/links/unveil.jpg"
+      },
+      {
+        "title": "Sticky Fingers → rits",
+        "url": "https://en.wikipedia.org/wiki/Sticky_Fingers",
+        "image": "images/links/sticky-fingers.jpg"
+      },
+      {
+        "title": "Gianpaolo Tucci → kortom",
+        "url": "http://www.gianpaolotucci.com/",
+        "image": "images/links/gianpaolo-tucci.jpg"
+      },
+      {
+        "title": "Eamonn Freel → kortom",
+        "url": "https://eamonnfreel.com/boss",
+        "image": "images/links/eamonn-freel-code.jpg"
+      },
+      {
+        "title": "Daisy Chain Studio → bel",
+        "url": "https://www.daisychainstudio.net/",
+        "image": "images/links/daisychain.jpg"
+      },
+      {
+        "title": "Air de Paris → bel",
+        "url": "https://www.airdeparis.com/",
+        "image": "images/links/air-de-paris.jpg"
+      },
+      {
+        "title": "transmediale 2019 → kookwekker",
+        "url": "https://manuelbuerger.com/transmediale2019",
+        "image": "images/links/transmediale-2019.jpg"
+      },
+      {
+        "title": "Slow Research Lab → kookwekker",
+        "url": "https://slowlab.net/ENCOUNTER/VISION",
+        "image": "images/links/slowlab.jpg"
       }
     ]
   }

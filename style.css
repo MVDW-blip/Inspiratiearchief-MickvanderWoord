@@ -496,7 +496,7 @@ body[data-page="code"] .pages b,
 body[data-page="code"] .tool:hover { color: #fff; }
 body[data-page="code"] .tool[aria-pressed="true"] { color: #000; }
 body[data-page="code"] .corner { color: #fff; mix-blend-mode: difference; } /* leesbaar over elke tegel */
-/* van rand tot rand, zonder wit ertussen; achtenveertig tests passen precies in 4, 2 of 1 kolom */
+/* van rand tot rand, zonder wit ertussen; tweeënvijftig tests passen precies in 4, 2 of 1 kolom */
 body[data-page="code"] .gallery {
   grid-template-columns: repeat(4, 1fr);
   gap: 0;

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rits</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .doek:active { cursor: grabbing; }
+  #onder { position: fixed; z-index: 4; left: 16px; bottom: 16px; max-width: min(30em, 60vw); padding: 8px 10px; background: rgba(0, 0, 0, 0.8); font-size: 13px; letter-spacing: 0; color: #ddd; }
+  #onder a { color: #fff; margin-left: 10px; text-underline-offset: 3px; }
+  html.tegel #onder { display: none; }
+</style>
+</head>
+<body>
+<div id="onder" aria-live="polite"></div>
+<script>
+// Een overgang tussen projecten die je kunt vastpakken: elke pagina is een jas met een rits. Trek hem open en het volgende werk zit eronder;
+// daar zit ook weer een rits in. Omhoog trekken doet de vorige weer dicht. De stof valt niet meteen open maar hangt er achteraan.
+const P = WERK.projecten, N = P.length, c = Kit.canvas({ max: 1.75, onresize: () => bouw() }), g = c.el.getContext("2d"), onder = document.getElementById("onder");
+const START = 0.13, EIND = 1.5;
+let beelden = [], stof = {}, n = 0, z = START, doel = START, auto = 0, sleep = null, slinger = 0, sv = 0, vorigeZ = START, rust = 0, rijen = [], STAP = 3, wiel = 0;
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; delete stof[i]; Kit.kick(); }));
+const mod = i => ((i % N) + N) % N;
+function bouw() { stof = {}; STAP = Math.max(2, Math.round(c.h / 480)); rijen = new Float32Array(Math.ceil(c.h / STAP) + 1); rijen.v = new Float32Array(rijen.length); }
+function lap(i) { // het werk als stof: beeldvullend, met de titel er dwars over de rits
+  if (stof[i]) return stof[i];
+  const d = document.createElement("canvas"), q = d.getContext("2d"), im = beelden[i];
+  d.width = c.w; d.height = c.h;
+  q.fillStyle = "#222"; q.fillRect(0, 0, c.w, c.h);
+  if (!im) return d;
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(c.w / iw, c.h / ih);
+  q.drawImage(im, (c.w - iw * s) / 2, (c.h - ih * s) / 2, iw * s, ih * s);
+  q.font = `600 100px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  const L = Math.min(100 * c.w * 0.9 / q.measureText(P[i].titel).width, c.h * 0.42);
+  q.font = `600 ${L}px "Helvetica Neue", Helvetica, Arial, sans-serif`; q.textAlign = "center"; q.textBaseline = "middle"; q.fillStyle = "#fff";
+  q.globalCompositeOperation = "difference"; q.fillText(P[i].titel, c.w / 2, c.h * 0.56); q.globalCompositeOperation = "source-over";
+  return (stof[i] = d);
+}
+function tekst() { const w = P[n]; onder.textContent = w.zin; if (w.url) { const a = document.createElement("a"); a.href = w.url; a.target = "_top"; a.textContent = "bekijk het project"; onder.append(a); } }
+bouw(); tekst();
+
+/* ---------- trekken ---------- */
+addEventListener("pointerdown", e => { if (e.target.closest("a, .knoppen")) return; sleep = { y: e.clientY, z: doel, ver: 0 }; auto = 0; rust = 0; });
+addEventListener("pointermove", e => { if (!sleep) return; const d = (e.clientY - sleep.y) / innerHeight; sleep.ver = Math.max(sleep.ver, Math.abs(d)); if (sleep.ver > 0.01) { zet(sleep.z + d * 1.25); } rust = 0; });
+["pointerup", "pointercancel"].forEach(x => addEventListener(x, () => { if (!sleep) return; const s = sleep; sleep = null; if (s.ver <= 0.01) auto = Kit.tile ? 0 : 1; else auto = doel > 0.6 ? 1 : doel > START ? -1 : 0; }));
+function zet(v) {
+  if (v < START - 0.02) { n = mod(n - 1); tekst(); z = doel = EIND - 0.08; rijen.fill(c.w * 0.6); rijen.v.fill(0); if (sleep) sleep.z += EIND - 0.08 - START; return; }
+  doel = Math.min(EIND, Math.max(START - 0.02, v));
+}
+addEventListener("wheel", e => { rust = 0; auto = 0; const d = Math.max(-120, Math.min(120, e.deltaY)) * 0.0011; if (d < 0 && doel <= START + 0.001) zet(START - 0.1); else zet(doel + d); wiel = performance.now(); Kit.kick(); }, { passive: true });
+addEventListener("keydown", e => {
+  if (["ArrowDown", " ", "Enter"].includes(e.key) && !e.target.closest("a, button")) { auto = 1; rust = 0; e.preventDefault(); Kit.kick(); }
+  if (e.key === "ArrowUp") { rust = 0; if (doel <= START + 0.001) zet(START - 0.1); auto = -1; Kit.kick(); }
+});
+Kit.hint("trek de rits naar beneden — klik om hem helemaal open te doen");
+
+/* ---------- tekenen ---------- */
+const metaal = (x0, y0, x1, y1) => { const l = g.createLinearGradient(x0, y0, x1, y1); [[0, "#6f6a62"], [0.25, "#f4efe4"], [0.5, "#a39b8c"], [0.72, "#fffaf0"], [1, "#5a554c"]].forEach(([a, k]) => l.addColorStop(a, k)); return l; };
+const M = () => Math.min(c.w, c.h);
+function tanden(van, tot, gap) { // aan weerszijden, om en om
+  const s = M() * 0.018, b = M() * 0.017;
+  let j = 0;
+  for (let y = tot; y > van && j < 900; j++) { // van onder naar boven, langs de rand gemeten: op een schuin stuk even dicht op elkaar
+    const kant = j % 2 ? 1 : -1, o = gap(y), rc = (gap(y - s) - o) / s, helling = Math.atan(rc);
+    const hier = y; y -= s / Math.sqrt(1 + rc * rc);
+    if (o > c.w * 0.56) continue;
+    g.save();
+    g.translate(c.w / 2 + kant * o, hier);
+    g.rotate(kant * helling);
+    g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(kant > 0 ? -b * 0.4 : -b, -s * 0.3 + 2, b * 1.4, s * 0.72);
+    g.fillStyle = "#d9d2c3"; g.fillRect(kant > 0 ? -b * 0.45 : -b * 0.95, -s * 0.34, b * 1.4, s * 0.66);
+    g.fillStyle = "#8d8576"; g.fillRect(kant > 0 ? -b * 0.45 : -b * 0.95, s * 0.12, b * 1.4, s * 0.2);
+    g.restore();
+  }
+}
+function schuiver(y, hoek) {
+  const m = M() * 0.05;
+  g.save(); g.translate(c.w / 2, y);
+  g.shadowColor = "rgba(0,0,0,0.6)"; g.shadowBlur = m * 0.4; g.shadowOffsetY = m * 0.15;
+  g.fillStyle = metaal(-m, 0, m, 0);
+  g.beginPath(); g.moveTo(-m * 0.95, -m * 0.8); g.quadraticCurveTo(0, -m * 1.15, m * 0.95, -m * 0.8); g.lineTo(m * 0.6, m * 0.85); g.quadraticCurveTo(0, m * 1.05, -m * 0.6, m * 0.85); g.closePath(); g.fill();
+  g.fillStyle = "#3a362f"; g.beginPath(); g.roundRect(-m * 0.2, -m * 0.45, m * 0.4, m * 0.9, m * 0.1); g.fill();
+  g.translate(0, m * 0.15); g.rotate(hoek);
+  g.fillStyle = metaal(-m * 0.6, 0, m * 0.6, m);
+  g.beginPath(); g.roundRect(-m * 0.45, -m * 0.1, m * 0.9, m * 3.4, m * 0.4); g.roundRect(-m * 0.2, m * 0.12, m * 0.4, m * 0.5, m * 0.15); g.fill("evenodd");
+  g.shadowColor = "transparent"; g.fillStyle = "rgba(40,30,20,0.3)"; g.beginPath(); g.roundRect(-m * 0.26, m * 1.0, m * 0.52, m * 1.9, m * 0.24); g.fill();
+  g.restore();
+}
+function kies(i, d) { n = mod(n + d); z = doel = START; rijen.fill(0); rijen.v.fill(0); tekst(); }
+Kit.loop((t, dt) => {
+  rust += dt;
+  if (Kit.calm) { if (auto > 0) { kies(0, 1); auto = 0; } if (auto < 0) { doel = z = START; auto = 0; } }
+  if (!sleep && !auto && rust > (Kit.tile ? 2.2 : 7) && !Kit.calm) { auto = 1; rust = 0; }
+  if (!sleep && !auto && performance.now() - wiel > 900 && doel > START + 0.001) auto = doel > 0.6 ? 1 : -1;
+  if (auto && !sleep) { doel = Math.max(START, Math.min(EIND, doel + auto * dt * (0.55 + Math.abs(doel - START) * 0.9))); if (doel === START && auto < 0) auto = 0; }
+  z += (doel - z) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 16));
+  const Y = z * c.h;
+  // de tab slingert
+  const vz = (z - vorigeZ) / dt; vorigeZ = z;
+  sv += (-slinger * 40 - sv * 2.2 + (Kit.pointer.x - 0.5) * 6 * (sleep ? 3 : 0.6) + Math.sin(t * 2) * 0.8 - Math.min(4, Math.max(-4, vz)) * Math.sin(t * 31) * 5) * dt; slinger += sv * dt; slinger = Math.max(-1.1, Math.min(1.1, slinger));
+  // de stof: hoe verder boven de schuiver, hoe verder open; elke rij hangt er een beetje achteraan
+  for (let i = 0; i < rijen.length; i++) {
+    const d = Math.max(0, (Y - i * STAP) / c.h), wil = d <= 0 ? 0 : Math.min(c.w * 0.62, (d * 0.16 + d * d * 1.05) * Math.max(c.w, c.h * 0.8) * 0.75);
+    if (Kit.calm || (sleep && d < 0.06) || d < 0.03) { rijen[i] = wil; rijen.v[i] = 0; }
+    else { rijen.v[i] += ((wil - rijen[i]) * 160 - rijen.v[i] * 15) * dt; rijen[i] = Math.max(0, rijen[i] + rijen.v[i] * dt); }
+  }
+  const A = lap(n), B = lap(mod(n + 1)), m = c.w / 2, gap = y => rijen[Math.max(0, Math.min(rijen.length - 1, Math.round(y / STAP)))];
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (Y > 0.02 * c.h) {
+    g.drawImage(B, 0, 0);
+    tanden(0, c.h, () => 0);
+    schuiver(START * c.h, 0);
+    g.fillStyle = `rgba(0,0,0,${(0.55 * Math.max(0, 1 - z / 1.3)).toFixed(3)})`; g.fillRect(0, 0, c.w, c.h); // onder de jas is het donker
+  }
+  // schaduw van de flappen op wat eronder zit
+  g.fillStyle = "rgba(0,0,0,0.13)";
+  for (let k = 1; k < 6; k++) for (const s of [-1, 1]) { g.beginPath(); g.moveTo(m + s * c.w, 0); for (let i = 0; i < rijen.length; i += 4) g.lineTo(m + s * Math.max(0, rijen[i] - k * M() * 0.014), i * STAP); g.lineTo(m + s * c.w, c.h); g.fill(); }
+  const onderaan = Math.min(c.h, Math.max(0, Y));
+  for (let i = 0, y = 0; y < c.h; i++, y += STAP) {
+    const o = rijen[i];
+    if (o <= 0.2 && y > onderaan) { g.drawImage(A, 0, y, c.w, c.h - y, 0, y, c.w, c.h - y); break; }
+    if (o < m + 2) { // de stof schuift opzij en plooit een beetje in elkaar
+      const pl = Math.min(0.28, o / c.w * 0.5), b = m - o * (1 - pl);
+      const br = Math.max(1, m - o + 0), h = Math.min(STAP, c.h - y);
+      g.drawImage(A, o * (1 - pl) * 0.999, y, Math.max(1, b), h, 0, y, br, h);
+      g.drawImage(A, m, y, Math.max(1, b), h, m + o, y, br, h);
+    }
+  }
+  // licht op de omgeslagen rand, en de band waar de tanden op zitten
+  [-1, 1].forEach(s => {
+    const pad = k => { g.beginPath(); let eerste = true; for (let i = 0; i < rijen.length; i += 3) { const x = m + s * (rijen[i] + k); eerste ? g.moveTo(x, i * STAP) : g.lineTo(x, i * STAP); eerste = false; } };
+    g.lineJoin = "round";
+    [[0.05, 0.06], [0.034, 0.1], [0.02, 0.14]].forEach(([b, a]) => { pad(M() * b * 0.5); g.strokeStyle = `rgba(0,0,0,${a})`; g.lineWidth = M() * b; g.stroke(); });
+    pad(M() * 0.003); g.strokeStyle = "#16130f"; g.lineWidth = M() * 0.024; g.stroke();
+  });
+  tanden(0, c.h, gap);
+  schuiver(Y, slinger);
+  if (z > EIND - 0.03) { kies(0, 1); auto = 0; rust = 0; if (sleep) { sleep = null; } }
+});
+</script>
+</body>
+</html>

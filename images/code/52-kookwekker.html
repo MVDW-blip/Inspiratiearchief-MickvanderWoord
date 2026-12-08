@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kookwekker</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .doek:active { cursor: grabbing; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #einde { position: fixed; z-index: 4; left: 0; right: 0; bottom: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; padding: 0 16px; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; }
+  #einde.aan { opacity: 1; visibility: visible; }
+  #einde button { font: inherit; font-size: 13px; letter-spacing: 0; color: #bbb; background: none; border: 0; padding: 6px 0; cursor: pointer; }
+  #einde button:hover, #einde button:focus-visible { color: #fff; outline: 0; text-decoration: underline; text-underline-offset: 4px; }
+  html.tegel #einde { display: none; }
+</style>
+</head>
+<body>
+<label class="alleen">Hoeveel seconden heb je? <input id="sec" type="range" min="0" max="60" step="5" value="0"></label>
+<p class="alleen" aria-live="polite" id="zeg"></p>
+<div id="einde"></div>
+<script>
+// Hoeveel tijd heb je? Draai de kookwekker op en je krijgt een rondleiding die precies zo lang duurt: tien seconden voor wie haast heeft,
+// een minuut voor wie wil lezen. Hoe meer tijd je geeft, hoe meer je te zien krijgt. Het hele scherm is de klok: elke ronde veegt het volgende werk tevoorschijn.
+const P = WERK.projecten, N = P.length, TAU = Math.PI * 2, c = Kit.canvas({ max: 1.75 }), g = c.el.getContext("2d"), zeg = document.getElementById("zeg"), sec = document.getElementById("sec"), einde = document.getElementById("einde");
+let beelden = [], tijd = 0, totaal = 0, loopt = false, sleep = null, rust = 0, klein = 0, reeks = [], vorig = -1, bel = 0, klaar = false, geluid = null, tik = 0, blijf = -1, nudoel = null, zelf = false;
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; Kit.kick(); }));
+P.forEach((w, i) => { const b = document.createElement("button"); b.textContent = w.titel; b.onclick = () => { blijf = i; zeg.textContent = w.titel + ". " + w.zin; Kit.kick(); }; einde.append(b); });
+const F = (px, vet = 600) => `${vet} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+
+/* ---------- geluid, alleen nadat iemand zelf gedraaid heeft ---------- */
+function klik(f = 2400, v = 0.05, duur = 0.02) { if (!geluid || zelf) return; const t = geluid.currentTime, o = geluid.createOscillator(), m = geluid.createGain(); o.type = "square"; o.frequency.value = f; m.gain.setValueAtTime(v, t); m.gain.exponentialRampToValueAtTime(0.0001, t + duur); o.connect(m).connect(geluid.destination); o.start(t); o.stop(t + duur); }
+function rinkel() { bel = 1.3; if (!geluid || zelf) return; for (let i = 0; i < 18; i++) { const t = geluid.currentTime + i * 0.065, o = geluid.createOscillator(), m = geluid.createGain(); o.frequency.value = i % 2 ? 2350 : 2050; m.gain.setValueAtTime(0.06, t); m.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.connect(m).connect(geluid.destination); o.start(t); o.stop(t + 0.21); } }
+
+/* ---------- opdraaien ---------- */
+const midden = () => klein > 0.5 ? plek(1) : plek(0);
+function plek(k) { const m = Math.min(c.w, c.h); const r0 = m * (Kit.tile ? 0.36 : c.h > c.w ? 0.4 : 0.31), r1 = m * (Kit.tile ? 0.13 : c.h > c.w ? 0.13 : 0.085); const r = r0 + (r1 - r0) * k; return { x: c.w / 2, y: c.h * (0.5 + (Kit.tile || c.h > c.w ? 0 : 0.045) * (1 - k)), r }; }
+const hoekVan = e => { const p = midden(); return Math.atan2(e.clientY * c.dpr - p.y, e.clientX * c.dpr - p.x); };
+addEventListener("pointerdown", e => {
+  if (e.target.closest("#einde, .knoppen, a")) return;
+  const p = midden(), d = Math.hypot(e.clientX * c.dpr - p.x, e.clientY * c.dpr - p.y);
+  rust = 0; blijf = -1;
+  if (d < p.r * 1.35) { try { geluid = geluid || new (window.AudioContext || window.webkitAudioContext)(); geluid.resume(); } catch {} sleep = { h: hoekVan(e), t: tijd, ver: 0 }; loopt = false; zelf = false; nudoel = null; klaar = false; einde.classList.remove("aan"); }
+});
+addEventListener("pointermove", e => {
+  if (!sleep) return;
+  let h = hoekVan(e), d = h - sleep.h; d = Math.atan2(Math.sin(d), Math.cos(d)); sleep.h = h; sleep.ver += Math.abs(d);
+  const oud = Math.floor(tijd); tijd = Math.max(0, Math.min(60, tijd + d / TAU * 60)); if (Math.floor(tijd) !== oud) klik(1700 + tijd * 14); rust = 0;
+});
+["pointerup", "pointercancel"].forEach(n => addEventListener(n, () => { if (!sleep) return; const s = sleep; sleep = null; if (s.ver < 0.06) { tijd = Math.min(60, Math.ceil((tijd + 0.5) / 10) * 10 + (tijd % 10 > 9 ? 10 : 0)); if (tijd < 10) tijd = 10; } begin(); }));
+sec.oninput = () => { tijd = +sec.value; loopt = false; klaar = false; blijf = -1; clearTimeout(sec.w); sec.w = setTimeout(begin, 900); Kit.kick(); };
+addEventListener("keydown", e => { if (e.target === sec) return; if (e.key === "ArrowUp") { tijd = Math.min(60, (loopt ? totaal : tijd) + 5); begin(); } if (e.key === "ArrowDown") { tijd = Math.max(5, (loopt ? totaal : tijd) - 5); begin(); } if (e.key === "Escape") { stop(false); blijf = -1; } });
+function begin() {
+  if (tijd < 3) { tijd = 0; return; }
+  totaal = tijd; loopt = true; klaar = false; vorig = -1; blijf = -1; einde.classList.remove("aan");
+  const n = Math.max(2, Math.min(N, Math.round(tijd / (tijd < 15 ? 2 : tijd < 30 ? 3 : 4.5)))); // nooit sneller dan eens per twee seconden
+  reeks = Array.from({ length: n }, (_, i) => Math.round(i * (N - 1) / Math.max(1, n - 1)));
+}
+function stop(ring) { loopt = false; tijd = 0; klaar = ring; if (ring) { rinkel(); einde.classList.add("aan"); zeg.textContent = "De tijd is om."; rust = 0; } }
+
+/* ---------- tekenen ---------- */
+function vul(im, zoom = 1, schuif = 0) { if (!im) { g.fillStyle = "#111"; g.fillRect(0, 0, c.w, c.h); return; } const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(c.w / iw, c.h / ih) * zoom, w = iw * s, h = ih * s; g.drawImage(im, (c.w - w) / 2 + schuif, (c.h - h) / 2, w, h); }
+function regels(t, b) { const uit = []; let r = ""; t.split(" ").forEach(w => { if (r && g.measureText(r + " " + w).width > b) { uit.push(r); r = w; } else r = r ? r + " " + w : w; }); return [...uit, r]; }
+function titel(w, u, lezen) {
+  const m = Math.min(c.w, c.h), x = m * (Kit.tile ? 0.06 : 0.05);
+  g.font = F(100); const px = Math.min(100 * (c.w - 2 * x) / g.measureText(w.titel).width, m * (Kit.tile ? 0.2 : 0.24));
+  g.font = F(px); g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff";
+  g.save(); g.globalCompositeOperation = "difference"; g.fillText(w.titel, x - px * 0.04, x + px * 0.78); g.restore();
+  if (lezen && !Kit.tile) { g.font = F(Math.max(15 * c.dpr, m * 0.027), 500); const r = regels(w.zin, Math.min(c.w - 2 * x, m * 0.85)), lh = Math.max(15 * c.dpr, m * 0.027) * 1.35, y0 = c.h - x - r.length * lh - (Kit.touch ? 40 * c.dpr : 0); const b = Math.max(...r.map(q => g.measureText(q).width)); g.fillStyle = "rgba(0,0,0,0.78)"; g.fillRect(x - lh * 0.4, y0 - lh * 0.15, b + lh * 0.8, r.length * lh + lh * 0.45); g.fillStyle = "#fff"; r.forEach((q, i) => g.fillText(q, x, y0 + lh * (i + 0.8))); }
+}
+function wekker(t) {
+  const { x, y, r } = plek(klein), tr = bel > 0 && !Kit.calm ? Math.sin(t * 70) * r * 0.02 * Math.min(1, bel) : 0;
+  g.save(); g.translate(x + tr, y);
+  g.save(); g.shadowColor = "rgba(0,0,0,0.7)"; g.shadowBlur = r * 0.3; g.shadowOffsetY = r * 0.1; g.fillStyle = "#d8d4cb"; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); g.restore();
+  let l = g.createLinearGradient(-r, -r, r, r); l.addColorStop(0, "#fffdf8"); l.addColorStop(0.55, "#efebe2"); l.addColorStop(1, "#c9c3b6"); g.fillStyle = l; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+  l = g.createRadialGradient(0, 0, r * 0.9, 0, 0, r); l.addColorStop(0, "rgba(0,0,0,0)"); l.addColorStop(1, "rgba(60,50,30,0.25)"); g.fillStyle = l; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+  // het stuk tijd dat je gegeven hebt
+  const a = tijd / 60 * TAU;
+  g.fillStyle = "#ff3b1a"; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r * 0.8, -Math.PI / 2, -Math.PI / 2 + a); g.closePath(); g.fill();
+  for (let i = 0; i < 60; i++) { const h = i / 60 * TAU - Math.PI / 2, lang = i % 5 === 0; g.strokeStyle = "#1a1813"; g.lineWidth = r * (lang ? 0.016 : 0.007); g.beginPath(); g.moveTo(Math.cos(h) * r * 0.95, Math.sin(h) * r * 0.95); g.lineTo(Math.cos(h) * r * (lang ? 0.87 : 0.91), Math.sin(h) * r * (lang ? 0.87 : 0.91)); g.stroke(); }
+  if (klein < 0.6) { g.globalAlpha = 1 - klein / 0.6; g.fillStyle = "#1a1813"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = F(r * 0.1); for (let i = 0; i < 12; i++) { const h = i / 12 * TAU - Math.PI / 2; g.fillStyle = i * 5 < tijd && i ? "#fff" : "#1a1813"; g.fillText(i * 5 || 60, Math.cos(h) * r * 0.72, Math.sin(h) * r * 0.72); } g.globalAlpha = 1; }
+  // de knop draait mee
+  g.save(); g.rotate(a); g.shadowColor = "rgba(0,0,0,0.5)"; g.shadowBlur = r * 0.1; g.shadowOffsetX = Math.sin(a) * r * 0.05; g.shadowOffsetY = Math.cos(a) * r * 0.05;
+  l = g.createLinearGradient(-r * 0.42, 0, r * 0.42, 0); l.addColorStop(0, "#dedad0"); l.addColorStop(0.5, "#fffefa"); l.addColorStop(1, "#bdb7a9"); g.fillStyle = l;
+  g.beginPath(); g.arc(0, 0, r * 0.4, 0, TAU); g.fill(); g.shadowColor = "transparent";
+  g.fillStyle = "#f7f4ec"; g.beginPath(); g.roundRect(-r * 0.085, -r * 0.4, r * 0.17, r * 0.8, r * 0.08); g.fill(); g.strokeStyle = "rgba(60,50,30,0.35)"; g.lineWidth = r * 0.01; g.stroke();
+  g.fillStyle = "#1a1813"; g.beginPath(); g.moveTo(0, -r * 0.37); g.lineTo(r * 0.035, -r * 0.28); g.lineTo(-r * 0.035, -r * 0.28); g.fill();
+  g.restore(); g.restore();
+}
+const trek = { haast: "Dat wordt kort.", kort: "Een snelle rondleiding.", lang: "Neem plaats." };
+Kit.hint("draai de wekker op: hoeveel tijd heb je? — klik voor tien seconden extra");
+Kit.loop((t, dt) => {
+  rust += dt; bel = Math.max(0, bel - dt);
+  if (!loopt && !sleep && nudoel === null && blijf < 0 && rust > (Kit.tile ? 1.2 : klaar ? 14 : 5) && !(Kit.calm) && (Kit.tile || !Kit.pointer.real)) { nudoel = Kit.tile ? 14 : 24; zelf = true; klaar = false; einde.classList.remove("aan"); } // vanzelf opdraaien
+  if (nudoel !== null && !sleep) { tijd += (nudoel - tijd) * (1 - Math.exp(-dt * 5)); if (nudoel - tijd < 0.15) { tijd = nudoel; nudoel = null; begin(); } }
+  if (loopt) { tijd -= dt; const s = Math.floor(tijd); if (s !== tik) { tik = s; klik(1300, 0.025, 0.012); } if (tijd <= 0) stop(true); }
+  klein += ((loopt ? 1 : 0) - klein) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 5));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over";
+  g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h);
+  if (blijf >= 0) { vul(beelden[blijf]); titel(P[blijf], 0, true); }
+  else if (loopt) {
+    const per = totaal / reeks.length, u = (totaal - tijd) / per, k = Math.min(reeks.length - 1, Math.floor(u)), f = Math.min(1, u - k), veeg = Math.max(0, (f - 0.5) / 0.5), A = reeks[k], B = reeks[k + 1];
+    if (k !== vorig) { vorig = k; zeg.textContent = P[A].titel + ". " + P[A].zin; }
+    const zoom = v => (Kit.calm ? 1 : 1.02 + v * 0.05);
+    vul(beelden[A], zoom(f * 0.5 + 0.5)); titel(P[A], f, per > 2.6);
+    if (B !== undefined || k === reeks.length - 1) { // de wijzer veegt het volgende werk tevoorschijn
+      const h = -Math.PI / 2 + veeg * TAU, R = Math.hypot(c.w, c.h), x = c.w / 2, y = c.h / 2;
+      if (!Kit.calm && veeg > 0) {
+        g.save(); g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, -Math.PI / 2, h); g.closePath(); g.clip();
+        if (B !== undefined) { vul(beelden[B], zoom(f * 0.5)); titel(P[B], 0, per > 2.6); } else { g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h); }
+        g.restore();
+        g.strokeStyle = "#ff3b1a"; g.lineWidth = Math.min(c.w, c.h) * 0.006; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(h) * R, y + Math.sin(h) * R); g.stroke();
+      }
+    }
+  } else if (!Kit.tile) {
+    const m = Math.min(c.w, c.h), staand = c.h > c.w; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.globalAlpha = 1 - klein;
+    const z = klaar ? "De tijd is om." : sleep || nudoel !== null ? (tijd < 3 ? "Draai maar." : tijd < 15 ? trek.haast : tijd < 35 ? trek.kort : trek.lang) : "Hoeveel tijd heb je?";
+    g.font = F(m * (staand ? 0.085 : 0.066)); g.fillText(z, c.w / 2, plek(0).y - plek(0).r - m * (staand ? 0.11 : 0.07)); g.globalAlpha = 1;
+  }
+  if (blijf < 0) wekker(t);
+});
+</script>
+</body>
+</html>

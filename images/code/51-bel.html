@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>bel</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { mix-blend-mode: screen; pointer-events: none; z-index: 3; }
+  #plaat { --s: min(1.28vh, 2.05vw); position: fixed; z-index: 1; left: 50%; top: 52%; width: calc(var(--s) * 43); transform: translate(-50%, -50%); padding: calc(var(--s) * 3.2); box-sizing: border-box; border-radius: calc(var(--s) * 1.4);
+    background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, rgba(0, 0, 0, 0.04) 1px 2px, transparent 2px 5px), linear-gradient(160deg, #a5a6a6, #6d6f70 32%, #8d8f90 55%, #56585a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 2px rgba(0, 0, 0, 0.5), 0 calc(var(--s) * 2) calc(var(--s) * 8) rgba(0, 0, 0, 0.9); }
+  .schroef { position: absolute; width: calc(var(--s) * 1.5); height: calc(var(--s) * 1.5); border-radius: 50%; background: linear-gradient(35deg, transparent 44%, #2c2d2e 44% 56%, transparent 56%), radial-gradient(circle at 35% 30%, #d8d9d9, #6a6c6d); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+  #rooster { height: calc(var(--s) * 15); margin-bottom: calc(var(--s) * 2.6); border-radius: 50%; width: calc(var(--s) * 15); margin-inline: auto; background: radial-gradient(circle, #0b0b0b 33%, transparent 36%) 0 0 / calc(var(--s) * 1.5) calc(var(--s) * 1.5); }
+  #bellen { display: grid; gap: calc(var(--s) * 1.5); margin: 0; padding: 0; list-style: none; }
+  #bellen li { display: grid; grid-template-columns: 1fr auto; gap: calc(var(--s) * 1.8); align-items: center; }
+  #bellen label { height: calc(var(--s) * 6); display: flex; align-items: center; padding: 0 calc(var(--s) * 1.6); border-radius: 3px; cursor: pointer; color: #1c1509; background: linear-gradient(#f7e3ac, #e0bd6b); box-shadow: inset 0 0 calc(var(--s) * 2) rgba(120, 70, 0, 0.45), inset 0 1px 3px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.4); font-size: calc(var(--s) * 2.9); font-weight: 600; letter-spacing: -0.02em; transition: filter 0.3s; filter: brightness(0.8); }
+  #bellen li.aan label, #bellen li:hover label { filter: brightness(1.15); }
+  #bellen button { width: calc(var(--s) * 6.4); height: calc(var(--s) * 6.4); border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: radial-gradient(circle at 38% 30%, #fdfdfb, #bdbebd 45%, #77797a); box-shadow: 0 0 0 calc(var(--s) * 0.5) #2c2d2e, 0 0 0 calc(var(--s) * 0.75) #b4b5b5, 0 calc(var(--s) * 0.7) calc(var(--s) * 1) rgba(0, 0, 0, 0.7); transition: transform 0.08s; }
+  #bellen li.aan button { transform: scale(0.9); background: radial-gradient(circle at 50% 60%, #f0f0ee, #a8a9a9 55%, #66686a); box-shadow: 0 0 0 calc(var(--s) * 0.6) #2c2d2e, 0 0 0 calc(var(--s) * 0.85) #b4b5b5; }
+  #bellen button:focus-visible { outline: 3px solid #fff; outline-offset: calc(var(--s) * 1); }
+  .bel { position: fixed; z-index: 4; left: 0; top: 0; border-radius: 50%; display: grid; place-items: center; text-align: center; color: #fff; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; text-decoration: none; cursor: pointer; border: 0; background: none; padding: 0; font-family: inherit; text-shadow: 0 1px 10px #000, 0 0 3px #000; }
+  #woord { position: fixed; z-index: 2; left: 16px; bottom: 16px; font-size: 12px; line-height: 1.45; letter-spacing: 0; pointer-events: none; max-width: 60vw; }
+  #woord b { color: #fff; }
+  html.tegel #woord { display: none; }
+</style>
+</head>
+<body>
+<div id="plaat"><div id="rooster"></div><ul id="bellen"></ul></div>
+<div id="woord"><b>bel</b> (de, m) knop naast een deur<br><b>bel</b> (de, v/m) bolletje lucht met een velletje eromheen<br><b>bel!</b> (gebiedende wijs) neem contact op</div>
+<script>
+// Een contactpagina. Druk op een bel en je krijgt een bel: het adres zit erin. Prik hem door en je bent er.
+// De zeepbellen zijn gerekend zoals echte: de kleur komt van de dikte van het vlies, dat naar beneden zakt, en ze spiegelen het werk.
+const plaat = document.getElementById("plaat"), lijst = document.getElementById("bellen"), P = WERK.projecten, MAX = 14;
+[["6px", "6px", "", ""], ["6px", "", "", "6px"], ["", "6px", "6px", ""], ["", "", "6px", "6px"]].forEach(([t, l, b, r]) => { const s = document.createElement("i"); s.className = "schroef"; Object.assign(s.style, { top: t && "calc(var(--s)*.9)", left: l && "calc(var(--s)*.9)", bottom: b && "calc(var(--s)*.9)", right: r && "calc(var(--s)*.9)", transform: `rotate(${Math.random() * 180}deg)` }); plaat.append(s); });
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 1.5 });
+let bellen = [], geluid = null, spiegel = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 }));
+WERK.contact.forEach((k, i) => {
+  const li = document.createElement("li"), l = document.createElement("label"), b = document.createElement("button");
+  b.id = "b" + i; l.htmlFor = b.id; l.textContent = k.titel; b.setAttribute("aria-label", k.titel);
+  const in_ = () => { li.classList.add("aan"); houd = { i, t: 0, b: null }; Kit.kick(); }, uit = () => { li.classList.remove("aan"); if (houd && houd.i === i) houd = null; };
+  li.onpointerdown = e => { if (e.button) return; in_(); dingdong(); blaas(i); };
+  ["pointerup", "pointerleave", "pointercancel"].forEach(n => li.addEventListener(n, uit));
+  b.onclick = e => { if (e.detail === 0) { dingdong(); blaas(i); li.classList.add("aan"); setTimeout(uit, 200); } }; // toetsenbord
+  l.onclick = e => e.preventDefault();
+  li.append(l, b);
+  lijst.append(li);
+});
+let houd = null;
+function dingdong() {
+  try {
+    geluid = geluid || new (window.AudioContext || window.webkitAudioContext)();
+    geluid.resume();
+    [[659, 0], [523, 0.42]].forEach(([f, w]) => [1, 2.76, 5.4].forEach((m, j) => { const o = geluid.createOscillator(), v = geluid.createGain(), t = geluid.currentTime + w; o.frequency.value = f * m; v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(0.09 / (1 + j * 4), t + 0.006); v.gain.exponentialRampToValueAtTime(0.0001, t + 1.3 / (1 + j)); o.connect(v).connect(geluid.destination); o.start(t); o.stop(t + 1.4); }));
+  } catch {}
+}
+function plop() { if (!geluid) return; const o = geluid.createOscillator(), v = geluid.createGain(), t = geluid.currentTime; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.06); v.gain.setValueAtTime(0.12, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.08); o.connect(v).connect(geluid.destination); o.start(t); o.stop(t + 0.1); }
+const maat = () => Math.min(innerWidth, innerHeight);
+function maakBel(x, y, r) { const b = { x, y, r: 2, R: r, vx: (Math.random() - 0.5) * 60, vy: -30 - Math.random() * 30, z: Math.random() * 10, t: 0, ping: 0, pop: 0 }; bellen.push(b); if (bellen.length > MAX) { const o = bellen.find(q => !q.el && q !== b) || bellen[0]; weg(o); } return b; }
+function blaas(i) {
+  rust = 0;
+  const r = lijst.children[i].querySelector("button").getBoundingClientRect(), k = WERK.contact[i], oud = bellen.find(q => q.i === i && !q.pop);
+  if (oud) prik(oud, true);
+  const b = maakBel(r.left + r.width / 2, r.top + r.height / 2, maat() * (Kit.tile ? 0.15 : innerWidth < 600 ? 0.2 : 0.145));
+  b.i = i; b.vx = (i % 2 ? 1 : -1) * 90; b.ping = 1;
+  if (Kit.tile) return b;
+  const el = document.createElement(k.url ? "a" : "button");
+  el.className = "bel"; el.textContent = k.tekst; if (k.url) { el.href = k.url; if (!/\.html$/.test(k.url)) el.target = "_top"; }
+  el.onclick = e => { prik(b); if (k.url) { e.preventDefault(); setTimeout(() => { el.target === "_top" ? (window.top.location.href = k.url) : (location.href = k.url); }, 420); } };
+  el.style.pointerEvents = "none"; document.body.append(el); b.el = el; return b;
+}
+function weg(b) { if (b.el) b.el.remove(); bellen = bellen.filter(q => q !== b); }
+function prik(b, stil) { if (b.pop) return; b.pop = 0.001; if (b.el) { b.el.remove(); b.el = null; } if (!stil) plop(); for (let j = 0; j < 4 && bellen.length < MAX; j++) { const s = maakBel(b.x + (Math.random() - 0.5) * b.r, b.y + (Math.random() - 0.5) * b.r, b.R * (0.06 + Math.random() * 0.12)); s.vx = (Math.random() - 0.5) * 300; s.vy = (Math.random() - 0.7) * 240; s.klein = 1; } }
+// wat de bellen spiegelen: het werk, als een wand om je heen
+Promise.all(P.slice(0, 4).map(w => Kit.image("werk/" + w.beeld))).then(im => { const d = document.createElement("canvas"); d.width = 1024; d.height = 512; const q = d.getContext("2d"); im.forEach((m, k) => { const iw = m.naturalWidth || m.width, ih = m.naturalHeight || m.height, s = Math.max(256 / iw, 512 / ih); q.drawImage(m, (iw - 256 / s) / 2, (ih - 512 / s) / 2, 256 / s, 512 / s, k * 256, 0, 256, 512); }); spiegel = texture(d, { wrap: gl.REPEAT }); Kit.kick(); });
+
+const zeep = program(`
+  uniform vec4 bel[${MAX}]; uniform vec4 meer[${MAX}]; uniform vec2 maat; uniform float t; uniform sampler2D wand;
+  // kleuren van een dun vlies: twee spiegelingen die elkaar versterken of uitdoven
+  vec3 vlies(float dik, float nz) { float w = 2.0 * 1.33 * dik * sqrt(1.0 - (1.0 - nz * nz) / 1.77); return 0.5 - 0.5 * cos(6.2832 * w / vec3(650.0, 532.0, 450.0)); }
+  float raam(vec2 p, vec2 m, vec2 h) { vec2 d = abs(p - m) - h; float b = smoothstep(0.05, -0.02, max(d.x, d.y)); return b * smoothstep(0.015, 0.05, abs(p.x - m.x)) * smoothstep(0.012, 0.05, abs(p.y - m.y)); }
+  void main() {
+    vec2 p = vec2(uv.x, 1.0 - uv.y) * maat; vec3 k = vec3(0);
+    for (int i = 0; i < ${MAX}; i++) {
+      vec4 b = bel[i]; if (b.z < 1.0) continue;
+      vec2 d = (p - b.xy) / b.z; float l = length(d); if (l > 1.35) continue;
+      float a = atan(d.y, d.x), s = b.w, wob = meer[i].x;
+      float rand = 1.0 + wob * (0.045 * sin(a * 2.0 + t * 5.0 + s) + 0.03 * sin(a * 3.0 - t * 6.3 + s * 2.0)) + 0.008 * sin(a * 2.0 + t * 1.3 + s);
+      l /= rand; d /= rand;
+      float pop = meer[i].y;
+      if (pop > 0.0) { // geknapt: een gat dat groeit, en druppels die uit elkaar vliegen
+        float sect = floor(a * 7.0 + s * 9.0), q = hash(vec2(sect, s)); float dr = 0.75 + pop * (0.3 + q * 0.8);
+        float hoekd = fract(a * 7.0 + s * 9.0) - 0.5; float dd = length(vec2(hoekd * 0.14, (length(d) - dr) * 0.8));
+        k += vec3(0.9, 0.95, 1.0) * smoothstep(0.035, 0.01, dd) * (1.0 - pop); continue; }
+      if (l > 1.0) continue;
+      float nz = sqrt(max(0.0, 1.0 - l * l)); vec3 n = vec3(d, nz);
+      float fr = 0.03 + 0.97 * pow(1.0 - nz, 2.0);
+      vec2 w = d * 1.6 + vec2(s, t * 0.06); w += (vec2(ruis(w * 2.0 + t * 0.1), ruis(w * 2.0 + 7.0 - t * 0.08)) - 0.5) * 1.6;
+      float dik = 260.0 + 330.0 * (d.y * 0.5 + 0.5) + 420.0 * ruis(w * 1.5);
+      vec3 f = vlies(dik, nz);
+      vec3 r = reflect(vec3(0, 0, -1), n); vec2 e = vec2(atan(r.x, r.z) / 6.2832 + 0.5 + s * 0.1, r.y * -0.5 + 0.5);
+      vec3 om = textureLod(wand, e, 1.5).rgb, om2 = textureLod(wand, vec2(1.0 - e.x * 2.0, 1.0 - e.y), 2.0).rgb;
+      vec3 kl = f * fr * (0.55 + 1.6 * om) + om2 * om2 * (0.4 + 0.6 * f) * 0.34 * (1.0 - fr);
+      kl += vec3(1.0, 0.98, 0.94) * raam(d, vec2(-0.42, -0.47) , vec2(0.17, 0.2)) * 0.75 + vec3(0.7, 0.85, 1.0) * raam(d, vec2(0.46, 0.5), vec2(0.1, 0.11)) * 0.3;
+      kl += f * smoothstep(0.93, 1.0, l) * 0.5;
+      k += kl * smoothstep(1.0, 0.985, l) * meer[i].z;
+    }
+    uit = vec4(k, 1.0);
+  }`);
+const A = new Float32Array(MAX * 4), B = new Float32Array(MAX * 4);
+Kit.onTap(p => { const x = p.x * innerWidth, y = p.y * innerHeight, b = bellen.find(q => !q.pop && !q.el && Math.hypot(q.x - x, q.y - y) < q.r * 1.1); if (b) prik(b); });
+Kit.hint("druk op een bel — prik hem door");
+let rust = 0, vol = 0, wie = 0;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, px = p.x * innerWidth, py = p.y * innerHeight, rr = document.getElementById("rooster").getBoundingClientRect(), s = maat();
+  rust += dt; vol += dt;
+  if (vol > (Kit.tile ? 1.1 : 1.6) && bellen.length < MAX - 5 && !Kit.calm) { vol = 0; maakBel(rr.left + rr.width * (0.3 + Math.random() * 0.4), rr.top + rr.height * (0.3 + Math.random() * 0.4), s * (0.012 + Math.random() ** 2 * 0.06)).vx *= 0.8; } // het rooster ademt
+  if (rust > (Kit.tile ? 2.6 : 8) && (!p.real || Kit.tile) && (!Kit.calm || !bellen.length)) { const n = wie++ % WERK.contact.length; blaas(n); const li = lijst.children[n]; li.classList.add("aan"); setTimeout(() => li.classList.remove("aan"), 350); }
+  for (const b of [...bellen]) {
+    b.t += dt;
+    if (b.pop) { b.pop += dt * 2.6; if (b.pop > 1) weg(b); continue; }
+    b.r += (b.R - b.r) * (1 - Math.exp(-dt * (b.el || b.i !== undefined ? 3 : 5)));
+    b.ping *= Math.exp(-dt * 1.1);
+    if (Kit.calm) { b.r = b.R; b.vx *= 0.5; b.vy = b.vy * 0.5; }
+    b.vx += (Math.sin(t * 0.7 + b.z * 3) * 14) * dt * 3;
+    const doelY = b.i !== undefined ? innerHeight * (innerWidth > 760 ? 0.2 + 0.2 * (b.i % 3) : b.i < 2 ? 0.14 : 0.86) : -200; // een adres blijft in beeld hangen
+    b.vy += (b.i !== undefined ? (doelY - b.y) * 0.5 - b.vy * 0.3 : -16) * dt;
+    if (b.i !== undefined) { const kant = innerWidth > 760 ? (b.i % 2 ? 0.81 : 0.19) : b.i % 2 ? 0.74 : 0.26; b.vx += (innerWidth * kant - b.x) * 0.6 * dt; }
+    if (p.real) { const dx = b.x - px, dy = b.y - py, d = Math.hypot(dx, dy) || 1, bij = b.r * 2 + 50; if (d < bij && !(b.el && d < b.r * 0.8)) { const k = (1 - d / bij) * (b.el ? 120 : 420); b.vx += (dx / d * k + p.dx / dt * 0.1 * innerWidth * (b.el ? 0.2 : 1) * (1 - d / bij)) * dt; b.vy += dy / d * k * dt; } }
+    b.vx *= Math.exp(-dt * 0.9); b.vy *= Math.exp(-dt * 0.9);
+    for (const q of bellen) if (q !== b && !q.pop) { const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy) || 1, o = b.r + q.r - d; if (o > 0) { const k = o * 8 * dt * (q.r > b.r ? 1.5 : 0.4); b.vx += dx / d * k * 8; b.vy += dy / d * k * 8; b.ping = Math.min(1, b.ping + 0.4 * dt * 8 * Math.min(1, o / 10)); } }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.i !== undefined) { b.x = Math.max(b.r, Math.min(innerWidth - b.r, b.x)); b.y = Math.max(b.r, Math.min(innerHeight - b.r, b.y)); }
+    if (b.y < -b.r * 2 || b.x < -b.r * 2 || b.x > innerWidth + b.r * 2) weg(b);
+    if (Kit.tile && b.i !== undefined && b.t > 7) prik(b, true);
+    if (b.el) { const D = b.r * 2; Object.assign(b.el.style, { width: D + "px", height: D + "px", transform: `translate(${b.x - b.r}px, ${b.y - b.r}px)`, fontSize: Math.max(10, Math.min(b.r * 0.22, b.r * 3.1 / b.el.textContent.length)) + "px", opacity: Math.min(1, b.r / b.R), pointerEvents: b.t < 0.6 ? "none" : "auto" }); }
+  }
+  A.fill(0); B.fill(0);
+  const dp = c.dpr;
+  bellen.slice(0, MAX).forEach((b, i) => { A.set([b.x * dp, b.y * dp, b.r * dp, b.z], i * 4); B.set([b.ping + Math.min(0.5, Math.hypot(b.vx, b.vy) / 400), b.pop, 1, 0], i * 4); });
+  draw(zeep, { bel: A, meer: B, maat: [c.w, c.h], t: Kit.calm ? t * 0.2 : t, wand: spiegel });
+});
+</script>
+</body>
+</html>
