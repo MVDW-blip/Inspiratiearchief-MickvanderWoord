@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>verstrengeld</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Overige connecties, letterlijk: vensters die aan elkaar vastzitten, ook als het echte browservensters zijn.
+// Elk venster kijkt naar dezelfde wereld, op de plek waar het op je scherm staat. Versleep er een en de draden rekken mee.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const LOS = location.hash === "#venster", ik = Math.random().toString(36).slice(2, 8);      // LOS: dit ís zo'n venster
+const KL = [[255, 70, 50], [110, 170, 255], [255, 214, 80], [70, 235, 150], [235, 100, 225], [245, 245, 245], [255, 140, 40]];
+const net = Kit.tile || !window.BroadcastChannel ? null : new BroadcastChannel("archief-verstrengeld");
+const ver = new Map();                                                                         // de kernen uit andere vensters
+let hoek = null, vol = 0;
+
+// waar op het beeldscherm begint deze pagina? De muis weet het precies, tot die tijd wordt er gegokt
+addEventListener("pointermove", e => (hoek = [e.screenX - e.clientX - screenX, e.screenY - e.clientY - screenY]));
+function begin() {
+  if (Kit.tile) return [0, 0];
+  if (hoek) return [screenX + hoek[0], screenY + hoek[1]];
+  let x = 0, y = 0;
+  try { const r = frameElement && frameElement.getBoundingClientRect(), w = parent; if (r) { x = r.left; y = r.top; } return [screenX + x + (w.outerWidth - w.innerWidth) / 2, screenY + y + w.outerHeight - w.innerHeight]; }
+  catch { return [screenX, screenY]; }
+}
+let ramen = [];
+const kern = (x, y, kl) => ({ x, y, vx: 0, vy: 0, kl });
+function raam(x, y, w, h) { const r = { x, y, w, h, s: Math.random() * 9, k: kern(0, 0, vol++ % KL.length) }; ramen.push(r); return r; }
+function zet() {
+  ramen = [];
+  vol = 0;
+  const m = Math.min(innerWidth, innerHeight);
+  if (LOS) { vol = Math.floor(Math.random() * KL.length); raam(0, 0, innerWidth, innerHeight); }
+  else [[0.2, 0.3, 0.44, 0.4], [0.72, 0.28, 0.36, 0.46], [0.48, 0.74, 0.5, 0.36]].forEach(([x, y, w, h]) => raam(innerWidth * x - m * w / 2, innerHeight * y - m * h / 2, m * w, m * h));
+  const o = begin();
+  ramen.forEach(r => { r.k.x = o[0] + r.x + r.w / 2; r.k.y = o[1] + r.y + r.h / 2; });
+}
+zet();
+addEventListener("resize", zet);
+
+const zeg = () => net && net.postMessage({ ik, k: ramen.map(r => [r.k.x, r.k.y, r.k.kl, Math.min(r.w, r.h)]) });
+if (net) {
+  net.onmessage = ({ data: d }) => { if (!d || !d.ik || d.ik === ik) return; if (d.weg) ver.delete(d.ik); else if (Array.isArray(d.k)) ver.set(d.ik, { t: performance.now(), k: d.k.slice(0, 12).filter(k => Array.isArray(k) && k.every(Number.isFinite)) }); Kit.kick(); };
+  setInterval(zeg, 120);
+  addEventListener("pagehide", () => net.postMessage({ ik, weg: 1 }));
+}
+let pak = null;
+if (!LOS) {
+  Kit.hint("versleep de vensters — klik voor nog een — of maak er echte vensters van");
+  Kit.knop("echt venster", () => { const n = ver.size; window.open(location.pathname + "#venster", "_blank", `popup,width=380,height=380,left=${screenX + 60 + n * 130},top=${screenY + 140 + n * 70}`); });
+  Kit.knop("opnieuw", zet);
+  Kit.onTap(p => {
+    const x = p.x * innerWidth, y = p.y * innerHeight, m = Math.min(innerWidth, innerHeight) * (0.24 + Math.random() * 0.16);
+    if (ramen.length >= 8) ramen.shift();
+    const r = raam(x - m / 2, y - m * 0.4, m, m * 0.8), o = begin();
+    r.k.x = o[0] + x;
+    r.k.y = o[1] + y;
+  });
+} else {
+  document.title = "⌁";
+  Kit.hint("versleep dit venster");
+}
+const toeval = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const rgb = (k, a) => `rgba(${KL[k % KL.length].join()},${a})`;
+function bol(x, y, R, kl, T, buur) { // een kluwen draad
+  for (let laag = 0; laag < 2; laag++) {
+    const voor = new Path2D(), achter = new Path2D(), n = Kit.tile ? 240 : 520;
+    let open = 0;
+    for (let i = 0; i <= n; i++) {
+      const a = i * 0.21 + T * 0.5 + laag * 2, b = i * 0.0573 + laag + T * 0.13, q = R * (1 + 0.09 * Math.sin(i * 0.11 + T * 2.2));
+      const X = Math.cos(a) * Math.cos(b) - Math.sin(a) * Math.sin(b) * 0.3, Y = Math.sin(a) * 0.95, Z = Math.cos(a) * Math.sin(b) + Math.sin(a) * Math.cos(b) * 0.3;
+      const pad = Z > 0 ? voor : achter;
+      if (open !== pad) { pad.moveTo(x + X * q, y + Y * q); open = pad; } else pad.lineTo(x + X * q, y + Y * q);
+    }
+    const k = laag && buur !== null ? buur : kl;
+    g.strokeStyle = rgb(k, 0.16);
+    g.stroke(achter);
+    g.strokeStyle = rgb(k, 0.55);
+    g.stroke(voor);
+  }
+}
+function draden(A, B, T, nr) {
+  const dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1, n = Math.round((Kit.tile ? 14 : 34) * Math.max(0.25, 1 - d / 2200)), ux = dx / d, uy = dy / d;
+  const l = g.createLinearGradient(A.x, A.y, B.x, B.y);
+  l.addColorStop(0.1, rgb(A.kl, 0.75));
+  l.addColorStop(0.9, rgb(B.kl, 0.75));
+  g.strokeStyle = l;
+  g.beginPath();
+  const stip = [];
+  for (let i = 0; i < n; i++) {
+    const s = toeval(i + nr * 37.7), s2 = toeval(i * 3.3 + nr), w = (s - 0.5) * 2, uitw = Math.min(d * 0.32, 150) * Math.sin(T * (0.4 + s2) + s * 20) * 0.6 + w * Math.min(d * 0.3, 130);
+    const ax = A.x - uy * w * A.R * 0.8, ay = A.y + ux * w * A.R * 0.8, v = (s2 - 0.5) * 2, bx = B.x - uy * v * B.R * 0.8, by = B.y + ux * v * B.R * 0.8;
+    const p = [ax, ay, A.x + dx * 0.33 - uy * uitw, A.y + dy * 0.33 + ux * uitw, A.x + dx * 0.67 + uy * uitw * 0.7, A.y + dy * 0.67 - ux * uitw * 0.7, bx, by];
+    g.moveTo(p[0], p[1]);
+    g.bezierCurveTo(...p.slice(2));
+    if (i % 3 === 0) { const u = (T * (0.25 + s * 0.3) + s2) % 1, o = 1 - u, f = k => o * o * o * p[k] + 3 * o * o * u * p[k + 2] + 3 * o * u * u * p[k + 4] + u * u * u * p[k + 6]; stip.push(f(0), f(1)); }
+  }
+  g.stroke();
+  g.fillStyle = "#fff";
+  for (let i = 0; i < stip.length; i += 2) { g.beginPath(); g.arc(stip[i], stip[i + 1], Kit.tile ? 1.1 : 1.8, 0, 7); g.fill(); }
+}
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, o = begin(), T = Date.now() / 1000 % 1e5, mx = p.x * innerWidth, my = p.y * innerHeight, nu = performance.now();
+  if (!LOS) {
+    if (p.down && p.real && !pak) { const r = [...ramen].reverse().find(r => mx > r.x && mx < r.x + r.w && my > r.y - 18 && my < r.y + r.h); if (r) { ramen.push(...ramen.splice(ramen.indexOf(r), 1)); pak = { r, x: mx - r.x, y: my - r.y }; } else pak = { r: null }; }
+    if (!p.down) pak = null;
+    if (pak && pak.r) { pak.r.x = mx - pak.x; pak.r.y = my - pak.y; }
+    if (!p.real && !Kit.calm) ramen.forEach((r, i) => { r.x += Math.sin(t * 0.45 + r.s + i) * dt * innerWidth * 0.035 + (innerWidth / 2 - r.x - r.w / 2) * dt * 0.02; r.y += Math.cos(t * 0.6 + r.s * 2) * dt * innerHeight * 0.05 + (innerHeight / 2 - r.y - r.h / 2) * dt * 0.02; });
+  }
+  ramen.forEach(r => { // de kern hangt aan een veer in het midden van zijn venster
+    const k = r.k, X = o[0] + r.x + r.w / 2, Y = o[1] + r.y + r.h / 2, n = 4;
+    if (Math.hypot(X - k.x, Y - k.y) > 3000) { k.x = X; k.y = Y; }
+    for (let i = 0; i < n; i++) { k.vx += ((X - k.x) * 70 - k.vx * 5) * dt / n; k.vy += ((Y - k.y) * 70 - k.vy * 5) * dt / n; k.x += k.vx * dt / n; k.y += k.vy * dt / n; }
+  });
+  const alle = ramen.map(r => ({ x: r.k.x, y: r.k.y, kl: r.k.kl, R: Math.min(r.w, r.h, 520) * 0.24 }));
+  ver.forEach((v, id) => { if (nu - v.t > 2500) ver.delete(id); else v.k.forEach(k => alle.push({ x: k[0], y: k[1], kl: Math.abs(Math.floor(k[2])), R: Math.min(k[3], 520) * 0.24 })); });
+  alle.sort((a, b) => a.kl - b.kl);                                                            // elk venster moet dezelfde draden tekenen
+  g.setTransform(c.dpr, 0, 0, c.dpr, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, innerWidth, innerHeight);
+  const wereld = () => {
+    g.save();
+    g.translate(-o[0], -o[1]);
+    g.globalCompositeOperation = "lighter";
+    g.lineWidth = Kit.tile ? 0.8 : 1.15;
+    for (let i = 0; i < alle.length; i++) for (let j = i + 1; j < alle.length; j++) draden(alle[i], alle[j], T, alle[i].kl * 8 + alle[j].kl);
+    alle.forEach((a, i) => { let b = null, m = 1e9; alle.forEach((q, j) => { const d = Math.hypot(q.x - a.x, q.y - a.y); if (j !== i && d < m) { m = d; b = q.kl; } }); bol(a.x, a.y, a.R, a.kl, T + i, b); });
+    g.restore();
+  };
+  if (LOS) return wereld();
+  // buiten de vensters is er bijna niets te zien
+  g.globalAlpha = 0.1;
+  wereld();
+  g.globalAlpha = 1;
+  ramen.forEach(r => {
+    g.save();
+    g.beginPath();
+    g.rect(r.x, r.y, r.w, r.h);
+    g.clip();
+    g.fillStyle = "#0d0d10";
+    g.fillRect(r.x, r.y, r.w, r.h);
+    wereld();
+    g.restore();
+    const b = Kit.tile ? 9 : 18;
+    g.fillStyle = "#1d1d22";
+    g.fillRect(r.x, r.y - b, r.w, b);
+    g.strokeStyle = "#33333a";
+    g.lineWidth = 1;
+    g.strokeRect(r.x + 0.5, r.y - b + 0.5, r.w - 1, r.h + b - 1);
+    ["#ff5f57", "#febc2e", "#28c840"].forEach((k, i) => { g.fillStyle = k; g.beginPath(); g.arc(r.x + b * (0.6 + i * 0.75), r.y - b / 2, b * 0.22, 0, 7); g.fill(); });
+  });
+});
+</script>
+</body>
+</html>

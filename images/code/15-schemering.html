@@ -34,54 +34,64 @@ async function kleuren(naam) {
 }
 Promise.all(bronnen.map(kleuren)).then(p => { palet.push(...p); begin(); Kit.kick(); });
 
-let vlakken = [], laatst = 0;
-// vlak: plek van 0 tot 1 (nu en straks), richting, kleuren, hoe ver het verloop is en hoe snel het gaat
-const vlak = (x, y, w, h, o) => ({ x, y, w, h, n: [x, y, w, h], staand: Math.random() < 0.6, kl: palet[Math.floor(Math.random() * palet.length)], f: Math.random(), v: r(0.05, 0.17) * (Math.random() < 0.5 ? -1 : 1), ...o });
-function begin() { vlakken = [vlak(0, 0, 1, 1, { staand: true, kl: palet[0], v: 0.08 })]; }
+// Een vlak is gedeeld of het is een blad. Waar je muis is wil elk blad groter zijn, dus alles schuift voor je opzij.
+let boom = null, aantal = 0, over = 0;
+const blad = o => ({ staand: Math.random() < 0.6, kl: palet[Math.floor(Math.random() * palet.length)], f: Math.random(), v: r(0.05, 0.17) * (Math.random() < 0.5 ? -1 : 1), x: 0, y: 0, w: 1, h: 1, ...o });
+function begin() { boom = blad({ staand: true, kl: palet[0], v: 0.08 }); aantal = 1; }
+const bladen = (b, lijst = []) => { if (b.a) { bladen(b.a, lijst); bladen(b.b, lijst); } else lijst.push(b); return lijst; };
+const raak = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 function deel(px, py) {
-  if (!palet.length) return;
-  const b = vlakken.find(q => px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h);
-  if (!b || vlakken.length > 160) return;
-  const breed = b.w * c.w > b.h * c.h, fx = Math.max(0.08, Math.min(0.92, (px - b.x) / b.w)), fy = Math.max(0.08, Math.min(0.92, (py - b.y) / b.h));
-  if (Math.max(b.w * c.w, b.h * c.h) < 26 * c.dpr) return;
+  if (!boom || aantal > 160) return;
+  const b = bladen(boom).find(q => raak(q, px, py));
+  if (!b || Math.max(b.w * c.w, b.h * c.h) < 26 * c.dpr) return;
+  const breed = b.w * c.w > b.h * c.h, u = Math.max(0.08, Math.min(0.92, breed ? (px - b.x) / b.w : (py - b.y) / b.h));
   // het nieuwe stuk schuift vanaf de rand open tot waar je klikte
-  const o = { staand: !b.staand };
-  const nieuw = breed ? vlak(b.x + b.w * fx, b.y, b.w * (1 - fx), b.h, o) : vlak(b.x, b.y + b.h * fy, b.w, b.h * (1 - fy), o);
-  nieuw.n = breed ? [b.x + b.w, b.y, 0, b.h] : [b.x, b.y + b.h, b.w, 0];
-  if (breed) b.w *= fx; else b.h *= fy;
-  vlakken.push(nieuw);
+  b.a = blad({ kl: b.kl, f: b.f, v: b.v, staand: b.staand });
+  b.b = blad({ staand: !b.staand, kl: palet[(palet.indexOf(b.kl) + 1 + Math.floor(Math.random() * (palet.length - 1))) % palet.length] });
+  Object.assign(b, { breed, u, n: 1 });
+  aantal++;
   Kit.kick();
 }
-Kit.onTap(p => { laatst = 0; deel(p.x, p.y); });
-Kit.hint("klik om een vlak te delen — houd ingedrukt en veeg voor veel tegelijk");
+Kit.onTap(p => deel(p.x, p.y));
+Kit.hint("beweeg: de vlakken maken plaats — klik om te delen — houd ingedrukt en veeg voor veel tegelijk");
 Kit.knop("opnieuw", () => palet.length && begin());
 
 let afstand = 0, auto = 1.5;
 Kit.loop((t, dt) => {
-  if (!palet.length) return;
+  if (!boom) return;
   const p = Kit.pointer;
   if (p.down) { afstand += Math.hypot(p.dx, p.dy); if (afstand > 0.045) { afstand = 0; deel(p.x, p.y); } }
   // laat je het met rust, dan deelt het zichzelf, en begint het na een tijd opnieuw
   if (!p.real && !Kit.calm && (auto -= dt) < 0) {
     auto = Kit.tile ? r(0.5, 1.3) : r(1, 2.4);
-    if (vlakken.length > 34) begin(); else { const b = vlakken[Math.floor(Math.pow(Math.random(), 1.6) * vlakken.length)]; deel(b.x + b.w * r(0.25, 0.75), b.y + b.h * r(0.25, 0.75)); }
+    const alle = bladen(boom).sort((p, q) => q.w * q.h - p.w * p.h), b = alle[Math.floor(Math.pow(Math.random(), 2) * alle.length)];
+    if (alle.length > 30) begin(); else { deel(b.x + b.w * r(0.25, 0.75), b.y + b.h * r(0.25, 0.75)); }
   }
-  const k = 1 - Math.exp(-dt * 5);
-  vlakken.forEach(b => {
-    [b.x, b.y, b.w, b.h].forEach((z, i) => (b.n[i] += (z - b.n[i]) * k));
-    b.f = (b.f + b.v * dt * (Kit.calm ? 0.2 : 1) + 1) % 1;
-    const x = Math.floor(b.n[0] * c.w), y = Math.floor(b.n[1] * c.h), w = Math.ceil(b.n[2] * c.w) + 1, h = Math.ceil(b.n[3] * c.h) + 1;
-    if (w < 1 || h < 1) return;
-    const l = b.staand ? g.createLinearGradient(0, y, 0, y + h) : g.createLinearGradient(x, 0, x + w, 0), n = b.kl.length;
-    const kleur = u => { // het verloop loopt rond: na de laatste kleur komt de eerste weer
-      const s = ((u % 1) + 1) % 1 * n, i = Math.floor(s) % n, A = b.kl[i], B = b.kl[(i + 1) % n], m = s - Math.floor(s);
-      return `rgb(${A.map((a, j) => Math.round(a + (B[j] - a) * m)).join()})`;
-    };
-    for (let i = 0; i <= 14; i++) l.addColorStop(i / 14, kleur(i / 14 * 0.8 + b.f));
-    g.fillStyle = l;
-    g.fillRect(x, y, w, h);
-  });
+  const k = 1 - Math.exp(-dt * 4);
+  over += ((p.down ? 0 : 1) - over) * k;
+  const leg = (b, x, y, w, h) => {
+    Object.assign(b, { x, y, w, h });
+    if (!b.a) return teken(b, dt);
+    const hier = raak(b, p.x, p.y) ? over : 0, inA = b.breed ? p.x < x + w * b.n : p.y < y + h * b.n;
+    b.n += (b.u + ((inA ? 1 : 0) - b.u) * 0.38 * hier - b.n) * k;
+    if (b.breed) { leg(b.a, x, y, w * b.n, h); leg(b.b, x + w * b.n, y, w * (1 - b.n), h); }
+    else { leg(b.a, x, y, w, h * b.n); leg(b.b, x, y + h * b.n, w, h * (1 - b.n)); }
+  };
+  leg(boom, 0, 0, 1, 1);
 });
+function teken(b, dt) {
+  b.f = (b.f + b.v * dt * (Kit.calm ? 0.2 : 1) + 1) % 1;
+  const x = Math.floor(b.x * c.w), y = Math.floor(b.y * c.h), w = Math.ceil(b.w * c.w) + 1, h = Math.ceil(b.h * c.h) + 1;
+  if (w < 1 || h < 1) return;
+  const l = b.staand ? g.createLinearGradient(0, y, 0, y + h) : g.createLinearGradient(x, 0, x + w, 0), n = b.kl.length;
+  const kleur = u => { // het verloop loopt rond: na de laatste kleur komt de eerste weer
+    const s = ((u % 1) + 1) % 1 * n, i = Math.floor(s) % n, A = b.kl[i], B = b.kl[(i + 1) % n], m = s - Math.floor(s);
+    return `rgb(${A.map((a, j) => Math.round(a + (B[j] - a) * m)).join()})`;
+  };
+  for (let i = 0; i <= 14; i++) l.addColorStop(i / 14, kleur(i / 14 * 0.8 + b.f));
+  g.fillStyle = l;
+  g.fillRect(x, y, w, h);
+}
 </script>
 </body>
 </html>

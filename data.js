@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Achtentwintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Tweeëndertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1203,7 +1203,11 @@ window.COLLECTIONS = [
       "25-rontgen.html",
       "26-pudding.html",
       "27-stof.html",
-      "28-printfout.html"
+      "28-printfout.html",
+      "29-verstrengeld.html",
+      "30-droste.html",
+      "31-duizendpoot.html",
+      "32-kaarsen.html"
     ],
     "links": [
       {
@@ -1325,6 +1329,26 @@ window.COLLECTIONS = [
         "title": "The Art of 3D Print Failure → printfout",
         "url": "https://www.flickr.com/groups/3d-print-failures/pool/",
         "image": "images/links/print-failures.jpg"
+      },
+      {
+        "title": "Björn Staal → verstrengeld",
+        "url": "https://github.com/bgstaal/multipleWindow3dScene",
+        "image": "images/links/bjorn-staal.jpg"
+      },
+      {
+        "title": "Escher and the Droste effect → droste",
+        "url": "https://pub.math.leidenuniv.nl/~smitbde/escherdroste/",
+        "image": "images/links/escher-droste.jpg"
+      },
+      {
+        "title": "Theo Jansen → duizendpoot",
+        "url": "https://www.strandbeest.com/",
+        "image": "images/links/strandbeest.jpg"
+      },
+      {
+        "title": "Deus in Machina → kaarsen",
+        "url": "https://www.nbcnews.com/news/world/deus-machina-swiss-church-installs-ai-jesus-connect-digital-divine-rcna182973",
+        "image": "images/links/deus-in-machina.jpg"
       }
     ]
   }

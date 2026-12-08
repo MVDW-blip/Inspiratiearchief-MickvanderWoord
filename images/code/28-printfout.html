@@ -75,6 +75,7 @@ function begin() {
     zet(-1, bed - 0.012, i / 7, 0); zet(1, bed - 0.012, i / 7, -1);
   }
   vast = n;
+  if (pad) print(Math.floor(pad.length / 4 * 0.16));                 // er ligt al een stukje, anders is het begin zo saai
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n * 4);
 }
@@ -145,7 +146,7 @@ Kit.loop((t, dt) => {
   op += (0.34 + (p.y - 0.5) * 0.7 - op) * k;
   kijkhoogte += ((bed + Math.max(fout ? bed : mond[1], bed)) / 2 + (fout ? 0.45 : 0.1) - kijkhoogte) * k * 0.3;
   til += ((fout ? 0.2 : 0) - til) * k;
-  const cam = Kit.camera({ om: om + (p.x - 0.5) * 1.6 + Math.sin(t * 50) * stoot * 0.03, op, ver: Kit.tile ? 2.5 : 2.95, asp: c.w / c.h, hoek: 0.72, hoogte: kijkhoogte });
+  const cam = Kit.camera({ om: om + (p.x - 0.5) * 1.6 + Math.sin(t * 50) * stoot * 0.03, op, ver: (Kit.tile ? 2 : 2.35) + 0.6 * Math.min(1, stap / tot * 1.4), asp: c.w / c.h, hoek: 0.72, hoogte: kijkhoogte });
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   const b = Math.max(0, Math.min(van, n - 1) - 60);
   gl.bufferSubData(gl.ARRAY_BUFFER, b * 16, data, b * 4, (n - b) * 4);

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>droste</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// De lijst van dag 2, met daarin een foto, met daarin de lijst, met daarin een foto. En dan de truc van Eschers Prentententoonstelling:
+// neem de logaritme van het vlak, zet die scheef, en rol hem weer op. Binnen en buiten worden één spiraal.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 1.5 });
+const prog = program(`
+  uniform sampler2D foto, lijst; uniform vec2 doek, mid; uniform float zoom, draai, s, asp, rol, flits;
+  const float H = 1.691;                                             // zo groot is de lijst, als de opening 1 is
+  const float A = 0.785;                                             // breedte : hoogte van de opening
+  vec4 punt(vec2 pix) {
+    vec2 z = (pix - 0.5 * doek) / min(doek.x, doek.y) * 2.0;
+    float lS = -log(s), b = lS / 6.2831853 * draai;
+    vec2 l = vec2(log(max(length(z), 1e-4)), atan(z.y, z.x));
+    vec2 m = vec2(l.x + b * l.y, l.y - b * l.x + rol);               // scheef
+    float grof = length(vec2(1.0, b)) * 2.0 / min(doek.x, doek.y) / max(length(z), 1e-4);
+    vec2 w = vec2(cos(m.y), sin(m.y)) * exp(m.x);
+    // hoeveel lijsten diep zit dit punt?
+    vec2 c = mid * vec2(A, 1.0);
+    float n = max(max(w.x / (A - c.x), -w.x / (A + c.x)), max(w.y / (1.0 - c.y), -w.y / (1.0 + c.y)));
+    float diep = ceil(log(n) / lS - zoom) + zoom;
+    vec2 q = w * exp(-lS * diep);
+    float N = n * exp(-lS * diep);
+    grof *= length(q);
+    vec2 f = (q + c) / vec2(A, 1.0);                                 // van -1 tot 1 in deze laag
+    vec2 u = f * 0.5; if (asp > A) u.x *= A / asp; else u.y *= asp / A;
+    vec3 k = textureLod(foto, u + 0.5, log2(max(grof * 500.0, 1.0))).rgb;
+    k *= 0.35 + 0.65 * smoothstep(1.0, 0.84, N);                      // de lijst werpt schaduw op de foto
+    vec2 e = (q + s * c) / (s * H);
+    float sch = textureLod(lijst, (e + vec2(-0.05, 0.08)) * 0.5 + 0.5, 5.0).a * step(max(abs(e.x - 0.05), abs(e.y + 0.08)), 1.0);
+    k *= 1.0 - 0.6 * sch;
+    if (max(abs(e.x), abs(e.y)) < 1.0) { vec4 r = textureLod(lijst, e * 0.5 + 0.5, log2(max(grof / s * 236.0, 1.0))); k = mix(k, r.rgb, r.a); }
+    return vec4(k, 1.0);
+  }
+  void main() {
+    vec2 p = gl_FragCoord.xy;
+    uit = (punt(p + vec2(0.125, 0.375)) + punt(p + vec2(-0.375, 0.125)) + punt(p + vec2(0.375, -0.125)) + punt(p - vec2(0.125, 0.375))) / 4.0;
+    uit.rgb *= 1.0 + flits;
+  }`);
+const beelden = ["gezicht.jpg", "lamp.jpg", "masker.jpg", "koplamp.jpg", "raam.jpg", "achterlicht.jpg"], klaar = {};
+let nr = 0, foto = null, lijst = null, zoom = 0, vaart = 0.16, draai = 1, doel = 1, rol = 0, flits = 0, mid = [0, 0], wacht = 9;
+Kit.image("lijst.webp").then(i => { lijst = texture(i); Kit.kick(); });
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr;
+  klaar[n] = klaar[n] || texture(await Kit.image(beelden[n]));
+  if (n !== nr) return;
+  if (foto) { vaart = 2.2; flits = 0.25; }
+  foto = klaar[n];
+  Kit.kick();
+}
+toon(0);
+Kit.onTap(() => { wacht = 15; toon(nr + 1); });
+Kit.hint("beweeg om de lijst te verhangen — houd ingedrukt om terug te vallen — klik voor een andere foto");
+Kit.knop("spiraal / recht", () => (doel = doel ? 0 : 1));
+Kit.knop("dubbel", () => (doel = doel === 2 ? 1 : 2));
+let houd = 0;
+Kit.loop((t, dt) => {
+  if (!foto || !lijst) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 2.5);
+  houd = p.down ? houd + dt : 0;
+  if (!p.real && !Kit.calm && (wacht -= dt) < 0) { wacht = 10; toon(nr + 1); }
+  vaart += ((houd > 0.25 ? -1.1 : Kit.calm ? 0.02 : 0.16) - vaart) * k;
+  zoom = (zoom + vaart * dt) % 1;
+  draai += (doel - draai) * (1 - Math.exp(-dt * 3));
+  if (Math.abs(doel - draai) < 0.003) draai = doel;
+  rol = Math.sin(t * 0.11) * 0.25;
+  flits *= Math.exp(-dt * 5);
+  mid[0] += ((p.x - 0.5) * 0.9 - mid[0]) * k;
+  mid[1] += ((0.5 - p.y) * 0.9 - mid[1]) * k;
+  draw(prog, { foto, lijst, doek: [c.w, c.h], mid, zoom, draai, s: 0.3, asp: foto.asp, rol, flits });
+});
+</script>
+</body>
+</html>

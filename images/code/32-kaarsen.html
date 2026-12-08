@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kaarsen</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Bij de AI-Jezus en de robotpriesters in dit archief: een kaarsenbank voor een gezicht dat je pas ziet als er genoeg branden.
+// Er is geen ander licht. Langzaam langsgaan steekt aan; een snelle veeg is wind.
+const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
+const doek = (w, h, f) => { const k = document.createElement("canvas"); k.width = Math.max(1, Math.ceil(w)); k.height = Math.max(1, Math.ceil(h)); if (f) f(k.getContext("2d"), k.width, k.height); return k; };
+const r = (a, b) => a + Math.random() * (b - a);
+const beelden = ["gezicht.jpg", "masker.jpg", "lamp.jpg", "raam.jpg"];
+let nr = 0, foto = null, kaars = [], rook = [], licht = null, vol = 0, mic = null, vlaag = -1, aan = 0.3;
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr, b = await Kit.image(beelden[n]);
+  if (n !== nr) return;
+  // zachte randen: het gezicht komt uit het donker
+  foto = doek(900, 900 / b.width * b.height, (q, w, h) => {
+    q.drawImage(b, 0, 0, w, h);
+    q.globalCompositeOperation = "destination-in";
+    q.setTransform(1, 0, 0, h / w, 0, 0);
+    const l = q.createRadialGradient(w / 2, w / 2, w * 0.2, w / 2, w / 2, w * 0.49);
+    l.addColorStop(0, "#000");
+    l.addColorStop(1, "rgba(0,0,0,0)");
+    q.fillStyle = l;
+    q.fillRect(0, 0, w, w);
+  });
+  Kit.kick();
+}
+toon(0);
+
+const gloed = doek(256, 256, (q, w) => { const l = q.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); l.addColorStop(0, "rgba(255,190,110,1)"); l.addColorStop(0.25, "rgba(255,150,70,.45)"); l.addColorStop(0.6, "rgba(220,90,35,.12)"); l.addColorStop(1, "rgba(120,30,10,0)"); q.fillStyle = l; q.fillRect(0, 0, w, w); });
+const vlam = doek(80, 180, q => { // van buiten naar binnen: oranje, geel, wit, en onderin een randje blauw
+  q.filter = "blur(3px)";
+  [["rgba(255,110,20,.75)", 22, 160], ["rgba(255,190,70,.95)", 15, 128], ["rgba(255,245,215,1)", 9, 88]].forEach(([k, b, h]) => { q.fillStyle = k; q.beginPath(); q.moveTo(40, 172 - h); q.bezierCurveTo(40 + b * 0.6, 172 - h * 0.6, 40 + b, 172 - h * 0.35, 40 + b * 0.75, 160); q.quadraticCurveTo(40, 180, 40 - b * 0.75, 160); q.bezierCurveTo(40 - b, 172 - h * 0.35, 40 - b * 0.6, 172 - h * 0.6, 40, 172 - h); q.fill(); });
+  q.fillStyle = "rgba(60,110,255,.5)"; q.beginPath(); q.ellipse(40, 166, 10, 6, 0, 0, 7); q.fill();
+});
+const wolk = doek(64, 64, (q, w) => { const l = q.createRadialGradient(32, 32, 0, 32, 32, 32); l.addColorStop(0, "rgba(190,190,200,.5)"); l.addColorStop(1, "rgba(190,190,200,0)"); q.fillStyle = l; q.fillRect(0, 0, w, w); });
+const pot = brandt => doek(100, 130, q => { // rood glas, met was erin
+  const l = q.createLinearGradient(0, 0, 100, 0), K = brandt ? ["#5a0805", "#e8371a", "#ff7a3c", "#c9240f", "#4a0504"] : ["#0c0202", "#2a0706", "#3a0d0a", "#210504", "#080101"];
+  K.forEach((k, i) => l.addColorStop(i / 4, k));
+  q.fillStyle = l;
+  q.beginPath(); q.moveTo(8, 12); q.lineTo(18, 122); q.quadraticCurveTo(50, 132, 82, 122); q.lineTo(92, 12); q.quadraticCurveTo(50, 24, 8, 12); q.fill();
+  if (brandt) { const o = q.createRadialGradient(50, 34, 4, 50, 40, 62); o.addColorStop(0, "rgba(255,225,150,.95)"); o.addColorStop(0.4, "rgba(255,140,50,.5)"); o.addColorStop(1, "rgba(255,60,20,0)"); q.globalCompositeOperation = "source-atop"; q.fillStyle = o; q.fillRect(0, 0, 100, 130); q.globalCompositeOperation = "source-over"; }
+  q.strokeStyle = brandt ? "rgba(255,190,140,.75)" : "rgba(120,60,50,.4)"; q.lineWidth = 2.5; q.beginPath(); q.ellipse(50, 12, 42, 7, 0, 0, 7); q.stroke();
+  q.fillStyle = brandt ? "rgba(255,255,255,.28)" : "rgba(255,255,255,.05)"; q.fillRect(22, 30, 6, 74);
+});
+const uit = pot(false), glas = pot(true);
+
+function zet() {
+  kaars = [];
+  const rijen = Kit.tile ? 3 : 4, b0 = Math.max(Math.min(c.w, c.h * 1.5) / (Kit.tile ? 12 : 22), 16);
+  for (let j = 0; j < rijen; j++) {
+    const m = b0 * (0.8 + j * 0.2), n = Math.ceil(c.w / (m * 1.5)) + 1;
+    for (let i = 0; i < n; i++) kaars.push({ x: (i - (n - 1) / 2 + (j % 2 ? 0.5 : 0)) * m * 1.5 + c.w / 2 + r(-0.1, 0.1) * m, y: c.h - (rijen - 1 - j) * b0 * 1.35 - b0 * 1.2, m, l: 0, doel: Math.random() < 0.16 ? 1 : 0, b: 0, s: r(0, 99), h: r(0.9, 1.12) });
+  }
+  kaars = kaars.filter(k => k.x > -k.m && k.x < c.w + k.m);
+  licht = doek(c.w / 10, c.h / 10);
+}
+c.onresize = zet;
+zet();
+Kit.hint("ga langzaam langs de kaarsen om ze aan te steken — een snelle veeg blaast ze uit");
+Kit.knop("ander gezicht", () => toon(nr + 1));
+Kit.knop("alles aan", () => kaars.forEach(k => setTimeout(() => (k.doel = 1), Math.hypot(k.x - c.w / 2, k.y - c.h) / c.w * 1600)));
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) Kit.knop("blazen (microfoon)", async () => { // er wordt niets opgenomen: alleen gekeken hoe hard het waait
+  if (mic) { mic.stop(); mic = null; return; }
+  const stop = [];
+  mic = { stop: () => stop.forEach(f => f()) };
+  const ik = mic;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    stop.push(() => s.getTracks().forEach(x => x.stop()));
+    if (mic !== ik) return ik.stop();
+    const ac = new AudioContext(), an = ac.createAnalyser(), d = new Float32Array(1024);
+    stop.push(() => ac.close());
+    an.fftSize = 1024;
+    ac.createMediaStreamSource(s).connect(an);
+    ik.hard = () => { an.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((q, x) => q + x * x, 0) / d.length); };
+  } catch { if (mic === ik) mic = null; }
+});
+addEventListener("pagehide", () => mic && (mic.stop(), mic = null));
+function doof(k, kracht) { if (!k.doel) return; k.doel = 0; for (let i = 0; i < (Kit.tile ? 3 : 7); i++) rook.push({ x: k.x, y: k.y - k.m * 0.2, vx: kracht * r(0.2, 0.8), vy: r(-30, -70) * c.dpr, m: k.m * r(0.2, 0.4), t: -i * 0.09, s: r(0, 9) }); }
+
+let snel = 0, al = 0;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, x = p.x * c.w, y = p.y * c.h, S = Math.min(c.w, c.h * 1.5), v = Math.hypot(p.dx, p.dy) / dt;
+  snel += (v - snel) * (1 - Math.exp(-dt * 14));
+  const storm = mic && mic.hard ? Math.max(0, mic.hard() - 0.09) * 9 : 0, wind = p.dx / dt * c.w;
+  if (!p.real && !Kit.calm) { // de kerk ademt: kaarsen gaan aan, en soms slaat er een deur
+    if (vlaag < 0 && (aan -= dt) < 0) { aan = Kit.tile ? 0.12 : 0.1; const k = kaars[Math.floor(Math.random() * kaars.length)]; if (k) k.doel = 1; }
+    if (al > 0.93 && (vol += dt) > 8) { vol = 0; vlaag = 0; }
+  }
+  if (Kit.calm && t < 1) kaars.forEach(k => (k.doel = 1));
+  if (vlaag >= 0 && (vlaag += dt * 0.9) > 1.3) vlaag = -1;
+  let som = 0;
+  kaars.forEach(k => {
+    const d = Math.hypot(k.x - x, (k.y - k.m * 0.5 - y) * 0.8);
+    if (p.real && snel > 1.7 && d < S * 0.1) doof(k, wind * 0.2);
+    else if (p.real && snel < 1.1 && d < k.m * 1.1) k.doel = 1;
+    if (vlaag >= 0 && Math.abs(k.x / c.w - vlaag + 0.1) < 0.08 && Math.random() < dt * 14) doof(k, c.w * 0.14);
+    if (storm && Math.random() < storm * dt * 3) doof(k, c.w * 0.1);
+    const duw = (d < S * 0.16 ? wind / c.w * 0.7 : 0) + (vlaag >= 0 && Math.abs(k.x / c.w - vlaag) < 0.25 ? 1.2 : 0) + storm * Math.sin(k.s + t * 20);
+    k.b += (Math.max(-1.3, Math.min(1.3, duw)) + Math.sin(t * 2.3 + k.s) * 0.09 - k.b) * (1 - Math.exp(-dt * 8));
+    k.l += (k.doel - k.l) * (1 - Math.exp(-dt * (k.doel ? 3.5 : 12)));
+    som += k.l;
+  });
+  al = kaars.length ? som / kaars.length : 0;
+  // 1: het licht, op een klein doek
+  const q = licht.getContext("2d"), z = licht.width / c.w;
+  q.globalCompositeOperation = "source-over";
+  q.globalAlpha = 1;
+  q.fillStyle = "#000";
+  q.fillRect(0, 0, licht.width, licht.height);
+  q.globalCompositeOperation = "lighter";
+  kaars.forEach(k => { if (k.l < 0.02) return; const R = c.h * 1.05 * z; q.globalAlpha = Math.min(1, k.l * 0.26 * (0.85 + 0.15 * Math.sin(t * 13 + k.s) * Math.sin(t * 7.1 + k.s * 2))); q.drawImage(gloed, k.x * z - R, (k.y - k.m) * z - R, R * 2, R * 2); });
+  // 2: de foto, vermenigvuldigd met het licht
+  g.globalCompositeOperation = "source-over";
+  g.globalAlpha = 1;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  if (foto) { const f = Math.max(c.w * 0.62 / foto.width, c.h * 1.15 / foto.height), w = foto.width * f, h = foto.height * f; g.drawImage(foto, (c.w - w) / 2 - w * 0.02, c.h * 0.36 - h * 0.5, w, h); }
+  g.globalCompositeOperation = "multiply";
+  g.imageSmoothingQuality = "high";
+  g.drawImage(licht, 0, 0, c.w, c.h);
+  // 3: onderin wordt het zwart, en daar staan de kaarsen
+  g.globalCompositeOperation = "source-over";
+  const bodem = g.createLinearGradient(0, c.h * 0.5, 0, c.h * 0.9);
+  bodem.addColorStop(0, "rgba(0,0,0,0)");
+  bodem.addColorStop(1, "rgba(0,0,0,.92)");
+  g.fillStyle = bodem;
+  g.fillRect(0, c.h * 0.5, c.w, c.h * 0.5);
+  kaars.forEach(k => {
+    const w = k.m, h = k.m * 1.3 * k.h, X = k.x - w / 2, Y = k.y;
+    g.globalAlpha = 1;
+    g.drawImage(uit, X, Y, w, h);
+    g.globalAlpha = k.l;
+    if (k.l > 0.02) g.drawImage(glas, X, Y, w, h);
+    if (k.l < 0.02) return;
+    const tril = 1 + 0.12 * Math.sin(t * 11 + k.s) + 0.07 * Math.sin(t * 23 + k.s * 3), vh = w * 1.05 * k.l * tril * (1 - 0.35 * Math.abs(k.b)), vw = w * 0.48;
+    g.globalCompositeOperation = "lighter";
+    g.globalAlpha = 0.5 * k.l;
+    g.drawImage(gloed, k.x - w * 1.3, k.y - w * 1.6, w * 2.6, w * 2.6);
+    g.globalAlpha = k.l;
+    g.save();
+    g.transform(1, 0, -k.b * 0.8, 1, k.x, k.y + w * 0.16);
+    g.drawImage(vlam, -vw / 2, -vh, vw, vh);
+    g.restore();
+    g.globalCompositeOperation = "source-over";
+  });
+  rook = rook.filter(s => (s.t += dt) < 2.6).slice(-240);
+  g.globalCompositeOperation = "lighter";
+  rook.forEach(s => { if (s.t < 0) return; s.x += (s.vx * Math.exp(-s.t * 2) + Math.sin(s.t * 3 + s.s) * 14 * c.dpr) * dt; s.y += s.vy * dt; const R = s.m * (1 + s.t * 1.6); g.globalAlpha = 0.13 * (1 - s.t / 2.6); g.drawImage(wolk, s.x - R, s.y - R, R * 2, R * 2); });
+  g.globalAlpha = 1;
+});
+</script>
+</body>
+</html>
