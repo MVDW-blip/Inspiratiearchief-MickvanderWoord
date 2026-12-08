@@ -446,7 +446,7 @@ window.COLLECTIONS = [
     "slug": "dag24-27",
     "page": "24days",
     "title": "dag 24 t/m 27",
-    "question": "",
+    "question": "Ik moest hier weer mee door, ik wou verschillende expirimenten uit mijn 24 days samenvoegen in een echt object. In de laatste dagen heb ik dit uitgevoerd.",
     "text": "",
     "folder": "images/24days",
     "images": [
@@ -504,7 +504,7 @@ window.COLLECTIONS = [
     "slug": "dag23",
     "page": "24days",
     "title": "dag 23",
-    "question": "",
+    "question": "Door met onderzoek vanaf, ik denk met dit mini onderzoekje ook aan de toename in technologie, (wat kan worden gehacked) en hoe adhankelijk we hiervan zijn, denk aan de albert heijn hack, of dat koelschappen worden gehacked. Verder werkt het scherm met filament ervoor super goed, dit versterkt echt dit vervreemdende gevoel van, wat zit er nou precies achter een chatbot?",
     "text": "",
     "folder": "images/24days",
     "images": [
@@ -530,8 +530,8 @@ window.COLLECTIONS = [
   {
     "slug": "dag22",
     "page": "24days",
-    "title": "dag 22",
-    "question": "",
+    "title": "dag 22 ",
+    "question": "Onderzoek in materialiteit gestart, uit een interesse achter praatbots die herkenbare (menselijke) vormen aannemen, online is dit een soort ongrijpbaar iets, als een soort geest. Wat gebeurt er als dit gevoel terug de werkelijke wereld in komt en vormen begint aan te nemen.",
     "text": "",
     "folder": "images/24days",
     "images": [
