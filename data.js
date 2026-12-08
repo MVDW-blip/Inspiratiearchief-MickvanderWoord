@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Twintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Vierentwintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1195,7 +1195,11 @@ window.COLLECTIONS = [
       "17-lawine.html",
       "18-lichtval.html",
       "19-pareidolie.html",
-      "20-snaren.html"
+      "20-snaren.html",
+      "21-oogcontact.html",
+      "22-anamorfose.html",
+      "23-zenuw.html",
+      "24-databreuk.html"
     ],
     "links": [
       {
@@ -1277,6 +1281,26 @@ window.COLLECTIONS = [
         "title": "Alexander Chen, MTA.ME → snaren",
         "url": "https://mta.me/",
         "image": "images/links/mta-me.jpg"
+      },
+      {
+        "title": "Jordan Wolfson → oogcontact",
+        "url": "https://design-milk.com/eye-contact-jordan-wolfsons-high-tech-sculpture/",
+        "image": "images/links/jordan-wolfson-eye-contact.jpg"
+      },
+      {
+        "title": "Anamorfose → anamorfose",
+        "url": "https://en.wikipedia.org/wiki/Anamorphosis",
+        "image": "images/links/anamorphosis.jpg"
+      },
+      {
+        "title": "Het vliegenbrein → zenuw",
+        "url": "https://news.berkeley.edu/2024/10/02/researchers-simulate-an-entire-fly-brain-on-a-laptop-is-a-human-brain-next/",
+        "image": "images/links/berkeley-fly-brain.jpg"
+      },
+      {
+        "title": "Rosa Menkman → databreuk",
+        "url": "https://rosa-menkman.blogspot.com/",
+        "image": "images/links/rosa-menkman.jpg"
       }
     ]
   }

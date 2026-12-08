@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>oogcontact</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Naar Jordan Wolfson, wiens beelden terugkijken. Alle ogen volgen je, elk met zijn eigen vertraging.
+// Sommige hebben een koplamp als iris: auto's hebben ook gezichten. Er staat geen plaatje van een oog in, alles is formule.
+const { c, program, draw, texture } = Kit.webgl({ max: 1.5 });
+const prog = program(`
+  uniform sampler2D s; uniform vec2 doek, pad[12], klik; uniform float t, sinds, houd, rij, heeft;
+  float lid(float x, float o) { float v = max(1.0 - x * x, 0.0); return o * (0.62 * v + 0.1 * v * v * (1.0 - x)); }
+  float onder(float x, float o) { float v = max(1.0 - x * x, 0.0); return -(0.16 + 0.24 * o) * v; }
+  float vlek(vec2 p) { return ruis(p) * 0.6 + ruis(p * 2.3 + 7.0) * 0.4; }
+  void main() {
+    float H = doek.y / rij;                                            // zo hoog is één oog
+    vec2 vak = vec2(H * 1.5, H), g = uv * doek;
+    float ry = floor(g.y / vak.y);
+    float kol = max(1.0, floor(doek.x / vak.x + 0.5));
+    vak.x = doek.x / kol;
+    g.x += mod(ry, 2.0) * vak.x * 0.5;
+    vec2 id = vec2(floor(g.x / vak.x), ry), p = (g - (id + 0.5) * vak) / (H * 0.6);
+    vec2 mid = (id + 0.5) * vak - vec2(mod(ry, 2.0) * vak.x * 0.5, 0.0);
+    float a = hash(id + 3.1), b = hash(id + 8.7), d = hash(id + 41.3);
+    if (a > 0.5) p.x = -p.x;                                           // linker- en rechterogen
+    p *= 0.94 + 0.22 * b;
+    // knipperen: elk op zijn eigen moment, en allemaal na een klik (als een golf)
+    float kl = fract(t * (0.1 + 0.07 * b) + a * 7.0), dicht = smoothstep(0.0, 0.018, kl) * smoothstep(0.055, 0.02, kl);
+    float golf = sinds - length(mid - klik * doek) / doek.y * 0.7;
+    dicht = max(dicht, smoothstep(0.0, 0.09, golf) * smoothstep(0.34, 0.16, golf));
+    // waarheen: de muis van een paar tellen geleden
+    vec2 kijk = pad[int(d * 11.9)] * doek - mid;
+    float ver = length(kijk) / H;
+    if (a > 0.5) kijk.x = -kijk.x;
+    vec2 kant = kijk / H / (0.55 + ver);
+    vec3 oog = normalize(vec3(kant * vec2(0.62, 0.3), 1.0));
+    float open = (0.8 + 0.16 * sin(a * 40.0) + houd * 0.5 + oog.y * 0.35) * (1.0 - dicht);
+    float bo = lid(p.x, open), on = onder(p.x, open) * (1.0 - dicht * 0.5) ;
+    float zacht = 1.6 / H * 1.7;
+    float binnen = smoothstep(-zacht, zacht, bo - p.y) * smoothstep(-zacht, zacht, p.y - on) * step(abs(p.x), 1.0);
+
+    // huid: donker, met een plooi boven het oog
+    vec3 huid = mix(vec3(0.24, 0.12, 0.09), vec3(0.4, 0.25, 0.19), b) * (0.5 + 0.5 * d);
+    float plooi = p.y - lid(p.x * 0.86, 0.95 + houd * 0.2) - 0.1;
+    float bol = exp(-dot(p * vec2(0.9, 1.25), p * vec2(0.9, 1.25)) * 1.15);
+    vec3 k = huid * bol * (0.55 + 0.5 * vlek(p * 14.0 + id * 9.0)) * (0.7 + 0.5 * p.y);
+    k *= 1.0 - 0.6 * exp(-plooi * plooi * 300.0) * smoothstep(1.15, 0.6, abs(p.x));
+    k += huid * 0.35 * exp(-pow((plooi - 0.07) * 9.0, 2.0)) * smoothstep(1.1, 0.5, abs(p.x));
+    float lijn = min(abs(p.y - bo), abs(p.y - on));
+    k += vec3(0.5, 0.2, 0.17) * exp(-lijn * 26.0) * 0.32 * step(abs(p.x), 1.02);
+
+    // de oogbol
+    float R = 1.12, rr = dot(p, p);
+    vec3 n = normalize(vec3(p / R, sqrt(max(1.0 - rr / R / R, 0.02))));
+    float hoek = acos(clamp(dot(n, oog), -1.0, 1.0));
+    vec3 x = normalize(cross(vec3(0, 1, 0), oog)), y = cross(oog, x);
+    vec2 q = vec2(dot(n, x), dot(n, y));
+    float om = atan(q.y, q.x), I = 0.5, i = hoek / I;
+    vec3 wit = vec3(0.74, 0.7, 0.67) - vec3(0.06, 0.24, 0.24) * smoothstep(0.35, 1.05, abs(p.x)) * (0.6 + houd);
+    float ader = smoothstep(0.05, 0.0, abs(ruis(p * 5.0 + id * 5.0) - 0.5)) * smoothstep(0.35, 1.0, length(p)) * (0.25 + houd * 0.75);
+    wit = mix(wit, vec3(0.65, 0.08, 0.07), ader * 0.75);
+    vec3 k1 = d < 0.3 ? vec3(0.32, 0.16, 0.05) : d < 0.5 ? vec3(0.12, 0.34, 0.55) : d < 0.68 ? vec3(0.2, 0.42, 0.2) : d < 0.85 ? vec3(0.42, 0.45, 0.47) : vec3(0.75, 0.36, 0.04);
+    float pup = mix(0.52, 0.26, smoothstep(0.2, 2.6, ver)) + 0.02 * sin(t * 2.0 + a * 30.0) + houd * 0.12;  // dichtbij worden ze groot
+    float draad = ruis(vec2(om * 13.0 + a * 50.0, i * 2.5)) * 0.6 + ruis(vec2(om * 34.0, i * 6.0 + b * 9.0)) * 0.4;
+    vec3 iris = k1 * (0.35 + 1.5 * draad) + k1.zxy * 0.35 * smoothstep(pup + 0.3, pup, i);
+    iris *= 0.55 + 0.75 * smoothstep(1.0, 0.45, i);
+    iris = mix(iris, vec3(0.01), smoothstep(pup + 0.035, pup - 0.02, i));
+    if (heeft > 0.5 && b > 0.78) { vec3 f = textureLod(s, vec2(0.385, 0.5) + q / sin(I) * vec2(0.235, 0.315), 1.0).rgb; iris = f * 1.15; }
+    iris *= smoothstep(1.02, 0.86, i);
+    vec3 e = mix(wit, iris, smoothstep(1.03, 0.97, i));
+    e *= 0.35 + 0.75 * pow(n.z, 0.7);
+    e *= smoothstep(-0.02, 0.3, bo - p.y) * 0.72 + 0.28;                // schaduw van het ooglid
+    e *= 0.7 + 0.3 * smoothstep(0.0, 0.12, p.y - on);
+    vec2 gl = p - vec2(a > 0.5 ? 0.17 : -0.17, 0.2) - q * 0.0;
+    e += smoothstep(0.11, 0.085, max(abs(gl.x) * 1.15, abs(gl.y))) * step(0.012, abs(gl.x)) * step(0.012, abs(gl.y)) * 0.85 * smoothstep(1.9, 1.3, i);  // een raam weerspiegelt
+    e += 0.16 * smoothstep(0.1, 0.0, abs(length(p - vec2(0.1, -0.22)) - 0.08)) * smoothstep(1.2, 0.6, i);
+    e += vec3(0.5, 0.42, 0.4) * exp(-abs(p.y - on - 0.035) * 60.0) * 0.5;   // nat randje
+    k = mix(k, e, binnen);
+    // wimpers
+    float w = p.x * 15.0 + (p.y - bo) * p.x * 9.0, stk = abs(fract(w) - 0.5), lang = 0.17 + 0.08 * hash(vec2(floor(w), a)), z = p.y - bo + 0.01;
+    float wim = smoothstep(0.34 * (1.0 - z / lang), 0.1 * (1.0 - z / lang), stk) * step(0.0, z) * step(z, lang) * step(abs(p.x), 0.96);
+    k = mix(k, vec3(0.008), wim * 0.95);
+    k = mix(k, vec3(0.01), exp(-abs(p.y - bo) * 60.0) * step(abs(p.x), 0.99) * 0.85);
+    uit = vec4(pow(max(k, 0.0), vec3(0.92)), 1.0);
+  }`);
+
+let tex = null, sinds = 9, klik = [0.5, 0.5], houd = 0, rijen = 5, duur = 0;
+texture && Kit.image("koplamp.jpg").then(i => { tex = texture(i); Kit.kick(); });
+const pad = Array.from({ length: 12 }, () => [0.5, 0.5]), vlak = new Float32Array(24);
+Kit.onTap(p => { sinds = 0; klik = [p.x, 1 - p.y]; });
+Kit.hint("ze kijken terug — klik om ze te laten knipperen — houd ingedrukt om ze te laten schrikken");
+Kit.schuif("ogen", 1, 12, rijen, v => (rijen = Math.round(v)));
+let tik = 0, mx = 0.5, my = 0.5;
+Kit.loop((t, dt) => {
+  if (!tex) return;
+  const p = Kit.pointer;
+  duur = p.down ? duur + dt : 0;
+  houd += ((duur > 0.25 ? 1 : 0) - houd) * (1 - Math.exp(-dt * 9));
+  sinds += dt;
+  // ogen glijden niet, ze springen: pas als de muis echt ergens anders is
+  if (Math.hypot(p.x - mx, p.y - my) > 0.02) { mx = p.x; my = p.y; }
+  if ((tik += dt) > 0.07) { tik = 0; for (let i = 11; i > 0; i--) pad[i] = pad[i - 1]; pad[0] = [mx, 1 - my]; }
+  for (let i = 0; i < 12; i++) { const k = 1 - Math.exp(-dt * 22); vlak[i * 2] += (pad[i][0] - vlak[i * 2]) * k; vlak[i * 2 + 1] += (pad[i][1] - vlak[i * 2 + 1]) * k; }
+  draw(prog, { s: tex, doek: [c.w, c.h], pad: vlak, klik, t: Kit.calm ? 0.3 : t, sinds, houd, rij: Kit.tile ? 4 : rijen, heeft: 1 });
+});
+</script>
+</body>
+</html>

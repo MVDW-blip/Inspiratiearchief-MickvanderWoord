@@ -496,16 +496,16 @@ body[data-page="code"] .pages b,
 body[data-page="code"] .tool:hover { color: #fff; }
 body[data-page="code"] .tool[aria-pressed="true"] { color: #000; }
 body[data-page="code"] .corner { color: #fff; mix-blend-mode: difference; } /* leesbaar over elke tegel */
-/* van rand tot rand, zonder wit ertussen; twintig tests passen precies in 4, 2 of 1 kolom */
+/* van rand tot rand, zonder wit ertussen; vierentwintig tests passen precies in 4, 2 of 1 kolom */
 body[data-page="code"] .gallery {
   grid-template-columns: repeat(4, 1fr);
   gap: 0;
   margin: 0 calc(-1 * var(--pad));
 }
-body[data-page="code"] .link-gallery { grid-template-columns: repeat(8, 1fr); padding-top: 0; }
+body[data-page="code"] .link-gallery { grid-template-columns: repeat(10, 1fr); padding-top: 0; }
 @media (max-width: 1000px) {
   body[data-page="code"] .gallery { grid-template-columns: repeat(2, 1fr); }
-  body[data-page="code"] .link-gallery { grid-template-columns: repeat(4, 1fr); }
+  body[data-page="code"] .link-gallery { grid-template-columns: repeat(5, 1fr); }
 }
 @media (max-width: 600px) {
   body[data-page="code"] .gallery { grid-template-columns: 1fr; }
@@ -526,6 +526,7 @@ body[data-page="code"] .link-meta {
   pointer-events: none;
   transition: opacity 0.2s ease;
 }
+body[data-page="code"] .link-meta { max-width: 100%; overflow-wrap: anywhere; }
 body[data-page="code"] .link-url { color: #b0b0b0; }
 body[data-page="code"] .link-tag { display: none; }
 body[data-page="code"] .cell:is(:hover, :focus-within, :focus-visible) :is(figcaption, .link-meta) { opacity: 1; }

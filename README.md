@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: twintig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: vierentwintig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.

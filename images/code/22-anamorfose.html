@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>anamorfose</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een beeld dat maar vanaf één plek klopt, zoals de schedel van Holbein. De foto is in stukken de diepte in gehangen;
+// alleen met je muis precies in het midden vallen ze weer samen.
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 1.5, depth: true });
+const AANTAL = Kit.tile || Kit.touch ? 70000 : 260000;
+const prog = program(`
+  in vec3 k; out vec4 uit;
+  void main() { uit = vec4(k, 1.0); }`, `
+  uniform sampler2D s, s2; uniform vec2 draai, rooster, doek; uniform float asp, beeld, beeld2, meng, t, uiteen; out vec3 k;
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  vec2 cover(vec2 p, float d, float b) { vec2 s = d > b ? vec2(1.0, b / d) : vec2(d / b, 1.0); return (p - 0.5) * s + 0.5; }
+  // in welk stuk zit deze stip? grote vlakken, hier en daar verder opgedeeld
+  float diepte(vec2 u, float z) {
+    vec2 v = u * vec2(asp, 1.0) * 5.0, i = floor(v);
+    float h = hash(i + z);
+    if (h > 0.35) { i = floor(v * 3.0); h = hash(i + z + 7.0); }
+    if (h > 0.82) h = hash(floor(v * 9.0) + z + 13.0);
+    return mix(0.42, 1.62, h);
+  }
+  const float D = 3.0;
+  void main() {
+    vec2 vak = vec2(gl_VertexID % int(rooster.x), gl_VertexID / int(rooster.x)), u = (vak + 0.5) / rooster;
+    float e = smoothstep(0.0, 1.0, clamp(meng * 1.6 - hash(floor(u * vec2(asp, 1.0) * 5.0) + 3.0) * 0.6, 0.0, 1.0));
+    k = mix(textureLod(s, cover(u, asp, beeld), 1.0).rgb, textureLod(s2, cover(u, asp, beeld2), 1.0).rgb, e);
+    float st = mix(1.0, mix(diepte(u, 1.0), diepte(u, 2.0), e), uiteen);
+    st += 0.018 * sin(t * 0.8 + st * 20.0) * uiteen;
+    vec3 oog = vec3(0, 0, D), P = oog + (vec3((u - 0.5) * vec2(asp, 1.0) * 2.0, 0.0) - oog) * st;
+    float a = draai.x, b = draai.y;
+    P.xz = mat2(cos(a), sin(a), -sin(a), cos(a)) * P.xz;
+    P.yz = mat2(cos(b), sin(b), -sin(b), cos(b)) * P.yz;
+    float z = D - P.z;
+    gl_Position = vec4(P.x * D / asp, P.y * D, (z - 0.2) * 1.05 - 0.3, z);
+    gl_PointSize = z > 0.1 ? doek.y / rooster.y * st * D / z * 1.12 + 0.4 : 0.0;
+    k *= mix(1.0, clamp(1.45 - z * 0.15, 0.25, 1.0), smoothstep(0.0, 0.3, length(draai)));   // op de goede plek zie je geen naden
+    if (dot(k, vec3(0.34)) < 0.045) gl_Position = vec4(9.0);           // zwart is gewoon leeg
+  }`);
+const leeg = gl.createVertexArray();
+const beelden = ["lamp.jpg", "gezicht.jpg", "koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg"], klaar = {};
+let nr = 0, nu = null, straks = null, meng = 0, uiteen = 0, dx = 0.5, dy = 0.2;
+const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
+laad(0).then(x => { nu = x; Kit.kick(); });
+async function volgende() {
+  if (straks || !nu) return;
+  nr = (nr + 1) % beelden.length;
+  const x = await laad(nr);
+  if (!straks) { straks = x; meng = 0; Kit.kick(); }
+}
+Kit.onTap(volgende);
+Kit.hint("zoek de plek waar het beeld klopt — klik voor een ander beeld");
+let wacht = 12;
+// rond het midden is er een klein plekje waar het vanzelf vastklikt
+const zone = x => { const a = Math.max(0, Math.abs(x) - 0.05); return Math.sign(x) * a * 2.3; };
+Kit.loop((t, dt) => {
+  if (!nu) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 5), asp = c.w / c.h;
+  let X = p.x - 0.5, Y = p.y - 0.5;
+  if (!p.real) { const s = Math.sin(t * 0.45), q = Math.sign(s) * Math.pow(Math.abs(s), 1.7); X = q * 0.42; Y = q * Math.cos(t * 0.31) * 0.3; } // uit zichzelf: steeds weer langs de goede plek
+  dx += (zone(X) - dx) * k;
+  dy += (zone(Y) * 0.75 - dy) * k;
+  uiteen += (1 - uiteen) * (1 - Math.exp(-dt * 1.2));
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 12; volgende(); }
+  if (straks && (meng += dt * 0.65) >= 1) { nu = straks; straks = null; meng = 0; }
+  const b = straks || nu, h = Math.round(Math.sqrt(AANTAL / asp)), rooster = [Math.round(h * asp), h];
+  into(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.bindVertexArray(leeg);
+  use(prog, { s: nu, s2: b, beeld: nu.asp, beeld2: b.asp, meng, draai: [dx, dy], rooster, doek: [c.w, c.h], asp, t: Kit.calm ? 0 : t, uiteen });
+  gl.drawArrays(gl.POINTS, 0, rooster[0] * rooster[1]);
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

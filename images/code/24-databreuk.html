@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>databreuk</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Naar Rosa Menkman. Dit is geen effect dat op een kapot beeld lijkt, het beeld ís kapot: de bytes van het jpg-bestand
+// worden veranderd en de browser moet er maar wat van maken. Je muis bepaalt waar in het bestand, en hoe erg.
+const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
+const beelden = ["gezicht.jpg", "koplamp.jpg", "lamp.jpg", "raam.jpg", "achterlicht.jpg"];
+let nr = 0, bron = null, stuk = null, kader = null, scan = [], tabel = [], bezig = false, klok = 0, kapot = [], plek = 0, zaad = 1, blijft = false;
+
+// de bytes lezen, en onthouden waar de kop ophoudt (die moet heel blijven)
+function ontleed(b) {
+  scan = [];
+  tabel = [];
+  for (let i = 2; i < b.length - 4;) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const m = b[i + 1], n = b[i + 2] << 8 | b[i + 3];
+    if (m === 0xdb) tabel.push([i + 5, i + 2 + n]);                    // hoe grof elke kleur is opgeslagen
+    if (m === 0xda) {
+      const begin = i + 2 + n;
+      let e = begin;
+      while (e < b.length - 1 && !(b[e] === 0xff && b[e + 1] !== 0 && (b[e + 1] < 0xd0 || b[e + 1] > 0xd7))) e++;
+      scan.push([begin, e]);
+      i = e;
+    } else if (m === 0 || m === 0xff || (m >= 0xd0 && m <= 0xd9)) i++;
+    else i += 2 + n;
+  }
+}
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr;
+  try {
+    // eerst opnieuw bewaren als gewone jpg, van boven naar onder: dan schuift alles ná de breuk mee
+    const x = await Kit.image(beelden[n]), k = document.createElement("canvas"), f = (Kit.tile ? 420 : 900) / Math.max(x.width, x.height);
+    k.width = x.width * f;
+    k.height = x.height * f;
+    k.getContext("2d").drawImage(x, 0, 0, k.width, k.height);
+    const b = new Uint8Array(await (await new Promise(ok => k.toBlob(ok, "image/jpeg", 0.75))).arrayBuffer());
+    if (n !== nr) return;
+    bron = b;
+    ontleed(b);
+  } catch { const x = await Kit.image(beelden[n]); if (n === nr) kader = x; } // direct vanuit de map geopend: dan blijft hij heel
+  Kit.kick();
+}
+toon(0);
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("links naar rechts: waar in het bestand — boven naar onder: hoe kapot — klik voor een ander");
+Kit.knop("bevries", b => { blijft = !blijft; b.textContent = blijft ? "ontdooi" : "bevries"; });
+Kit.knop("bewaar", () => { if (!stuk) return; const a = document.createElement("a"), u = URL.createObjectURL(new Blob([stuk], { type: "image/jpeg" })); a.href = u; a.download = "databreuk.jpg"; a.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
+
+const dob = () => { zaad = (zaad * 16807) % 2147483647; return (zaad & 0xfffff) / 0x100000; };
+function breek(t) {
+  const p = Kit.pointer, erg = Math.max(0, p.y * 1.15 - 0.08), b = bron.slice(), totaal = scan.reduce((s, [a, e]) => s + e - a, 0);
+  kapot = [];
+  plek = Math.floor(p.x * totaal * 0.94);
+  const adres = q => { for (const [a, e] of scan) { if (q < e - a) return a + q; q -= e - a; } return -1; };
+  const zet = (i, w) => { if (i < 0 || b[i] === 0xff || b[i - 1] === 0xff || w === 0xff) return; b[i] = w; kapot.push(i); };
+  // een rij vaste plekken rond de muis: dezelfde plek geeft steeds dezelfde breuk
+  zaad = 1 + Math.floor(p.x * 260) * 7919 + Math.floor(t * 2.2) * 31;
+  const n = Math.round(1 + erg * erg * 22 + erg * 4);
+  for (let k = 0; k < n; k++) zet(adres(plek + Math.floor(k ? dob() * dob() * totaal * (0.03 + erg * 0.5) : dob() * 90)), Math.floor(dob() * 255));
+  // de tabellen: kleuren en blokken slaan op hol
+  if (erg > 0.62) tabel.forEach(([a, e]) => { for (let k = 0; k < (erg - 0.62) * 14; k++) { const i = a + Math.floor(dob() * dob() * 20); if (i < e) { b[i] = 1 + Math.floor(dob() * 180); kapot.push(i); } } });
+  if (p.down) for (let k = 0; k < 4; k++) { // ingedrukt: hele stukken op de verkeerde plek plakken
+    const van = adres(Math.floor(dob() * totaal)), naar = adres(plek + Math.floor(dob() * 3000)), lang = 30 + Math.floor(dob() * 260);
+    if (van > 0 && naar > 0) for (let q = 0; q < lang && naar + q < b.length - 2; q++) zet(naar + q, b[van + q] || 0);
+  }
+  return b;
+}
+Kit.loop((t, dt) => {
+  klok += dt;
+  if (bron && !bezig && !blijft && klok > (Kit.calm ? 0.5 : Kit.tile ? 0.1 : 0.06)) {
+    klok = 0;
+    bezig = true;
+    const b = breek(t);
+    createImageBitmap(new Blob([b], { type: "image/jpeg" })).then(x => { if (kader && kader.close) kader.close(); kader = x; stuk = b; }).catch(() => {}).finally(() => { bezig = false; Kit.kick(); }); // soms is hij té kapot
+  }
+  if (!kader) return;
+  const f = Math.max(c.w / kader.width, c.h / kader.height), w = kader.width * f, h = kader.height * f;
+  g.drawImage(kader, (c.w - w) / 2, (c.h - h) / 2, w, h);
+  if (Kit.tile || !bron) return;
+  // het bestand zelf: de bytes rond de plek waar het misgaat
+  const s = 11 * c.dpr, regels = Math.floor(c.h * 0.5 / s / 1.5), fout = new Set(kapot), begin = (scan[0] ? scan[0][0] : 0) + plek - (plek % 8);
+  const X = c.w - s * 17.5, Y = c.h - regels * s * 1.5 - 70 * c.dpr;
+  g.fillStyle = "rgba(0,0,0,0.72)";
+  g.fillRect(X - s, Y - s * 1.6, s * 16.5, regels * s * 1.5 + s * 1.4);
+  g.font = `${s}px "SF Mono", Menlo, Consolas, monospace`;
+  for (let j = 0; j < regels; j++) for (let i = 0; i < 8; i++) {
+    const a = begin + j * 8 + i;
+    if (a >= bron.length) break;
+    const mis = fout.has(a);
+    g.fillStyle = mis ? "#ff3b2f" : "#8a8a8a";
+    g.fillText(((mis && stuk ? stuk : bron)[a] || 0).toString(16).padStart(2, "0"), X + i * s * 1.85, Y + j * s * 1.5);
+  }
+});
+</script>
+</body>
+</html>

@@ -217,6 +217,21 @@ function makeFloater(o, i) {
 }
 
 const floaters = OBJECTS.map(makeFloater);
+// een browser heeft maar een paar 3D-doeken: is dat van een object afgepakt, maak het dan opnieuw op dezelfde plek
+function guard(f, i, tries = 0) {
+  f.renderer.domElement.addEventListener("webglcontextlost", () => {
+    if (tries >= 5) return;
+    setTimeout(() => {
+      const n = makeFloater(OBJECTS[i], i);
+      Object.assign(n, { x: f.x, y: f.y, vx: f.vx, vy: f.vy, swayT: f.swayT });
+      floaters[i] = n;
+      f.box.remove();
+      f.renderer.dispose();
+      guard(n, i, tries + 1);
+    }, 1500);
+  }, { once: true });
+}
+floaters.forEach((f, i) => guard(f, i));
 
 /* ---------- Beweging ---------- */
 const square = () => document.querySelector(".pop")?.getBoundingClientRect();

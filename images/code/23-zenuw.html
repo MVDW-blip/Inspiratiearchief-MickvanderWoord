@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zenuw</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Bij het nagebouwde vliegenbrein en de levende computer uit dit archief: een netwerk van zenuwcellen dat echt rekent.
+// Een cel spaart prikkels op; loopt hij vol, dan vuurt hij. Verbindingen die vaak gebruikt worden, worden sterker.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const vast = document.createElement("canvas"), gloed = document.createElement("canvas"), v = vast.getContext("2d"), l = gloed.getContext("2d");
+let cel = [], draad = [], puls = [], ac = null, aan = false, schok = 0.5;
+const r = (a, b) => a + Math.random() * (b - a), E = () => Math.min(c.w, c.h) / 100 * (Kit.tile ? 1.5 : 1);
+
+// een tak die kronkelt, dunner wordt en zich splitst
+function tak(x, y, h, lang, dik, diep, tint) {
+  const e = E(), n = Math.ceil(lang / (1.1 * e));
+  for (let i = 0; i < n; i++) {
+    const x2 = x + Math.cos(h) * 1.1 * e, y2 = y + Math.sin(h) * 1.1 * e;
+    v.strokeStyle = `hsla(${tint},${22 - diep * 3}%,${50 - diep * 7}%,${0.62 - diep * 0.09})`;
+    v.lineWidth = Math.max(0.5, dik * (1 - 0.55 * i / n)) * e * 0.16;
+    v.beginPath();
+    v.moveTo(x, y);
+    v.lineTo(x2, y2);
+    v.stroke();
+    if (diep > 1 && Math.random() < 0.3) { const a = h + (Math.random() < 0.5 ? 1.3 : -1.3); v.lineWidth = Math.max(0.4, 0.08 * e); v.beginPath(); v.moveTo(x, y); v.lineTo(x + Math.cos(a) * 0.5 * e, y + Math.sin(a) * 0.5 * e); v.stroke(); } // doorntjes
+    x = x2;
+    y = y2;
+    h += r(-0.3, 0.3);
+  }
+  if (diep < 4) for (let i = 0, m = diep < 2 ? 2 : Math.random() < 0.6 ? 2 : 1; i < m; i++) tak(x, y, h + r(0.2, 0.75) * (i ? 1 : -1), lang * r(0.5, 0.85), dik * 0.58, diep + 1, tint);
+}
+function maak() {
+  [vast, gloed].forEach(k => { k.width = c.w; k.height = c.h; });
+  cel = [];
+  draad = [];
+  puls = [];
+  const e = E(), aantal = Math.round(c.w * c.h / (e * e) / (Kit.tile ? 190 : 165));
+  for (let i = 0; i < aantal * 30 && cel.length < aantal; i++) {
+    const x = r(0.02, 0.98) * c.w, y = r(0.02, 0.98) * c.h;
+    if (cel.every(a => Math.hypot(a.x - x, a.y - y) > e * 8.5)) cel.push({ x, y, v: r(0, 0.6), rust: 0, gloei: 0, m: r(0.8, 1.35), tint: r(205, 265), uit: [] });
+  }
+  v.lineCap = l.lineCap = "round";
+  cel.forEach((a, i) => {
+    const n = Math.round(r(4, 7)), h = r(0, 6.28);
+    for (let k = 0; k < n; k++) tak(a.x, a.y, h + k / n * 6.28 + r(-0.3, 0.3), e * r(3, 5.4), 4.6 * a.m, 0, a.tint);
+    // verbindingen: vooral met buren, soms met een cel ver weg
+    const buren = cel.map((b, j) => ({ j, d: Math.hypot(a.x - b.x, a.y - b.y) })).filter(q => q.j !== i).sort((p, q) => p.d - q.d);
+    const kies = [...buren.slice(0, 6).sort(() => Math.random() - 0.5).slice(0, 3), buren[Math.floor(r(6, buren.length))]].filter(Boolean);
+    kies.forEach(({ j, d }) => {
+      const b = cel[j], s = r(-0.3, 0.3), pt = [], m = Math.max(10, Math.ceil(d / (e * 0.9))), f1 = r(0, 6), f2 = r(2, 4);
+      for (let q = 0; q <= m; q++) {
+        const u = q / m, bocht = Math.sin(u * Math.PI) * s * d + Math.sin(u * Math.PI * f2 + f1) * e * 0.8 * Math.sin(u * Math.PI);
+        pt.push([a.x + (b.x - a.x) * u - (b.y - a.y) / d * bocht, a.y + (b.y - a.y) * u + (b.x - a.x) / d * bocht]);
+      }
+      a.uit.push(draad.length);
+      draad.push({ naar: j, pt, w: r(0.2, 0.42), lang: d });
+      v.strokeStyle = `hsla(${a.tint},18%,52%,0.3)`;
+      v.lineWidth = Math.max(0.6, e * 0.11);
+      v.beginPath();
+      pt.forEach(p => v.lineTo(...p));
+      v.stroke();
+    });
+  });
+  cel.forEach(a => {
+    const k = v.createRadialGradient(a.x, a.y, 0, a.x, a.y, e * 1.35 * a.m);
+    k.addColorStop(0, `hsl(${a.tint},22%,66%)`);
+    k.addColorStop(0.6, `hsl(${a.tint},24%,42%)`);
+    k.addColorStop(1, `hsla(${a.tint},24%,30%,0)`);
+    v.fillStyle = k;
+    v.beginPath();
+    v.arc(a.x, a.y, e * 1.35 * a.m, 0, 7);
+    v.fill();
+  });
+}
+c.onresize = () => { maak(); Kit.kick(); };
+maak();
+
+function klikje(x) { // zo klinkt een zenuwcel door een versterker
+  if (!aan || !ac) return;
+  const b = ac.createBufferSource(), k = ac.createGain(), f = ac.createBiquadFilter(), w = ac.createStereoPanner();
+  b.buffer = klikje.buf = klikje.buf || (() => { const q = ac.createBuffer(1, 600, ac.sampleRate), d = q.getChannelData(0); for (let i = 0; i < 600; i++) d[i] = Math.sin(i * 0.09) * Math.exp(-i / 70) + (Math.random() - 0.5) * Math.exp(-i / 25); return q; })();
+  b.playbackRate.value = r(0.6, 1.5);
+  f.type = "bandpass";
+  f.frequency.value = r(500, 2400);
+  k.gain.value = 0.3;
+  w.pan.value = x * 1.6 - 0.8;
+  b.connect(f).connect(k).connect(w).connect(ac.destination);
+  b.onended = () => w.disconnect();
+  b.start();
+}
+function vuur(i) {
+  const a = cel[i];
+  a.v = -0.35;
+  a.rust = r(0.12, 0.25);
+  a.gloei = 1;
+  if (Kit.pointer.real) klikje(a.x / c.w);
+  a.uit.forEach(d => puls.length < 900 && puls.push({ d, u: 0, n: 0 }));
+}
+Kit.onTap(p => { const x = p.x * c.w, y = p.y * c.h; cel.forEach((a, i) => { const d = Math.hypot(a.x - x, a.y - y); if (d < E() * 26) setTimeout(() => cel[i] && vuur(i), d / E() * 14); }); });
+Kit.hint("je muis prikkelt de cellen — klik voor een schok");
+Kit.knop("geluid aan", b => {
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  aan = !aan;
+  aan ? ac.resume() : ac.suspend();
+  b.textContent = aan ? "geluid uit" : "geluid aan";
+});
+Kit.schuif("prikkelbaar", 0.1, 1, schok, x => (schok = x));
+document.addEventListener("visibilitychange", () => { if (ac && aan) document.hidden ? ac.suspend() : ac.resume(); });
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, x = p.x * c.w, y = p.y * c.h, e = E(), rem = Kit.calm ? 0.35 : 1;
+  l.globalCompositeOperation = "destination-out";
+  l.fillStyle = `rgba(0,0,0,${1 - Math.exp(-dt * 5.5)})`;
+  l.fillRect(0, 0, c.w, c.h);
+  l.globalCompositeOperation = "lighter";
+  cel.forEach((a, i) => {
+    a.rust -= dt;
+    a.gloei *= Math.exp(-dt * 4.5);
+    a.v *= Math.exp(-dt * 0.7);
+    if (a.rust > 0) return;
+    const d = Math.hypot(a.x - x, a.y - y) / e;
+    a.v += dt * rem * (d < 16 ? (1 - d / 16) * (p.down ? 9 : 4.5) * (0.5 + schok) : 0) + (Math.random() < dt * 0.09 * rem ? 0.8 : 0);
+    if (a.v > 1) vuur(i);
+  });
+  puls = puls.filter(q => {
+    const d = draad[q.d], m = d.pt.length - 1, van = q.u;
+    q.u += dt * rem * e * 42 / d.lang;
+    const A = Math.floor(van * m), B = Math.min(m, Math.ceil(q.u * m)), jong = 1 - Math.min(1, q.u);
+    l.strokeStyle = jong > 0.5 ? `rgba(255,${Math.round(190 + 60 * jong)},${Math.round(90 + 150 * jong)},0.9)` : `rgba(255,${Math.round(90 + 200 * jong)},${Math.round(130 - 80 * jong)},0.9)`;
+    l.lineWidth = e * (0.2 + 0.5 * d.w);
+    l.beginPath();
+    for (let i = A; i <= B; i++) l.lineTo(...d.pt[i]);
+    l.stroke();
+    if (q.u < 1) return true;
+    const b = cel[d.naar];
+    if (b.rust <= 0) {
+      b.v += d.w * (0.8 + schok * 1.1);
+      d.w = Math.min(0.85, d.w + 0.012);                               // gebruikt: sterker
+      b.gloei = Math.max(b.gloei, 0.25);
+    }
+    return false;
+  });
+  draad.forEach(d => (d.w += (0.26 - d.w) * dt * 0.02));              // niet gebruikt: langzaam vergeten
+  cel.forEach(a => {
+    if (a.gloei < 0.03) return;
+    const R = e * 5 * a.m, k = l.createRadialGradient(a.x, a.y, 0, a.x, a.y, R);
+    k.addColorStop(0, `rgba(255,236,200,${a.gloei * 0.55})`);
+    k.addColorStop(0.25, `rgba(255,120,70,${a.gloei * 0.22})`);
+    k.addColorStop(1, "rgba(140,30,130,0)");
+    l.fillStyle = k;
+    l.fillRect(a.x - R, a.y - R, R * 2, R * 2);
+  });
+  g.globalCompositeOperation = "copy";
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  g.globalCompositeOperation = "lighter";
+  g.drawImage(vast, 0, 0);
+  g.drawImage(gloed, 0, 0);
+});
+</script>
+</body>
+</html>

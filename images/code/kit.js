@@ -120,9 +120,9 @@ window.Kit = (() => {
   function loop(f) {
     fn = f;
     new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting;
-      // een tegel die een tijd uit beeld is geeft zijn WebGL-doek terug (een browser heeft er maar zestien)
+      // een tegel die even uit beeld is geeft zijn WebGL-doek terug (een browser heeft er maar zestien)
       clearTimeout(away);
-      if (!visible && tile && release) away = setTimeout(release, 15000);
+      if (!visible && tile && release) away = setTimeout(release, 3000);
       revive();
       kick();
     }).observe(document.documentElement);
@@ -193,7 +193,7 @@ window.Kit = (() => {
     });
     c.el.addEventListener("webglcontextrestored", () => location.reload());
 
-    release = () => { const x = gl.getExtension("WEBGL_lose_context"); if (x && !visible) x.loseContext(); };
+    release = () => { const x = gl.getExtension("WEBGL_lose_context"); if (x && !visible && !gl.isContextLost()) x.loseContext(); };
 
     function shader(type, src) {
       const s = gl.createShader(type);

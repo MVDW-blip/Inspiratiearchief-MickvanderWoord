@@ -39,7 +39,7 @@ const prog = program(`
   }`);
 
 const film = document.createElement("video");
-Object.assign(film, { muted: true, loop: true, playsInline: true, src: "assets/masker.mp4" });
+Object.assign(film, { muted: true, loop: true, playsInline: true, src: "assets/konijnen.mp4" });
 film.setAttribute("playsinline", "");
 film.play().catch(() => {});
 
@@ -57,7 +57,7 @@ Kit.knop("webcam", async b => {
   if (stroom) {
     stroom.getTracks().forEach(t => t.stop());
     stroom = film.srcObject = null;
-    film.src = "assets/masker.mp4";
+    film.src = "assets/konijnen.mp4";
     b.textContent = "webcam";
   } else try {
     b.disabled = true; // twee keer klikken zou twee camera's openen
