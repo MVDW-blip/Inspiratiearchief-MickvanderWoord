@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Tweeëndertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Zesendertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1207,7 +1207,11 @@ window.COLLECTIONS = [
       "29-verstrengeld.html",
       "30-droste.html",
       "31-duizendpoot.html",
-      "32-kaarsen.html"
+      "32-kaarsen.html",
+      "33-rgb.html",
+      "34-tegels.html",
+      "35-leesgrens.html",
+      "36-kaart.html"
     ],
     "links": [
       {
@@ -1349,6 +1353,26 @@ window.COLLECTIONS = [
         "title": "Deus in Machina → kaarsen",
         "url": "https://www.nbcnews.com/news/world/deus-machina-swiss-church-installs-ai-jesus-connect-digital-divine-rcna182973",
         "image": "images/links/deus-in-machina.jpg"
+      },
+      {
+        "title": "Carnovsky → rgb",
+        "url": "https://www.carnovsky.com/RGB.htm",
+        "image": "images/links/carnovsky.jpg"
+      },
+      {
+        "title": "De einsteintegel → tegels",
+        "url": "https://cs.uwaterloo.ca/~csk/hat/",
+        "image": "images/links/einsteintegel.jpg"
+      },
+      {
+        "title": "Sang Mun, ZXX → leesgrens",
+        "url": "https://www.walkerart.org/reader/sang-mun-defiant-typeface-nsa-privacy/",
+        "image": "images/links/zxx.jpg"
+      },
+      {
+        "title": "Clement Valla → kaart",
+        "url": "https://www.postcards-from-google-earth.com/",
+        "image": "images/links/google-earth.jpg"
       }
     ]
   }

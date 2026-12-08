@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rgb</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een rode, een groene en een blauwe lamp. Samen zijn ze wit, en waar het model er één tegenhoudt blijft de rest over:
+// de schaduw van rood is cyaan, die van groen magenta, die van blauw geel. Er is nergens een kleur gekozen.
+const { gl, c, program, use, into, mesh } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const MUUR = "-1.25";
+const muur = program(`
+  in vec3 w; out vec4 uit; uniform vec3 l0, l1, l2; uniform float t;
+  float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
+  float sterk(vec3 l) { vec3 d = l - w; float q = dot(d, d); return 2.6 * pow(d.z / sqrt(q), 1.6) / (0.6 + 0.085 * q); }
+  void main() { vec3 k = vec3(sterk(l0), sterk(l1), sterk(l2)); uit = vec4(1.0 - exp(-k * 1.5) + (h(gl_FragCoord.xy) - 0.5) / 90.0, 1.0); }`, `
+  uniform mat4 m; out vec3 w; void main() { w = vec3(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 40.0 - 20.0, ${MUUR}); gl_Position = m * vec4(w, 1.0); }`);
+// de schaduw: elk punt van het model wordt vanuit de lamp doorgetrokken tot aan de muur
+const schaduw = program(`out vec4 uit; void main() { uit = vec4(0.012); }`, `
+  layout(location = 0) in vec3 a; uniform mat4 m, stand; uniform vec3 l;
+  void main() { vec3 p = (stand * vec4(a, 1.0)).xyz; vec3 q = l + (p - l) * (${MUUR} - l.z) / (p.z - l.z); gl_Position = m * vec4(q, 1.0); }`);
+const ding = program(`
+  in vec3 n, w; out vec4 uit; uniform vec3 l0, l1, l2, oog;
+  float licht(vec3 l, vec3 o, vec3 v) { vec3 d = l - w; float q = dot(d, d); d = normalize(d); return (max(dot(o, d), 0.0) * 1.15 + pow(max(dot(normalize(d + v), o), 0.0), 40.0) * 0.6) * 1.4 / (0.7 + 0.1 * q); }
+  void main() { vec3 v = normalize(oog - w), o = normalize(n); if (dot(o, v) < 0.0) o = -o; uit = vec4(1.0 - exp(-1.5 * vec3(licht(l0, o, v), licht(l1, o, v), licht(l2, o, v)) - 0.012), 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 n, w;
+  void main() { vec4 p = stand * vec4(a, 1.0); w = p.xyz; n = mat3(stand) * b; gl_Position = m * p; }`);
+const peer = program(`in vec2 q; out vec4 uit; uniform vec3 k; void main() { float d = length(q); uit = vec4((k + 0.35) * smoothstep(0.2, 0.1, d) + k * 0.55 * pow(max(1.0 - d, 0.0), 2.5), 0.0); }`, `
+  uniform mat4 m; uniform vec3 l; uniform float asp, maat; out vec2 q;
+  void main() { q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec4 p = m * vec4(l, 1.0); p.xy += q * maat * vec2(1.0 / asp, 1.0) * p.w; gl_Position = p; }`);
+const leeg = gl.createVertexArray(), namen = ["verbinding", "kasteel", "code", "lijst", "dagen", "pak"], klaar = {};
+let nr = 0, model = null, spreid = 0.85, hx = 0, hy = 0, groei = 0, wacht = 9, houd = 0, op = [0, 0];
+async function toon(i) {
+  nr = i % namen.length;
+  const n = nr;
+  klaar[n] = klaar[n] || mesh(await Kit.model(namen[n]));
+  if (n !== nr) return;
+  model = klaar[n];
+  groei = 0;
+  Kit.kick();
+}
+toon(0);
+Kit.onTap(() => { wacht = 14; toon(nr + 1); });
+Kit.hint("beweeg de lampen — houd ingedrukt: samen zijn ze wit — klik voor een ander model");
+let wijd = 1;
+Kit.schuif("uit elkaar", 0, 2, 1, v => (wijd = v));
+function stand(a, b, s) { const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b); return [cb * s, sa * sb * s, -ca * sb * s, 0, 0, ca * s, sa * s, 0, sb * s, -sa * cb * s, ca * cb * s, 0, 0, 0, 0, 1]; }
+Kit.loop((t, dt) => {
+  if (!model) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 4), asp = c.w / c.h;
+  houd = p.down ? houd + dt : 0;
+  if (!p.real && !Kit.calm && (wacht -= dt) < 0) { wacht = 9; toon(nr + 1); }
+  spreid += ((houd > 0.2 ? 0 : 0.85 * wijd) - spreid) * k;
+  groei += (1 - groei) * (1 - Math.exp(-dt * 5));
+  op[0] += ((p.x - 0.5) * 3.4 * Math.min(1, asp) - op[0]) * k;
+  op[1] += ((0.5 - p.y) * 2.6 - op[1]) * k;
+  const lamp = [0, 1, 2].map(i => { const h = i * 2.0944 + (Kit.calm ? 0.5 : t * 0.35); return [op[0] + Math.cos(h) * spreid, op[1] + Math.sin(h) * spreid, 2.4 + Math.sin(h * 2 + i) * 0.15]; });
+  const cam = Kit.camera({ om: (p.x - 0.5) * -0.12, op: 0.02, ver: 3.9, asp, hoek: 0.72 }), st = stand(0.25 + Math.sin(t * 0.31) * 0.25, Kit.calm ? 0.5 : t * 0.42, 0.95 * groei), u = { m: cam.m, l0: lamp[0], l1: lamp[1], l2: lamp[2], stand: st };
+  into(null);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(leeg);
+  use(muur, { ...u, t: t % 10 });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  lamp.forEach((l, i) => { gl.colorMask(i === 0, i === 1, i === 2, false); use(schaduw, { ...u, l }); model.draw(); }); // elke lamp gaat alleen over zijn eigen kleur
+  gl.colorMask(true, true, true, true);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  use(ding, { ...u, oog: [0, 0, 3.9] });
+  model.draw();
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.bindVertexArray(leeg);
+  lamp.forEach((l, i) => { use(peer, { m: cam.m, l, k: [+(i === 0), +(i === 1), +(i === 2)], asp, maat: 0.09 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

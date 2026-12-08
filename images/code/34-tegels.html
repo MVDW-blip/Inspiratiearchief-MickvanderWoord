@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tegels</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een vloer zonder einde die zichzelf nooit herhaalt: Penrose-tegels, gelegd met de methode van De Bruijn.
+// Elke tegel is het kruispunt van twee lijnen uit een onzichtbaar rooster. Verschuif het rooster een haar en er klappen tegels om.
+const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
+const beelden = ["koplamp.jpg", "gezicht.jpg", "achterlicht.jpg", "lamp.jpg", "raam.jpg", "masker.jpg"];
+let nr = 0, kleur = null, oud = null, over = 1, N = 5, gam = [], px = 0.37, py = 1.21, vx = 0.5, vy = 0.22, duw = [0, 0], wacht = 10;
+const K = 72;
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr, b = await Kit.image(beelden[n]), k = document.createElement("canvas");
+  if (n !== nr) return;
+  k.width = k.height = K;
+  const q = k.getContext("2d"), s = Math.min(b.width, b.height);
+  q.drawImage(b, (b.width - s) / 2, (b.height - s) / 2, s, s, 0, 0, K, K);
+  let d;
+  try { d = q.getImageData(0, 0, K, K).data; } catch { d = Uint8ClampedArray.from({ length: K * K * 4 }, (_, j) => [255 - (j >> 2) % K * 2, 90 + Math.floor((j >> 2) / K), 120, 255][j % 4]); } // direct vanuit de map geopend
+  oud = kleur || d;
+  kleur = d;
+  over = 0;
+  Kit.kick();
+}
+toon(0);
+function richt(n) { N = n; gam = Array.from({ length: n }, (_, j) => n === 5 ? 0.2 + [0.31, -0.17, 0.23, -0.29, -0.08][j] : 0.137 + j * 0.2113 % 1); }
+richt(5);
+Kit.onTap(() => { wacht = 15; toon(nr + 1); });
+Kit.hint("beweeg: de tegels klappen om — sleep om door te lopen, er komt geen einde aan — klik voor een ander beeld");
+Kit.schuif("richtingen", 3, 9, 5, v => richt(Math.round(v)));
+Kit.loop((t, dt) => {
+  if (!kleur) return;
+  const p = Kit.pointer, Z = Math.min(c.w, c.h) / (Kit.tile ? 17 : 27) * (c.h > c.w ? 1.5 : 1), f = N / 2, k = 1 - Math.exp(-dt * 3);
+  if (!p.real && !Kit.calm && (wacht -= dt) < 0) { wacht = 9; toon(nr + 1); }
+  over = Math.min(1, over + dt * 0.9);
+  // lopen: slepen geeft vaart, anders dwaalt hij
+  if (p.down) { vx = -p.dx * c.w / Z / Math.max(dt, 0.008); vy = -p.dy * c.h / Z / Math.max(dt, 0.008); }
+  else { vx += (Math.cos(t * 0.07) * 0.5 * (Kit.calm ? 0.2 : 1) - vx) * k * 0.5; vy += (Math.sin(t * 0.09) * 0.5 * (Kit.calm ? 0.2 : 1) - vy) * k * 0.5; }
+  px += vx * dt / f;
+  py += vy * dt / f;
+  duw[0] += ((p.x - 0.5) * 1.5 - duw[0]) * k * 0.7;
+  duw[1] += ((p.y - 0.5) * 1.5 - duw[1]) * k * 0.7;
+  const stap = N % 2 ? 2 * Math.PI / N : Math.PI / N, ex = [], ey = [], G = [];
+  let gx = 0, gy = 0;
+  for (let j = 0; j < N; j++) { ex[j] = Math.cos(j * stap); ey[j] = Math.sin(j * stap); G[j] = gam[j] + duw[0] * Math.cos(2 * j * stap) + duw[1] * Math.sin(2 * j * stap); gx += G[j] * ex[j]; gy += G[j] * ey[j]; }
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  g.lineJoin = "round";
+  const R = Math.hypot(c.w, c.h) / 2 / Z / f + 1.2, mx = p.x * c.w, my = p.y * c.h, M = Math.min(c.w, c.h) * 0.2, a0 = [], a1 = [];
+  for (let j = 0; j < N; j++) { const m = ex[j] * px + ey[j] * py + G[j]; a0[j] = Math.ceil(m - R); a1[j] = Math.floor(m + R); }
+  for (let j = 0; j < N; j++) for (let l = j + 1; l < N; l++) {
+    const det = ex[j] * ey[l] - ey[j] * ex[l], toon_ = 0.62 + 0.38 * Math.abs(Math.sin((j + l) * stap * 0.5 + 0.6));
+    for (let a = a0[j]; a <= a1[j]; a++) for (let b = a0[l]; b <= a1[l]; b++) {
+      // het kruispunt van lijn a (familie j) en lijn b (familie l)
+      const A = a - G[j], B = b - G[l], X = (A * ey[l] - B * ey[j]) / det, Y = (B * ex[j] - A * ex[l]) / det;
+      if ((X - px) ** 2 + (Y - py) ** 2 > R * R) continue;
+      let x = -gx, y = -gy;
+      for (let q = 0; q < N; q++) { const n = q === j ? a : q === l ? b : Math.ceil(ex[q] * X + ey[q] * Y + G[q]); x += n * ex[q]; y += n * ey[q]; }
+      x = (x - px * f) * Z + c.w / 2;
+      y = (y - py * f) * Z + c.h / 2;
+      const ux = ex[j] * Z, uy = ey[j] * Z, wx = ex[l] * Z, wy = ey[l] * Z, hx = x + (ux + wx) / 2, hy = y + (uy + wy) / 2;
+      if (hx < -Z || hy < -Z || hx > c.w + Z || hy > c.h + Z) continue;
+      // de kleur is die van de foto op deze plek van het scherm
+      const s = Math.max(c.w, c.h), u = Math.max(0, Math.min(K - 1, Math.floor(((hx - c.w / 2) / s + 0.5) * K))), v = Math.max(0, Math.min(K - 1, Math.floor(((hy - c.h / 2) / s + 0.5) * K))), o = (v * K + u) * 4, e = Math.max(0, Math.min(1, over * 1.6 - Math.hypot(hx - c.w / 2, hy - c.h / 2) / s)), d = Math.hypot(hx - mx, hy - my), til = Math.exp(-d * d / M / M), kl = i => Math.max(0, Math.min(255, ((oud[o + i] + (kleur[o + i] - oud[o + i]) * e) * 1.3 - 30) * toon_ * (1 + til * 0.5))) | 0;
+      const r = 0.94 - til * 0.3 * (0.6 + 0.4 * Math.sin(t * 3 + d * 0.03));
+      g.fillStyle = `rgb(${kl(0)},${kl(1)},${kl(2)})`;
+      g.beginPath();
+      g.moveTo(hx + (-ux - wx) / 2 * r, hy + (-uy - wy) / 2 * r);
+      g.lineTo(hx + (ux - wx) / 2 * r, hy + (uy - wy) / 2 * r);
+      g.lineTo(hx + (ux + wx) / 2 * r, hy + (uy + wy) / 2 * r);
+      g.lineTo(hx + (wx - ux) / 2 * r, hy + (wy - uy) / 2 * r);
+      g.fill();
+    }
+  }
+});
+</script>
+</body>
+</html>

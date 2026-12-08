@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kaart</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+<script src="../../data.js"></script>
+</head>
+<body>
+<script>
+// Een kaart zonder rand en zonder laatste zoomstap. Elk blok is in tweeën gedeeld door een straat, en elke helft weer, tot in het oneindige.
+// Niets ligt vast in een bestand: elk stuk stad volgt uit één getal, dus als je terugkomt staat alles er nog.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const A = window.ATLAS || { n: 196, cols: 14 };
+const h = (s, k) => { let x = Math.imul(s ^ k * 0x9E3779B1, 0x85EBCA6B); x ^= x >>> 13; x = Math.imul(x, 0xC2B2AE35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+const kind = (s, k) => { const o = vast.get(s); return o && o.kant === k ? o.kind : Math.floor(h(s, 11 + k) * 4294967296) | 0; };
+const vast = new Map();
+let namen = ["Grey matter", "dag 24", "dag 2", "presearch", "overige connecties", "Library of Alexandria", "Osiris", "Never say goodbye"];
+try { const l = []; (window.COLLECTIONS || []).forEach(x => { if (x.title) l.push(x.title); if (x.slug !== "code") (x.links || []).forEach(y => l.push(y.title)); }); const kort = l.map(x => String(x).split(/ [–|] |: /)[0]).filter(x => x.length < 28); if (kort.length > 8) namen = kort; } catch {}
+let atlas = null, Z = 128, sat = 0, wort = null, voor = [], schaal = 0, vaart = 0, stil = 0, speld = null, doel = namen[0], vw = [0, 0];
+Kit.image("atlas.jpg").then(i => { atlas = i; Z = i.width / A.cols; Kit.kick(); });
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const liggend = q => len(q[0], q[1]) + len(q[3], q[2]) >= len(q[0], q[3]) + len(q[1], q[2]);
+const tt = s => { const t = 0.5 + (h(s, 1) - 0.5) * 0.3, j = (h(s, 2) - 0.5) * 0.13; return [t + j, t - j]; };
+function deel(q, s, lig = liggend(q)) {
+  const [t1, t2] = tt(s);
+  if (lig) { const m = mix(q[0], q[1], t1), n = mix(q[3], q[2], t2); return [[q[0], m, n, q[3]], [m, q[1], q[2], n], m, n]; }
+  const m = mix(q[0], q[3], t1), n = mix(q[1], q[2], t2);
+  return [[q[0], q[1], n, m], [m, n, q[2], q[3]], m, n];
+}
+// andersom: in welk groter blok ligt dit blok?
+function omhoog(q, s, kant, lig) {
+  const [t1, t2] = tt(s), rek = (a, b, t) => mix(a, b, 1 / t);
+  if (lig) return kant ? [rek(q[1], q[0], 1 - t1), q[1], q[2], rek(q[2], q[3], 1 - t2)] : [q[0], rek(q[0], q[1], t1), rek(q[3], q[2], t2), q[3]];
+  return kant ? [rek(q[3], q[0], 1 - t1), rek(q[2], q[1], 1 - t2), q[2], q[3]] : [q[0], q[1], rek(q[1], q[2], t2), rek(q[0], q[3], t1)];
+}
+// hoe scheef is een blok? (0 = netjes vierkant)
+function scheef(q) {
+  let d = 0;
+  for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], e = q[(i + 3) % 4], x = (b[0] - a[0]) * (e[1] - a[1]) - (b[1] - a[1]) * (e[0] - a[0]), y = (b[0] - a[0]) * (e[0] - a[0]) + (b[1] - a[1]) * (e[1] - a[1]); d += Math.abs(Math.atan2(x, y) - Math.PI / 2) ** 2; }
+  const l = len(q[0], q[1]) + len(q[3], q[2]), m = len(q[0], q[3]) + len(q[1], q[2]);
+  return d + 0.3 * Math.abs(Math.log(l / m));
+}
+function ouder() {
+  const q = wort.q, o = voor.pop();
+  if (o) { wort = { q: omhoog(q, o.s, o.kant, o.lig), s: o.s }; return; }
+  // hier is nog nooit iemand geweest: probeer een paar steden, en neem de minst kromme
+  let best = null;
+  for (let i = 0; i < 80; i++) {
+    const s = Math.random() * 2 ** 32 | 0, kant = i % 2, lig = i % 4 > 1, n = omhoog(q, s, kant, lig), e = scheef(n) + (liggend(n) === lig ? 0 : 50);
+    if (!best || e < best.e) best = { e, s, kant, n };
+  }
+  vast.set(best.s, { kant: best.kant, kind: wort.s });
+  wort = { q: best.n, s: best.s };
+}
+const binnen = (q, x, y) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
+const dekt = q => { const m = 60; return binnen(q, -m, -m) && binnen(q, c.w + m, -m) && binnen(q, c.w + m, c.h + m) && binnen(q, -m, c.h + m); };
+function begin() {
+  const R = Math.max(c.w, c.h) * 1.2, d = 0.35, w = [[-R, -R], [R, -R], [R, R], [-R, R]].map(([x, y]) => [c.w / 2 + x * Math.cos(d) - y * Math.sin(d), c.h / 2 + x * Math.sin(d) + y * Math.cos(d)]);
+  wort = { q: w, s: 20261208 };
+  voor = [];
+  vast.clear();
+  schaal = Math.log(12);
+  vaart = 0;
+  speld = null;
+}
+begin();
+/* ---------- tekenen ---------- */
+let straten = [], bordjes = [];
+const veelhoek = q => { g.beginPath(); g.moveTo(q[0][0], q[0][1]); for (let i = 1; i < 4; i++) g.lineTo(q[i][0], q[i][1]); g.closePath(); };
+function plaat(q, b) { g.save(); veelhoek(q); g.clip(); g.transform((q[1][0] - q[0][0]) / Z, (q[1][1] - q[0][1]) / Z, (q[3][0] - q[0][0]) / Z, (q[3][1] - q[0][1]) / Z, q[0][0], q[0][1]); g.drawImage(atlas, b % A.cols * Z, Math.floor(b / A.cols) * Z, Z, Z, -Z * 0.12, -Z * 0.12, Z * 1.24, Z * 1.24); g.restore(); }
+let tegoed = 0;                                                        // hoeveel blokken er dit beeldje nog bij mogen
+function blok(q, s, al, diep) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const p of q) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  if (x1 < 0 || y1 < 0 || x0 > c.w || y0 > c.h || diep > 90 || tegoed-- < 0) return;
+  // een schuin blok kan ook naast het scherm liggen: staat het hele scherm aan één kant van een zijde?
+  for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], ux = b[0] - a[0], uy = b[1] - a[1], f = (x, y) => ux * (y - a[1]) - uy * (x - a[0]); if (f(0, 0) < 0 && f(c.w, 0) < 0 && f(c.w, c.h) < 0 && f(0, c.h) < 0) return; }
+  const opp = Math.abs((q[2][0] - q[0][0]) * (q[3][1] - q[1][1]) - (q[3][0] - q[1][0]) * (q[2][1] - q[0][1])) / 2, S = Math.sqrt(opp), D = c.dpr * (Kit.tile ? 0.75 : 1), klein = 34 * D, w = h(s, 5);
+  if (S < klein) { // een huis
+    g.globalAlpha = al;
+    if (sat && atlas) { plaat(q, Math.floor(h(s, 8) * A.n)); return; }
+    g.fillStyle = w > 0.9 ? "#f6e7cf" : w > 0.5 ? "#dfe2e8" : "#e7e9ed";
+    veelhoek(q);
+    g.fill();
+    return;
+  }
+  const soort = w < 0.028 ? 1 : w < 0.07 ? 2 : w < 0.105 ? 3 : 0; // water, park, beeld
+  let over = 1;
+  if (soort) { // van veraf één vlak; kom je dichtbij, dan blijkt er weer een stad in te liggen
+    over = Math.max(0, Math.min(1, (S - 480 * D) / (420 * D)));
+    if (over < 1) {
+      g.globalAlpha = al;
+      g.fillStyle = soort === 1 ? (sat ? "#12304a" : "#9fd3f5") : soort === 2 ? (sat ? "#23402c" : "#bfe6c3") : "#ddd";
+      veelhoek(q);
+      g.fill();
+      if (soort === 3 && atlas) { plaat(q, Math.floor(h(s, 8) * A.n)); if (S > 60 * D) bordjes.push({ x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2, n: namen[Math.floor(h(s, 9) * namen.length)], a: al * (1 - over) * Math.min(1, (S - 60 * D) / (40 * D)), S, pin: 1 }); }
+    }
+    if (over === 0) return;
+  } else if (w > 0.9 && S > 130 * D && S < 520 * D) bordjes.push({ x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2, n: namen[Math.floor(h(s, 9) * namen.length)], a: al * Math.min(1, (S - 130 * D) / (50 * D), (520 * D - S) / (90 * D)), S });
+  const [a, b, m, n] = deel(q, s);
+  blok(a, kind(s, 0), al * over, diep + 1);
+  blok(b, kind(s, 1), al * over, diep + 1);
+  straten.push({ m, n, a: al * over * Math.min(1, (S - klein) / (klein * 0.5)), b: Math.min(S * 0.05, 24 * D), S: S / D });
+}
+function wegen() {
+  straten.sort((a, b) => a.S - b.S);
+  g.lineCap = "round";
+  const lijn = (s, b, k) => { g.strokeStyle = k; g.lineWidth = b; g.beginPath(); g.moveTo(s.m[0], s.m[1]); g.lineTo(s.n[0], s.n[1]); g.stroke(); };
+  const groot = s => s.S > 620, knip = s => { const R = c.w + c.h, dx = s.n[0] - s.m[0], dy = s.n[1] - s.m[1], l = Math.hypot(dx, dy); if (l < R * 4) return s; const u = ((c.w / 2 - s.m[0]) * dx + (c.h / 2 - s.m[1]) * dy) / l / l, x = s.m[0] + dx * u, y = s.m[1] + dy * u; return { ...s, m: [x - dx / l * R, y - dy / l * R], n: [x + dx / l * R, y + dy / l * R] }; };
+  straten = straten.map(knip);
+  if (sat) return straten.forEach(s => { g.globalAlpha = s.a * (groot(s) ? 0.9 : 0.55); lijn(s, s.b * (groot(s) ? 0.8 : 0.5), groot(s) ? "#f2c14b" : "#ddd9cf"); });
+  straten.forEach(s => { g.globalAlpha = s.a; lijn(s, s.b + 2 * c.dpr, groot(s) ? "#e8a92c" : "#cfd4dc"); });
+  straten.forEach(s => { g.globalAlpha = s.a; lijn(s, s.b, groot(s) ? "#fde08a" : "#fff"); });
+}
+const druppel = (x, y, m, k) => { g.fillStyle = k; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x - m * 0.25, y - m * 0.75, x - m * 0.75, y - m, x - m * 0.75, y - m * 1.6); g.arc(x, y - m * 1.6, m * 0.75, Math.PI, 0); g.bezierCurveTo(x + m * 0.75, y - m, x + m * 0.25, y - m * 0.75, x, y); g.fill(); g.fillStyle = "rgba(0,0,0,.4)"; g.beginPath(); g.arc(x, y - m * 1.6, m * 0.28, 0, 7); g.fill(); };
+const letter = (px, dik = 500) => `${dik} ${px * c.dpr}px Inter, "Helvetica Neue", Arial, sans-serif`;
+const MAAT = [[9.46e15, "lichtjaar"], [1.5e11, "keer de afstand tot de zon"], [1e3, "km"], [1, "m"], [1e-2, "cm"], [1e-3, "mm"], [1e-6, "µm"], [1e-9, "nm"], [1e-12, "pm"], [1e-15, "fm"]];
+function afstand(m) {
+  if (m < 1.6e-35) return "kleiner dan er bestaat";
+  if (m > 8.8e26) return "groter dan het heelal";
+  const [k, n] = MAAT.find(x => m >= x[0]) || [0, 0];
+  if (!k) return "10^" + Math.floor(Math.log10(m)) + " m";
+  const v = m / k;
+  return (v >= 1e4 ? "10^" + Math.floor(Math.log10(v)) : v >= 10 ? Math.round(v) : v.toFixed(1).replace(".", ",")) + " " + n;
+}
+Kit.hint(Kit.touch ? "sleep om te reizen — tik om daarheen te gaan — er komt geen einde aan" : "scroll om te zoomen, sleep om te reizen — klik om daarheen te gaan — er komt geen einde aan");
+Kit.knop("+", () => { vaart = 1.8; stil = 2; });
+Kit.knop("−", () => { vaart = -1.8; stil = 2; });
+Kit.knop("kaart / satelliet", () => (sat = 1 - sat));
+if (!Kit.tile) addEventListener("wheel", e => { e.preventDefault(); vaart = Math.max(-4, Math.min(4, vaart - e.deltaY * 0.012)); stil = 2.5; Kit.kick(); }, { passive: false });
+Kit.onTap(p => { speld = [p.x * c.w, p.y * c.h]; doel = namen[Math.floor(Math.random() * namen.length)]; stil = 0; });
+let wissel = 14;
+c.onresize = begin;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, x = p.x * c.w, y = p.y * c.h;
+  stil -= dt;
+  if (Kit.tile && !Kit.calm && (wissel -= dt) < 0) { wissel = 9; sat = 1 - sat; }
+  vaart += ((stil > 0 ? 0 : Kit.calm ? 0 : 0.42) - vaart) * (1 - Math.exp(-dt * (stil > 0 ? 3 : 1.2)));
+  let f = [x, y], sx = 0, sy = 0;
+  if (p.down) { sx = p.dx * c.w; sy = p.dy * c.h; vw = [sx / dt, sy / dt]; stil = 1.5; }
+  else { vw = vw.map(v => v * Math.exp(-dt * 3)); sx = vw[0] * dt; sy = vw[1] * dt; }
+  if (speld && stil <= 0) { f = speld; sx += (c.w / 2 - speld[0]) * dt * 1.1; sy += (c.h / 2 - speld[1]) * dt * 1.1; }
+  else if (!p.real) f = [c.w * (0.5 + 0.2 * Math.sin(t * 0.31)), c.h * (0.5 + 0.2 * Math.cos(t * 0.23))];
+  const z = Math.exp(vaart * dt), d = stil > 0 || Kit.calm ? 0 : Math.sin(t * 0.17) * dt * 0.05, cs = Math.cos(d) * z, sn = Math.sin(d) * z;
+  const ga = q => [f[0] + (q[0] - f[0]) * cs - (q[1] - f[1]) * sn + sx, f[1] + (q[0] - f[0]) * sn + (q[1] - f[1]) * cs + sy];
+  wort.q = wort.q.map(ga);
+  if (speld) { speld = ga(speld); if (speld[0] < -c.w || speld[1] < -c.h || speld[0] > c.w * 2 || speld[1] > c.h * 2) speld = null; }
+  schaal -= vaart * dt;
+  // het blok waar alles in past: bij uitzoomen of weglopen een groter, bij inzoomen een kleiner
+  for (let i = 0; i < 12 && !dekt(wort.q); i++) ouder();
+  for (let i = 0; i < 12; i++) {
+    const lig = liggend(wort.q), [a, b] = deel(wort.q, wort.s), kant = dekt(a) ? 0 : dekt(b) ? 1 : -1;
+    if (kant < 0) break;
+    voor.push({ s: wort.s, kant, lig });
+    if (voor.length > 400) voor.shift();
+    wort = { q: kant ? b : a, s: kind(wort.s, kant) };
+  }
+  if (!wort.q.flat().every(Number.isFinite)) begin();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1;
+  g.fillStyle = sat ? "#2a2c28" : "#eceff3";
+  g.fillRect(0, 0, c.w, c.h);
+  straten = [];
+  bordjes = [];
+  tegoed = 9000;
+  blok(wort.q, wort.s, 1, 0);
+  wegen();
+  // namen, en ze mogen niet over elkaar heen
+  const vol = [];
+  g.textAlign = "center";
+  g.lineJoin = "round";
+  bordjes.sort((a, b) => b.S - a.S).forEach(b => {
+    if (vol.length > (Kit.tile ? 4 : 16) || b.a < 0.05) return;
+    const m = (b.pin ? 11 : 13) * (Kit.tile ? 0.8 : 1);
+    g.font = letter(m, b.pin ? 500 : 600);
+    const w = g.measureText(b.n).width / 2 + 8 * c.dpr, H = 16 * c.dpr;
+    if (vol.some(o => Math.abs(o.x - b.x) < o.w + w && Math.abs(o.y - b.y) < H * 2.4)) return;
+    vol.push({ x: b.x, y: b.y, w });
+    g.globalAlpha = b.a;
+    if (b.pin) druppel(b.x, b.y - 8 * c.dpr, 6 * c.dpr, "#34a36b");
+    g.strokeStyle = sat ? "rgba(0,0,0,.8)" : "#fff";
+    g.lineWidth = 3.5 * c.dpr;
+    g.strokeText(b.n, b.x, b.y + m * c.dpr * 0.6);
+    g.fillStyle = sat ? "#fff" : b.pin ? "#1d7a4a" : "#3c4250";
+    g.fillText(b.n, b.x, b.y + m * c.dpr * 0.6);
+  });
+  g.globalAlpha = 1;
+  if (speld) druppel(speld[0], speld[1], (12 + Math.abs(Math.sin(t * 3)) * 2) * c.dpr, "#ea3b2e");
+  else { g.fillStyle = "rgba(50,120,255,.18)"; g.beginPath(); g.arc(c.w / 2, c.h / 2, (18 + Math.sin(t * 3) * 4) * c.dpr, 0, 7); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.arc(c.w / 2, c.h / 2, 8 * c.dpr, 0, 7); g.fill(); g.fillStyle = "#2f7bff"; g.beginPath(); g.arc(c.w / 2, c.h / 2, 6 * c.dpr, 0, 7); g.fill(); }
+  if (Kit.tile) return;
+  // rechtsonder: hoe groot is dit, en hoe ver moet je nog? (altijd even ver)
+  const mpp = Math.exp(schaal) / c.dpr, W = 250 * c.dpr, X = c.w - W - 16 * c.dpr, Y = c.h - (innerWidth < 620 ? 184 : 128) * c.dpr; // op een telefoon boven de knoppen
+  g.fillStyle = "#fff";
+  g.shadowColor = "rgba(0,0,0,.3)";
+  g.shadowBlur = 14 * c.dpr;
+  g.beginPath();
+  g.roundRect(X, Y, W, 72 * c.dpr, 10 * c.dpr);
+  g.fill();
+  g.shadowBlur = 0;
+  g.textAlign = "left";
+  g.fillStyle = "#1c1f26";
+  g.font = letter(13, 600);
+  g.fillText(doel, X + 14 * c.dpr, Y + 24 * c.dpr, W - 28 * c.dpr);
+  g.fillStyle = "#1a8a4a";
+  g.font = letter(11);
+  g.fillText("nog " + afstand(mpp * 800 * c.dpr).replace("groter", "verder"), X + 14 * c.dpr, Y + 41 * c.dpr, W - 28 * c.dpr);
+  g.fillStyle = "#6a6f7a";
+  g.font = letter(9);
+  g.fillText(afstand(mpp * 100 * c.dpr), X + 124 * c.dpr, Y + 61 * c.dpr, W - 134 * c.dpr);
+  g.fillRect(X + 14 * c.dpr, Y + 60 * c.dpr, 100 * c.dpr, 1.5 * c.dpr);
+  g.fillRect(X + 14 * c.dpr, Y + 56 * c.dpr, 1.5 * c.dpr, 5 * c.dpr);
+  g.fillRect(X + 113 * c.dpr, Y + 56 * c.dpr, 1.5 * c.dpr, 5 * c.dpr);
+});
+</script>
+</body>
+</html>

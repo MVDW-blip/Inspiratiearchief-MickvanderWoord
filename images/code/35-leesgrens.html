@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>leesgrens</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Hoe ver kun je een letter verbouwen voor niemand hem meer leest? Elke letter muteert hier vanzelf, steeds verder weg van
+// hoe hij begon. Een kleine leesmachine kijkt mee en keurt alles af wat ze niet meer herkent. Dus dit ís de grens.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+// het skelet van elke letter, op een raster van 4 bij 6
+const O = [[2, 0], [0.6, 0.6], [0, 2], [0, 4], [0.6, 5.4], [2, 6], [3.4, 5.4], [4, 4], [4, 2], [3.4, 0.6], [2, 0]], P = [[0, 6], [0, 0], [2.8, 0], [4, 1.6], [2.8, 3.3], [0, 3.3]];
+const VORM = { A: [[[0, 6], [2, 0], [4, 6]], [[0.8, 4], [3.2, 4]]], B: [[[0, 6], [0, 0], [2.6, 0], [3.6, 1.4], [2.6, 2.9], [0, 2.9]], [[2.6, 2.9], [4, 4.4], [2.8, 6], [0, 6]]], C: [[[4, 1], [2.6, 0], [1, 0.3], [0, 2], [0, 4], [1, 5.7], [2.6, 6], [4, 5]]], D: [[[0, 0], [0, 6], [2, 6], [4, 4.4], [4, 1.6], [2, 0], [0, 0]]], E: [[[4, 0], [0, 0], [0, 6], [4, 6]], [[0, 3], [3, 3]]], F: [[[4, 0], [0, 0], [0, 6]], [[0, 3], [3, 3]]], G: [[[4, 1], [2.6, 0], [1, 0.3], [0, 2], [0, 4], [1, 5.7], [2.6, 6], [4, 5.2], [4, 3.3], [2.3, 3.3]]], H: [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3], [4, 3]]], I: [[[2, 0], [2, 6]]], J: [[[3.4, 0], [3.4, 4.4], [2.4, 6], [1, 5.8], [0.4, 4.4]]], K: [[[0, 0], [0, 6]], [[4, 0], [0, 3.4]], [[1.4, 2.4], [4, 6]]], L: [[[0, 0], [0, 6], [4, 6]]], M: [[[0, 6], [0, 0], [2, 4], [4, 0], [4, 6]]], N: [[[0, 6], [0, 0], [4, 6], [4, 0]]], O: [O], P: [P], Q: [O, [[2.6, 4.4], [4.2, 6.4]]], R: [P, [[2, 3.3], [4, 6]]], S: [[[3.8, 1], [2.6, 0], [1.2, 0], [0.2, 1.4], [1, 2.7], [3, 3.3], [3.9, 4.6], [2.8, 6], [1.2, 6], [0.1, 5]]], T: [[[0, 0], [4, 0]], [[2, 0], [2, 6]]], U: [[[0, 0], [0, 4.4], [1, 5.8], [2, 6], [3, 5.8], [4, 4.4], [4, 0]]], V: [[[0, 0], [2, 6], [4, 0]]], W: [[[0, 0], [1, 6], [2, 2], [3, 6], [4, 0]]], X: [[[0, 0], [4, 6]], [[4, 0], [0, 6]]], Y: [[[0, 0], [2, 3], [4, 0]], [[2, 3], [2, 6]]], Z: [[[0, 0], [4, 0], [0, 6], [4, 6]]] };
+const ABC = Object.keys(VORM), r = (a, b) => a + Math.random() * (b - a), kies = l => l[Math.floor(Math.random() * l.length)];
+const nieuw = l => VORM[l].map(s => ({ w: 0.75, rond: 0, kop: 0, p: s.map(q => [...q]) }));
+const KOPPEN = ["butt", "round", "square"];
+function trek(q, s) { // één streep, hoekig of vloeiend
+  q.lineWidth = s.w;
+  q.lineCap = KOPPEN[s.kop];
+  q.miterLimit = 2.5;
+  q.lineJoin = s.kop === 1 ? "round" : "miter";
+  q.beginPath();
+  const p = s.p;
+  q.moveTo(p[0][0], p[0][1]);
+  if (!s.rond || p.length < 3) p.slice(1).forEach(a => q.lineTo(a[0], a[1]));
+  else { for (let i = 1; i < p.length - 1; i++) { const e = i === p.length - 2 ? p[i + 1] : [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2]; q.quadraticCurveTo(p[i][0], p[i][1], e[0], e[1]); } }
+  q.stroke();
+}
+/* ---------- de leesmachine: 20 × 20 vakjes, vergeleken met alle 26 letters ---------- */
+const V = 20, oog = document.createElement("canvas");
+oog.width = oog.height = V;
+const og = oog.getContext("2d", { willReadFrequently: true });
+function zie(strepen) {
+  og.setTransform(1, 0, 0, 1, 0, 0);
+  og.fillStyle = "#000";
+  og.fillRect(0, 0, V, V);
+  og.setTransform(V / 8.6, 0, 0, V / 8.6, V / 2 - 2 * V / 8.6, V / 2 - 3 * V / 8.6);
+  og.strokeStyle = "#fff";
+  strepen.forEach(s => trek(og, s));
+  const d = og.getImageData(0, 0, V, V).data, a = new Float32Array(V * V), b = new Float32Array(V * V);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4];
+  let m = 0, n = 0;
+  for (let y = 0; y < V; y++) for (let x = 0; x < V; x++) { let s = 0, k = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (x + i >= 0 && y + j >= 0 && x + i < V && y + j < V) { const w = i || j ? 1 : 2; s += a[(y + j) * V + x + i] * w; k += w; } m += b[y * V + x] = s / k; }
+  m /= b.length;
+  for (let i = 0; i < b.length; i++) { b[i] -= m; n += b[i] * b[i]; }
+  n = Math.sqrt(n) || 1;
+  for (let i = 0; i < b.length; i++) b[i] /= n;
+  return b;
+}
+const MAL = ABC.flatMap(l => [0.5, 0.9, 1.4].map(w => ({ l, v: zie(nieuw(l).map(s => ({ ...s, w }))) })));
+function lees(strepen) { // welke letter is dit, en hoe zeker?
+  const b = zie(strepen), s = {};
+  MAL.forEach(({ l, v }) => { let q = 0; for (let i = 0; i < v.length; i++) q += v[i] * b[i]; s[l] = Math.max(s[l] || -1, q); });
+  let som = 0, top = "A";
+  ABC.forEach(l => { som += s[l] = Math.exp(s[l] * 18); if (s[l] > s[top]) top = l; });
+  return { top, p: Object.fromEntries(ABC.map(l => [l, s[l] / som])) };
+}
+/* ---------- muteren ---------- */
+let letters = [], grens = 0.6, woord = "", breed = 1, rij = 0, M = 60;
+const afwijk = (s, l) => s.reduce((q, t, i) => q + Math.abs(Math.log(t.w / 0.75)) * 1.2 + t.rond * 0.4 + (t.kop > 0) * 0.2 + t.p.reduce((k, a, j) => k + Math.hypot(a[0] - VORM[l][i][j][0], a[1] - VORM[l][i][j][1]), 0) / t.p.length, 0) / s.length;
+const kopie = s => s.map(t => ({ ...t, p: t.p.map(a => [...a]) }));
+function maak(l) { const s = nieuw(l); return { l, s, z: kopie(s), a: 0, u: lees(s), fout: 0, pijn: 0, ruis: s.map(t => t.p.map(() => [r(-1, 1), r(-1, 1)])) }; }
+function zet() { // elk woord op zijn eigen regel
+  const w = woord.trim().split(/ +/), n = Math.max(...w.map(x => x.length));
+  rij = w.length > 1 ? n : 0;
+  letters = [...(rij ? w.map(x => x.padEnd(n)).join("") : woord || ABC.join(""))].map(l => VORM[l] ? maak(l) : null);
+  Kit.kick();
+}
+function muteer(L) {
+  const n = kopie(L.s), t = kies(n), x = Math.random();
+  if (x < 0.6) { const a = kies(t.p); a[0] = Math.max(-1.4, Math.min(5.4, a[0] + r(-1, 1) * 0.9)); a[1] = Math.max(-1.1, Math.min(7.1, a[1] + r(-1, 1) * 0.9)); }
+  else if (x < 0.82) t.w = Math.max(0.16, Math.min(3, t.w * Math.exp(r(-0.6, 0.6))));
+  else if (x < 0.91) t.rond = 1 - t.rond;
+  else t.kop = Math.floor(Math.random() * 3);
+  const a = afwijk(n, L.l);
+  if (a < L.a * 0.98) return;
+  const u = lees(n);
+  if (u.top !== L.l || u.p[L.l] < grens) return;                         // onleesbaar: afgekeurd
+  Object.assign(L, { s: n, a, u });
+}
+zet();
+const nu = location.hash === "#tegel" ? 40 : 14;
+for (let i = 0; i < letters.length * nu; i++) muteer(letters[i % letters.length]);
+Kit.hint(Kit.touch ? "houd je vinger op een letter en duw hem over de grens — tik: begin opnieuw" : "ga op een letter staan en duw hem over de grens — klik: begin opnieuw — of typ je eigen woord");
+Kit.schuif("leesbaar", 0.1, 0.9, grens, v => { grens = v; letters.forEach(L => { if (L && L.u.p[L.l] < grens) Object.assign(L, maak(L.l)); }); });
+Kit.knop("alfabet", () => { woord = ""; zet(); });
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches("input, button")) return;
+  if (e.key === "Backspace") woord = woord.slice(0, -1);
+  else if (/^[a-z ]$/i.test(e.key) && woord.length < 24) woord = (woord + e.key.toUpperCase()).trimStart();
+  else return;
+  e.preventDefault();
+  zet();
+});
+Kit.onTap(p => { const i = wie(p); if (letters[i]) letters[i] = maak(letters[i].l); });
+function wie(p) { const x = Math.floor((p.x * c.w - ox) / M), y = Math.floor((p.y * c.h - oy) / (M * 1.22)); return x < 0 || x >= breed || y < 0 ? -1 : y * breed + x; }
+let ox = 0, oy = 0, beurt = 0;
+Kit.loop((t, dt) => {
+  const n = letters.length, p = Kit.pointer, marge = Kit.tile ? 0.98 : 0.86;
+  M = 0;
+  for (let k = rij || 1; k <= (rij || n); k++) { const m = Math.min(c.w * 0.97 / k, c.h * marge / Math.ceil(n / k) / 1.22); if (m > M) { M = m; breed = k; } }
+  const rijen = Math.ceil(n / breed);
+  ox = (c.w - breed * M) / 2;
+  oy = (c.h - rijen * M * 1.22) / 2;
+  const hier = p.real || !Kit.calm ? wie(p) : -1;
+  if (!Kit.calm) for (let i = 0; i < (Kit.tile ? 5 : 12); i++) { const L = letters[beurt++ % n]; if (L) muteer(L); }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  letters.forEach((L, i) => {
+    if (!L) return;
+    const k = 1 - Math.exp(-dt * 7);
+    L.pijn = i === hier ? Math.min(2.4, L.pijn + dt * 0.9) : L.pijn * Math.exp(-dt * 3);
+    L.z.forEach((s, a) => { const d = L.s[a]; s.w += (d.w - s.w) * k; s.rond = d.rond; s.kop = d.kop; s.p.forEach((q, b) => { const e = L.ruis[a][b], h = L.pijn * 1.1; q[0] += (d.p[b][0] + e[0] * h + Math.sin(t * 9 + b) * h * 0.06 - q[0]) * k; q[1] += (d.p[b][1] + e[1] * h - q[1]) * k; }); });
+    if (L.pijn > 0.1 && (i + Math.floor(t * 20)) % 3 === 0) { const u = lees(L.z); L.fout = u.top !== L.l ? u.top : 0; L.kans = u.p[u.top]; } else if (L.pijn <= 0.1) L.fout = 0;
+    const x = ox + (i % breed) * M, y = oy + Math.floor(i / breed) * M * 1.22, s = M / 8.4;
+    g.save();
+    g.translate(x + M / 2 - 2 * s, y + M / 2 - 3 * s + M * 0.03);
+    g.scale(s, s);
+    g.strokeStyle = L.fout ? "#ff3b2f" : "#f4f2ee";
+    L.z.forEach(q => trek(g, q));
+    g.restore();
+    if (Kit.tile && M < 70) return;
+    g.fillStyle = L.fout ? "#ff3b2f" : "#77746f";
+    g.font = `${Math.max(9 * c.dpr, Math.min(M * 0.075, 15 * c.dpr))}px Inter, "Helvetica Neue", Arial, sans-serif`;
+    g.textAlign = "center";
+    g.fillText(L.fout ? `dit is een ${L.fout}` : `${L.l} ${Math.round(L.u.p[L.l] * 100)}%`, x + M / 2, y + M * 1.13);
+  });
+});
+</script>
+</body>
+</html>
