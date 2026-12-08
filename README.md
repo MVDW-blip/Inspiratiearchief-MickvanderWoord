@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: vierentwintig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: achtentwintig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -51,6 +51,8 @@ ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
 - **Andere beelden:** vervang de foto's in `images/code/assets/` (zelfde naam), of pas bovenin de test de lijst `beelden` aan.
 - `assets/atlas.jpg` is een momentopname van het archief (196 beelden, 8 december 2026), voor *oneindig archief*,
   *vrije val*, *vastgelopen* en *lawine*. *Wenteltrap* en *leesbril* lezen `data.js` en zijn dus altijd actueel.
+- `assets/modellen/` zijn de 3D-modellen uit dit archief in een klein formaat, voor *röntgen*, *pudding*, *stof* en *printfout*
+  (`…-print.bin` is het pad dat een 3D-printer zou afleggen).
 - De webcam in *tijdlaag* gaat pas aan als je op de knop drukt; het beeld blijft in de browser.
 
 ## Archief Editor (bewerken op je Mac)

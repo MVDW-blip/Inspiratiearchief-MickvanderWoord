@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>röntgen</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// De bagagescanner, bij de transparantie-studies van dag 1 en 2. De container zit vol met de andere 3D-modellen van dit archief.
+// Er is geen licht: elk oppervlak waar een straal doorheen gaat telt op. Hoe schuiner het vlak, hoe dikker het glas.
+const { gl, c, program, use, into, draw, target, mesh } = Kit.webgl({ max: 2 });
+const prog = program(`
+  in vec3 p, n, w; out vec4 uit; uniform vec3 kleur; uniform float snee, open, dun; uniform mat4 kijk;
+  void main() {
+    if (open > 0.5 && w.y > snee) discard;
+    vec3 v = normalize((kijk * vec4(p, 1.0)).xyz);
+    float scheef = 1.0 - abs(normalize(n).z);
+    float a = (0.05 + 0.6 * pow(scheef, 2.6)) * dun;
+    float lijn = exp(-pow((w.y - snee) / 0.011, 2.0));
+    uit = vec4(kleur * a, lijn * 0.5);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, r, kijk, stand; out vec3 p, n, w;
+  void main() {
+    vec4 q = stand * vec4(a, 1.0);
+    w = q.xyz; p = a; n = mat3(r) * mat3(stand) * b;
+    gl_Position = m * q;
+  }`);
+const kijk = program(`
+  uniform sampler2D s; uniform vec2 px; uniform float t, warm;
+  void main() {
+    vec4 a = texture(s, uv), zacht = vec4(0.0);
+    for (int i = 0; i < 12; i++) { float h = float(i) * 2.4; zacht += texture(s, uv + vec2(cos(h), sin(h)) * px * (2.0 + float(i) * 2.2)); }
+    zacht /= 12.0;
+    vec3 k = 1.0 - exp(-(a.rgb * 1.35 + zacht.rgb * 0.3));
+    vec3 h = warmte(clamp(dot(a.rgb, vec3(0.28)), 0.0, 1.0)) * smoothstep(0.0, 0.12, dot(a.rgb, vec3(0.33)));
+    k = mix(k, h, warm);
+    k += vec3(0.25, 1.0, 0.5) * (1.0 - exp(-a.a * 1.6)) * 0.9 + vec3(0.1, 0.8, 0.35) * zacht.a * 0.4;   // de snede
+    k *= 0.93 + 0.07 * sin(uv.y / px.y * 1.6);
+    k += (hash(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.035 * smoothstep(0.0, 0.1, k.b + k.r);
+    uit = vec4(k, 1.0);
+  }`);
+
+// blauw is metaal, oranje is organisch, groen zit ertussenin: zo leest een douanier het
+const soort = { container: [0.2, 0.42, 1], kasteel: [1, 0.5, 0.1], verbinding: [1, 0.42, 0.06], pak: [0.3, 0.95, 0.4], lijst: [0.95, 0.72, 0.2], dagen: [0.25, 0.75, 1], code: [1, 0.2, 0.3] };
+const doos = { x: 0.27, y0: -0.56, y1: 0.36, z: 0.55 };
+const ding = [["kasteel", 0.4], ["verbinding", 0.34], ["pak", 0.36], ["lijst", 0.33], ["dagen", 0.36], ["code", 0.24], ["verbinding", 0.22]].map(([naam, maat], i) => ({ naam, maat, m: null, x: (i % 2 - 0.5) * 0.16, y: -0.4 + i * 0.12, z: ((i * 0.37) % 1 - 0.5) * 0.7, v: [0, 0, 0], h: [i, i * 2.1, i * 0.7], d: [0.2 * Math.sin(i * 3), 0.25 * Math.cos(i), 0.15] }));
+let bak = null, buf = null, warm = 0, doelW = 0, houd = 0, open = 0, om = 0.7, op = 0.25, snee = 0;
+const modellen = {};
+const haal = naam => (modellen[naam] = modellen[naam] || Kit.model(naam).then(mesh));
+haal("container").then(m => { bak = m; Kit.kick(); });
+ding.forEach(d => haal(d.naam).then(m => { d.m = m; Kit.kick(); }));
+function maak() { if (buf) buf.free(); buf = target(c.w, c.h); }
+c.onresize = maak;
+maak();
+// een plek en draaiing als 4 × 4 getallen
+function stand(x, y, z, [a, b, d], s) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cd = Math.cos(d), sd = Math.sin(d);
+  return [cb * cd * s, cb * sd * s, -sb * s, 0, (sa * sb * cd - ca * sd) * s, (sa * sb * sd + ca * cd) * s, sa * cb * s, 0, (ca * sb * cd + sa * sd) * s, (ca * sb * sd - sa * cd) * s, ca * cb * s, 0, x, y, z, 1];
+}
+const schud = k => ding.forEach(d => { for (let i = 0; i < 3; i++) { d.v[i] += (Math.random() - 0.5) * 2.4 * k; d.d[i] += (Math.random() - 0.5) * 9 * k; } });
+Kit.onTap(() => schud(1));
+Kit.hint("beweeg om eromheen te kijken — houd ingedrukt om hem open te snijden — klik om te schudden");
+Kit.knop("kleur / warmte", () => (doelW = 1 - doelW));
+let wacht = 6;
+Kit.loop((t, dt) => {
+  if (!bak) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 4);
+  houd = p.down ? houd + dt : 0;
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 7; schud(0.8); }
+  warm += (doelW - warm) * k;
+  om += ((p.x - 0.5) * 4.4 + (Kit.calm ? 0.6 : t * 0.16) - om) * k;
+  op += (0.18 + (p.y - 0.5) * 1.5 - op) * k;
+  snee += ((houd > 0.2 ? (0.5 - p.y) * 1.3 : Math.sin(t * 0.8) * 0.75) - snee) * (1 - Math.exp(-dt * (houd > 0.2 ? 9 : 5)));
+  ding.forEach((d, i) => { // zweven, botsen tegen de wanden, elkaar wegduwen
+    const R = d.maat * 0.6, g = [doos.x - R * 0.4, 0, doos.z - R];
+    d.v[1] -= Math.sin(t * 0.5 + i) * 0.05 * dt;
+    d.x += d.v[0] * dt; d.y += d.v[1] * dt; d.z += d.v[2] * dt;
+    if (Math.abs(d.x) > g[0]) { d.x = Math.sign(d.x) * g[0]; d.v[0] *= -0.6; }
+    if (Math.abs(d.z) > g[2]) { d.z = Math.sign(d.z) * g[2]; d.v[2] *= -0.6; }
+    if (d.y < doos.y0 + R * 0.6) { d.y = doos.y0 + R * 0.6; d.v[1] = Math.abs(d.v[1]) * 0.6; }
+    if (d.y > doos.y1 - R * 0.6) { d.y = doos.y1 - R * 0.6; d.v[1] = -Math.abs(d.v[1]) * 0.6; }
+    ding.forEach(e => { if (e === d) return; const x = d.x - e.x, y = d.y - e.y, z = d.z - e.z, l = Math.hypot(x, y, z) || 0.01, m = (d.maat + e.maat) * 0.42; if (l < m) { const f = (m - l) / l * dt * 1.6; d.v[0] += x * f; d.v[1] += y * f; d.v[2] += z * f; } });
+    for (let a = 0; a < 3; a++) { d.v[a] *= Math.exp(-dt * 0.5); d.h[a] += d.d[a] * dt * (Kit.calm ? 0.3 : 1); d.d[a] += ((a === 1 ? 0.3 : 0.1) * (i % 2 ? 1 : -1) - d.d[a]) * dt * 0.5; }
+  });
+  const cam = Kit.camera({ om, op, ver: 2.75, asp: c.w / c.h, hoek: 0.72, hoogte: -0.04 });
+  into(buf);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  const u = { m: cam.m, r: cam.r, kijk: cam.r, snee, open: houd > 0.2 ? 1 : 0 };
+  use(prog, { ...u, kleur: soort.container, dun: 0.62, stand: stand(0, 0, 0, [0, 0, 0], 1) });
+  bak.draw();
+  ding.forEach(d => { if (!d.m) return; use(prog, { ...u, kleur: soort[d.naam], dun: 1.05, stand: stand(d.x, d.y, d.z, d.h, d.maat) }); d.m.draw(); });
+  gl.disable(gl.BLEND);
+  draw(kijk, { s: buf, px: [1 / c.w, 1 / c.h], t, warm });
+});
+</script>
+</body>
+</html>

@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Vierentwintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Achtentwintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1199,7 +1199,11 @@ window.COLLECTIONS = [
       "21-oogcontact.html",
       "22-anamorfose.html",
       "23-zenuw.html",
-      "24-databreuk.html"
+      "24-databreuk.html",
+      "25-rontgen.html",
+      "26-pudding.html",
+      "27-stof.html",
+      "28-printfout.html"
     ],
     "links": [
       {
@@ -1301,6 +1305,26 @@ window.COLLECTIONS = [
         "title": "Rosa Menkman → databreuk",
         "url": "https://rosa-menkman.blogspot.com/",
         "image": "images/links/rosa-menkman.jpg"
+      },
+      {
+        "title": "Nick Veasey → röntgen",
+        "url": "https://clarendonfineart.com/collections/nick-veasey",
+        "image": "images/links/nick-veasey.jpg"
+      },
+      {
+        "title": "Bompas & Parr → pudding",
+        "url": "https://www.themarginalian.org/2011/04/19/bompas-parr-jellymongers/",
+        "image": "images/links/bompas-parr.jpg"
+      },
+      {
+        "title": "Kojiro Futamura → stof",
+        "url": "https://futamura.dev",
+        "image": "images/links/futamura.jpg"
+      },
+      {
+        "title": "The Art of 3D Print Failure → printfout",
+        "url": "https://www.flickr.com/groups/3d-print-failures/pool/",
+        "image": "images/links/print-failures.jpg"
       }
     ]
   }

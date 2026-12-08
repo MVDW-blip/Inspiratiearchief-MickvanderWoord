@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>stof</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Tot stof en weer terug: een kwart miljoen korrels die om de beurt alle 3D-modellen van dit archief worden.
+// Elke korrel weet alleen zijn eigen plekje; je muis blaast ze weg, en dan zoeken ze het weer op.
+const { gl, c, program, use, into, pair } = Kit.webgl({ max: 1.5, depth: true });
+const B = Kit.tile ? 200 : Kit.touch ? 256 : 512, N = B * B;
+const plek = pair(B, B, { precise: true, filter: gl.NEAREST }), vaart = pair(B, B, { precise: true, filter: gl.NEAREST });
+const KRUL = `
+  vec3 h3(vec3 p) { return fract(sin(vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)))) * 43758.5453) * 2.0 - 1.0; }
+  vec3 veld(vec3 p) { return vec3(sin(p.y * 2.1 + 1.3) + sin(p.z * 3.7), sin(p.z * 2.3 + 4.1) + sin(p.x * 3.1), sin(p.x * 2.7 + 2.2) + sin(p.y * 3.3)); }
+  vec3 krul(vec3 p, float t) { return veld(p * 1.6 + vec3(0, t * 0.3, 0)) * 0.6 + veld(p.yzx * 4.3 - t * 0.4) * 0.4; }`;
+const duw = program(KRUL + `
+  uniform sampler2D p, v, doel; uniform mat4 m; uniform vec2 muis; uniform float t, dt, asp, los, kracht, weg;
+  void main() {
+    vec3 q = texture(p, uv).xyz, s = texture(v, uv).xyz, d = texture(doel, uv).xyz;
+    vec4 e = m * vec4(q, 1.0);
+    vec2 sch = (e.xy / e.w - (muis * 2.0 - 1.0)) * vec2(asp, 1.0);
+    float h = hash(uv * 711.0), raak = exp(-dot(sch, sch) * 14.0) * kracht;
+    vec3 a = (d - q) * mix(26.0, 60.0, h) * (1.0 - los) * (1.0 - 0.94 * raak);
+    a += krul(q + h * 0.2, t) * (raak * 14.0 + los * 3.2);
+    a += vec3(0, 1, 0) * los * (0.5 + 1.4 * h) + normalize(q + 1e-4) * weg * (14.0 + 60.0 * h);
+    s = (s + a * dt) * exp(-dt * mix(6.5, 1.6, max(raak, los)));
+    uit = vec4(s, 1.0);
+  }`);
+const ga = program(`uniform sampler2D p, v; uniform float dt; void main() { uit = vec4(texture(p, uv).xyz + texture(v, uv).xyz * dt, 1.0); }`);
+const kijk = program(`
+  in vec3 k; out vec4 uit;
+  void main() { vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; uit = vec4(k, 1.0); }`, `
+  uniform sampler2D p, v, n; uniform mat4 m, r; uniform float maat, t; out vec3 k;
+  void main() {
+    ivec2 i = ivec2(gl_VertexID % ${B}, gl_VertexID / ${B});
+    vec3 q = texelFetch(p, i, 0).xyz, o = normalize(mat3(r) * texelFetch(n, i, 0).xyz);
+    float s = length(texelFetch(v, i, 0).xyz), h = fract(float(gl_VertexID) * 0.618034);
+    float l = max(dot(o, normalize(vec3(-0.5, 0.7, 0.55))), 0.0), rand = pow(1.0 - abs(o.z), 3.0);
+    vec3 koud = vec3(0.07, 0.075, 0.09) + vec3(0.86, 0.85, 0.83) * l * l + vec3(0.25, 0.35, 0.6) * rand * 0.6 + pow(max(reflect(-normalize(vec3(-0.5, 0.7, 0.55)), o).z, 0.0), 24.0) * 0.4;
+    vec3 heet = mix(vec3(0.45, 0.1, 0.5), mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.85, 0.5), smoothstep(0.9, 2.6, s)), smoothstep(0.25, 1.2, s));
+    k = mix(koud, heet, smoothstep(0.18, 0.9, s)) * (0.7 + 0.5 * h);
+    gl_Position = m * vec4(q, 1.0);
+    if (o.z < -0.15 && s < 0.15) gl_Position.z += 0.02;
+    gl_PointSize = min(maat * (0.7 + 0.6 * h) / gl_Position.w, maat);
+  }`);
+
+// korrels eerlijk verdelen over het oppervlak: grote driehoeken krijgen er meer
+function strooi(q) {
+  const P = i => [q.pos[i * 4] / 32767, q.pos[i * 4 + 1] / 32767, q.pos[i * 4 + 2] / 32767], som = new Float64Array(q.idx.length / 3);
+  let tot = 0;
+  for (let f = 0; f < som.length; f++) {
+    const [a, b, d] = [0, 1, 2].map(k => P(q.idx[f * 3 + k])), u = b.map((x, i) => x - a[i]), w = d.map((x, i) => x - a[i]);
+    som[f] = tot += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+  }
+  const p = new Float32Array(N * 4), n = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    const z = Math.random() * tot;
+    let l = 0, h = som.length - 1;
+    while (l < h) { const m = l + h >> 1; if (som[m] < z) l = m + 1; else h = m; }
+    let a = Math.random(), b = Math.random();
+    if (a + b > 1) { a = 1 - a; b = 1 - b; }
+    const t = [1 - a - b, a, b];
+    for (let k = 0; k < 3; k++) { const v = q.idx[l * 3 + k]; for (let x = 0; x < 3; x++) { p[i * 4 + x] += q.pos[v * 4 + x] / 32767 * t[k]; n[i * 4 + x] += q.nor[v * 4 + x] / 127 * t[k]; } }
+  }
+  const maak = d => {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, B, B, 0, gl.RGBA, gl.FLOAT, d);
+    [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+    return { tex };
+  };
+  return { p: maak(p), n: maak(n), grof: Math.max(0.8, Math.min(1.7, Math.sqrt(tot) / 2.4)) };
+}
+const namen = ["verbinding", "kasteel", "lijst", "container", "code", "pak"], klaar = {};
+let nr = 0, doel = null, weg = 0, los = 0, houd = 0, om = 0, op = 0.2, kr = 0, wacht = 9;
+async function toon(i) {
+  nr = i % namen.length;
+  const n = nr;
+  klaar[n] = klaar[n] || strooi(await Kit.model(namen[n]));
+  if (n !== nr) return;
+  if (doel) weg = 1;
+  doel = klaar[n];
+  Kit.kick();
+}
+toon(0);
+Kit.onTap(() => { wacht = 14; toon(nr + 1); });
+Kit.hint("blaas met je muis — houd ingedrukt: alles vervliegt — klik voor een ander model");
+const leeg = gl.createVertexArray();
+Kit.loop((t, dt) => {
+  if (!doel) return;
+  const p = Kit.pointer, asp = c.w / c.h, k = 1 - Math.exp(-dt * 3);
+  if (!p.real && !Kit.calm && (wacht -= dt) < 0) { wacht = Kit.tile ? 7 : 10; toon(nr + 1); }
+  houd = p.down ? houd + dt : 0;
+  los += ((houd > 0.25 ? 1 : 0) - los) * (1 - Math.exp(-dt * 5));
+  kr += ((p.real ? 1 : 0.55) - kr) * k;
+  weg *= Math.exp(-dt * 9);
+  om = Kit.calm ? 0.4 : Math.sin(t * 0.35) * 0.75;
+  op += (0.25 + (p.y - 0.5) * 0.7 - op) * k;
+  const cam = Kit.camera({ om: om + (p.x - 0.5) * 1.2, op, ver: 2.7, asp, hoek: 0.75 }), d = Math.min(dt, 1 / 40);
+  gl.disable(gl.DEPTH_TEST);
+  vaart.pass(duw, { p: plek.read, v: vaart.read, doel: doel.p, m: cam.m, muis: [p.x, 1 - p.y], t, dt: d, asp, los, kracht: kr, weg });
+  plek.pass(ga, { p: plek.read, v: vaart.read, dt: d });
+  into(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.bindVertexArray(leeg);
+  use(kijk, { p: plek.read, v: vaart.read, n: doel.n, m: cam.m, r: cam.r, t, maat: Math.min(c.w, c.h) / 1000 * (Kit.tile || Kit.touch ? 12 : 6.2) * doel.grof });
+  gl.drawArrays(gl.POINTS, 0, N);
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

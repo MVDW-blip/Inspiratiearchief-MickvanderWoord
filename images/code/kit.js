@@ -306,7 +306,22 @@ window.Kit = (() => {
       if (an) gl.texParameterf(kind, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
       return { tex, kind, n: A.n };
     }
-    return { gl, c, program, use, into, draw, target, pair, texture, atlas };
+    // een 3D-model klaarzetten: const m = mesh(await Kit.model("kasteel")); daarna use(…) en m.draw()
+    function mesh(m) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      [[m.pos, 3, gl.SHORT, 8], [m.nor, 3, gl.BYTE, 4]].forEach(([d, n, type, stap], i) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, n, type, true, stap, 0);
+      });
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      return { ...m, draw() { gl.bindVertexArray(vao); gl.drawElements(gl.TRIANGLES, m.idx.length, gl.UNSIGNED_SHORT, 0); gl.bindVertexArray(null); } };
+    }
+    return { gl, c, program, use, into, draw, target, pair, texture, atlas, mesh };
   }
 
   /* ---------- beelden ---------- */
@@ -328,6 +343,39 @@ window.Kit = (() => {
       i.onerror = () => res(stand());
       i.src = "assets/" + name;
     });
+  }
+
+  /* ---------- 3D ---------- */
+  // een model uit assets/modellen (plekken en normalen als hele getallen; past altijd in een bol met straal 1)
+  async function model(naam) {
+    try {
+      const b = await (await fetch("assets/modellen/" + naam + ".bin")).arrayBuffer(), [v, f] = new Uint32Array(b, 0, 2);
+      return { pos: new Int16Array(b, 8, v * 4), nor: new Int8Array(b, 8 + v * 8, v * 4), idx: new Uint16Array(b, 8 + v * 12, f * 3), v };
+    } catch { // direct vanuit de map geopend: dan wordt het een bol
+      const n = 24, pos = [], nor = [], idx = [];
+      for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+        const a = j / n * Math.PI, o = i / n * 2 * Math.PI, p = [Math.sin(a) * Math.cos(o), Math.cos(a), Math.sin(a) * Math.sin(o)];
+        pos.push(...p.map(x => x * 23000), 0);
+        nor.push(...p.map(x => x * 127), 0);
+        if (i < n && j < n) { const q = j * (n + 1) + i; idx.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); }
+      }
+      return { pos: new Int16Array(pos), nor: new Int8Array(nor), idx: new Uint16Array(idx), v: pos.length / 4 };
+    }
+  }
+  // een camera die om het midden draait: m = alles in één (voor gl_Position), r = alleen de draaiing (voor licht)
+  function camera({ om = 0, op = 0, ver = 3, asp = 1, hoek = 0.75, hoogte = 0 }) {
+    const c = Math.cos(om), s = Math.sin(om), d = Math.cos(op), e = Math.sin(op), f = 1 / Math.tan(hoek / 2) * Math.min(1, asp), n = 0.05, v = 60, A = -(v + n) / (v - n), B = -2 * v * n / (v - n);
+    const x = [c, 0, s, 0], y = [e * s, d, -e * c, -d * hoogte], z = [-d * s, e, d * c, -e * hoogte - ver];
+    const m = new Float32Array(16), r = new Float32Array(16);
+    for (let i = 0; i < 4; i++) {
+      m[i * 4] = x[i] * f / asp;
+      m[i * 4 + 1] = y[i] * f;
+      m[i * 4 + 2] = z[i] * A + (i === 3 ? B : 0);
+      m[i * 4 + 3] = -z[i];
+      if (i < 3) { r[i * 4] = x[i]; r[i * 4 + 1] = y[i]; r[i * 4 + 2] = z[i]; }
+    }
+    r[15] = 1;
+    return { m, r, x, y, z, f, asp };
   }
 
   /* ---------- tekst en knoppen ---------- */
@@ -372,5 +420,5 @@ window.Kit = (() => {
     document.body.appendChild(d);
   }
 
-  return { tile, calm, touch, embedded, atlasMaat, atlasBeeld, pointer, loop, canvas, webgl, image, hint, knop, schuif, melding, onTap: f => taps.push(f), kick };
+  return { tile, calm, touch, embedded, atlasMaat, atlasBeeld, pointer, loop, canvas, webgl, image, model, camera, hint, knop, schuif, melding, onTap: f => taps.push(f), kick };
 })();

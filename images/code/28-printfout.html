@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>printfout</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een 3D-printer, laag voor laag, langs de echte printpaden van de modellen uit dit archief.
+// Stoot je hem aan, dan raakt hij de draad kwijt. Elke maker kent het: spaghetti.
+const { gl, c, program, use, into } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const MAX = 90000, data = new Float32Array(MAX * 4);               // per punt: plek, en of de draad hier doorloopt (1) of opnieuw begint (0)
+const prog = program(`
+  in float kant, jong; in vec3 ri; flat in float soort; out vec4 uit; uniform vec3 kleur;
+  void main() {
+    vec3 n = normalize(ri * kant + vec3(0, 0, 1) * sqrt(max(1.0 - kant * kant, 0.0)));
+    float l = max(dot(n, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), g = pow(max(dot(reflect(-normalize(vec3(-0.4, 0.8, 0.5)), n), vec3(0, 0, 1)), 0.0), 18.0);
+    vec3 k = kleur * (0.2 + 0.85 * l) + g * 0.28;
+    k = mix(k, vec3(1.0, 0.75, 0.35) * 1.3, jong * jong);             // net uit de spuitmond: nog heet
+    if (soort < -0.5) k = vec3(0.15, 0.15, 0.17) * (0.4 + 0.6 * l);
+    uit = vec4(k, 1.0);
+  }`, `
+  layout(location = 0) in vec4 a; layout(location = 1) in vec4 b; uniform mat4 m, r; uniform vec2 doek; uniform float dik, kop; out float kant, jong; out vec3 ri; flat out float soort;
+  void main() {
+    vec4 A = m * vec4(a.xyz, 1.0), B = m * vec4(b.xyz, 1.0);
+    float u = float(gl_VertexID & 1), v = float(gl_VertexID >> 1) * 2.0 - 1.0;
+    vec2 d = B.xy / B.w * doek - A.xy / A.w * doek;
+    d = length(d) > 1e-4 ? normalize(d) : vec2(1, 0);
+    vec2 z = vec2(-d.y, d.x);
+    vec4 q = mix(A, B, u);
+    soort = b.w;
+    float w = dik * (b.w < -0.5 ? 0.35 : 1.0);
+    q.xy += (z * v + d * (u * 2.0 - 1.0) * 0.6) * w / vec2(doek.x / doek.y, 1.0);
+    kant = v; ri = vec3(z, 0.0);
+    jong = exp(-(kop - float(gl_InstanceID)) * 0.02);
+    gl_Position = abs(b.w) < 0.5 ? vec4(9.0, 9.0, 9.0, 1.0) : q;        // hier begint een nieuwe lijn: niet tekenen
+  }`);
+const kegel = program(`
+  in vec3 n; in float h; out vec4 uit;
+  void main() { vec3 o = normalize(n); float l = max(dot(o, normalize(vec3(-0.4, 0.6, 0.7))), 0.0); uit = vec4(vec3(0.85, 0.66, 0.35) * (0.15 + l) + pow(max(o.z, 0.0), 20.0) * 0.3 + vec3(1.0, 0.45, 0.1) * exp(-h * 22.0) * 0.8, 1.0); }`, `
+  uniform mat4 m, r; uniform vec3 p; out vec3 n; out float h;
+  void main() {
+    int i = gl_VertexID / 6, k = gl_VertexID % 6, ring = i / 24, o = i % 24;
+    float u = float(o + (k == 1 || k == 2 || k == 4 ? 1 : 0)) / 24.0 * 6.2832; int e = ring + (k >= 2 && k != 3 ? 1 : 0);
+    float R[5] = float[5](0.012, 0.055, 0.055, 0.085, 0.085), H[5] = float[5](0.0, 0.07, 0.11, 0.11, 0.2);
+    vec3 q = vec3(cos(u) * R[e], H[e], sin(u) * R[e]); h = H[e];
+    n = mat3(r) * vec3(cos(u), ring == 0 ? -0.6 : 0.0, sin(u)); gl_Position = m * vec4(p + q, 1.0);
+  }`);
+const buf = gl.createBuffer(), vao = gl.createVertexArray(), leeg = gl.createVertexArray();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+[0, 1].forEach(i => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 16, i * 16); gl.vertexAttribDivisor(i, 1); });
+gl.bindVertexArray(null);
+
+const namen = ["verbinding", "kasteel", "pak"], kleuren = [[0.98, 0.36, 0.28], [0.9, 0.9, 0.88], [0.2, 0.62, 0.95]], klaar = {}, HG = 40;
+let nr = 0, pad = null, n = 0, vast = 0, stap = 0, fout = false, mis = 0, wacht = 0, mond = [0, 0, 0], bed = -0.9, hoog = new Float32Array(HG * HG), lus = { x: 0, z: 0, h: 0, d: 5 }, kleur = [...kleuren[0]], om = 0.6, op = 0.3, stoot = 0, tempo = 1;
+const vakje = (x, z) => Math.max(0, Math.min(HG - 1, Math.floor((z + 1) * HG / 2))) * HG + Math.max(0, Math.min(HG - 1, Math.floor((x + 1) * HG / 2)));
+function zet(x, y, z, w) {
+  if (n >= MAX - 1) return;
+  data.set([x, y, z, w], n * 4);
+  n++;
+}
+function begin() {
+  n = 0;
+  stap = 0;
+  fout = false;
+  mis = 0;
+  wacht = 0;
+  hoog.fill(bed);
+  for (let i = -7; i <= 7; i++) { // het printbed
+    zet(i / 7, bed - 0.012, -1, 0); zet(i / 7, bed - 0.012, 1, -1);
+    zet(-1, bed - 0.012, i / 7, 0); zet(1, bed - 0.012, i / 7, -1);
+  }
+  vast = n;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n * 4);
+}
+async function toon(i) {
+  nr = i % namen.length;
+  const q = nr;
+  try { klaar[q] = klaar[q] || new Int16Array(await (await fetch(`assets/modellen/${namen[q]}-print.bin`)).arrayBuffer()); }
+  catch { const a = []; for (let k = 0; k < 9000; k++) { const u = k / 9000; a.push(Math.cos(k * 0.17) * 15000 * Math.sin(u * 2.6 + 0.4), (u * 1.6 - 0.8) * 32767, Math.sin(k * 0.17) * 15000 * Math.sin(u * 2.6 + 0.4), k ? 1 : 0); } klaar[q] = Int16Array.from(a); } // direct vanuit de map geopend
+  if (q !== nr) return;
+  pad = klaar[q];
+  let laag = 1;
+  for (let k = 1; k < pad.length; k += 4) laag = Math.min(laag, pad[k] / 32767);
+  bed = laag - 0.01;
+  begin();
+  Kit.kick();
+}
+toon(0);
+function stoten(kracht) { if (!pad || fout || stap < 200) return; fout = true; stoot = kracht; mis = Math.max(mis, 0.001); lus.x = mond[0]; lus.z = mond[2]; }
+Kit.onTap(() => stoten(1));
+Kit.hint("stoot hem aan met een klik — houd ingedrukt om sneller te printen");
+Kit.knop("opnieuw", begin);
+Kit.knop("ander model", () => toon(nr + 1));
+
+function print(aantal) {
+  const tot = pad.length / 4;
+  for (let k = 0; k < aantal && stap < tot; k++) {
+    const x = pad[stap * 4] / 32767, y = pad[stap * 4 + 1] / 32767, z = pad[stap * 4 + 2] / 32767, w = pad[stap * 4 + 3];
+    stap++;
+    mond = [x, y + 0.012, z];
+    if (!fout) { zet(x, y, z, w); const v = vakje(x, z); hoog[v] = Math.max(hoog[v], y); vast = n; continue; }
+    if (k % 2 === 0) sliert(x, y + 0.2, z);
+  }
+  if (stap >= tot) wacht += 1 / 60;
+}
+// de draad valt naast het werk en krult op; het laatste stukje hangt nog aan de spuitmond
+function sliert(x, y, z) {
+  n = vast;
+  lus.d += (Math.random() - 0.5) * 3.2;
+  lus.d = Math.max(-11, Math.min(11, lus.d));
+  lus.h += lus.d * 0.055;
+  lus.x += Math.cos(lus.h) * 0.026 + (x - lus.x) * 0.012;
+  lus.z += Math.sin(lus.h) * 0.026 + (z - lus.z) * 0.012;
+  const v = vakje(lus.x, lus.z);
+  hoog[v] += 0.0085;
+  // op een steile plek rolt hij naar beneden
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = lus.x + a * 0.06, Z = lus.z + b * 0.06; if (hoog[vakje(X, Z)] < hoog[v] - 0.16) { lus.x += a * 0.02; lus.z += b * 0.02; } }
+  const h = hoog[vakje(lus.x, lus.z)] + 0.015, mx = data[(n - 1) * 4], my = data[(n - 1) * 4 + 1], mz = data[(n - 1) * 4 + 2];
+  zet(lus.x, mis < 0.02 ? my : my + (h - my) * 0.35, lus.z, mis < 0.02 ? 0 : 1);
+  mis += 0.01;
+  vast = n;
+  for (let i = 1; i <= 18; i++) { const u = i / 18, e = u * u * (3 - 2 * u); zet(lus.x + (x - lus.x) * e + Math.sin(u * 14 + lus.h * 2) * 0.03 * (1 - u), h + (y - h) * u, lus.z + (z - lus.z) * e + Math.cos(u * 14 + lus.h * 2) * 0.03 * (1 - u), 1); }
+}
+let houd = 0, spil = 0, kijkhoogte = -0.4, til = 0;
+Kit.loop((t, dt) => {
+  if (!pad) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), tot = pad.length / 4, van = Math.max(0, vast - 30);
+  houd = p.down ? houd + dt : 0;
+  tempo += ((houd > 0.25 ? 6 : 1) - tempo) * k;
+  spil += (Kit.calm ? tot / 60 : tot / (Kit.tile ? 11 : 24)) * dt * tempo;
+  const nu = Math.floor(spil);
+  spil -= nu;
+  print(nu);
+  if (Kit.tile && !Kit.calm && !fout && stap > tot * 0.62) stoten(1);
+  if (wacht && (wacht += dt) > (Kit.calm ? 1e9 : 5)) toon(nr + 1);
+  stoot *= Math.exp(-dt * 4);
+  kleur = kleur.map((x, i) => x + (kleuren[nr][i] - x) * k);
+  om += dt * (Kit.calm ? 0 : 0.22);
+  op += (0.34 + (p.y - 0.5) * 0.7 - op) * k;
+  kijkhoogte += ((bed + Math.max(fout ? bed : mond[1], bed)) / 2 + (fout ? 0.45 : 0.1) - kijkhoogte) * k * 0.3;
+  til += ((fout ? 0.2 : 0) - til) * k;
+  const cam = Kit.camera({ om: om + (p.x - 0.5) * 1.6 + Math.sin(t * 50) * stoot * 0.03, op, ver: Kit.tile ? 2.5 : 2.95, asp: c.w / c.h, hoek: 0.72, hoogte: kijkhoogte });
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  const b = Math.max(0, Math.min(van, n - 1) - 60);
+  gl.bufferSubData(gl.ARRAY_BUFFER, b * 16, data, b * 4, (n - b) * 4);
+  into(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.bindVertexArray(vao);
+  use(prog, { m: cam.m, r: cam.r, doek: [c.w, c.h], dik: 0.026, kop: stap < tot ? n : 1e9, kleur });
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.max(0, n - 1));
+  gl.bindVertexArray(leeg);
+  if (stap < tot) { use(kegel, { m: cam.m, r: cam.r, p: [mond[0], mond[1] + til, mond[2]] }); gl.drawArrays(gl.TRIANGLES, 0, 24 * 4 * 6); }
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

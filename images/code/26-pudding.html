@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>pudding</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Het kasteel van dag 2, maar dan van gelei. Om het model heen zit een onzichtbaar rek van veren;
+// trek je daaraan, dan rekt het hele gebouw mee. Geen enkel punt van het model rekent zelf.
+const { gl, c, program, use, into, draw, target, mesh } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const VORM = `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform highp sampler3D rek; uniform vec3 lo, hi, vak; uniform mat4 m, r; uniform float vloer, spiegel;
+  out vec3 n, w; out float ver;
+  vec3 plek(vec3 p) { vec3 u = (p - lo) / (hi - lo); return textureLod(rek, (u * (vak - 1.0) + 0.5) / vak, 0.0).xyz; }
+  void main() {
+    vec3 q = plek(a), t1 = normalize(abs(b.y) < 0.9 ? cross(b, vec3(0, 1, 0)) : cross(b, vec3(1, 0, 0))), t2 = cross(b, t1);
+    vec3 o = cross(plek(a + t1 * 0.03) - q, plek(a + t2 * 0.03) - q);
+    if (spiegel > 0.5) { q.y = 2.0 * vloer - q.y; o.y = -o.y; }
+    w = q; n = mat3(r) * o; gl_Position = m * vec4(q, 1.0); ver = gl_Position.w;
+  }`;
+const dikte = program(`
+  in vec3 n; in float ver; out vec4 uit;
+  void main() {
+    vec3 o = normalize(n);
+    float rand = pow(1.0 - abs(o.z), 2.5), zon = pow(max(dot(-abs(o.z) * vec3(0, 0, 1) + vec3(o.xy, 0.0), normalize(vec3(0.5, -0.8, -0.3))), 0.0), 2.0);
+    uit = vec4(gl_FrontFacing ? -ver : ver, rand * 0.35 + zon * 0.3, 0.0, 1.0);
+  }`, VORM);
+const gelei = program(`
+  in vec3 n, w; in float ver; out vec4 uit; uniform sampler2D d; uniform vec2 doek; uniform vec3 kleur; uniform float vloer, spiegel;
+  void main() {
+    vec3 o = normalize(n);
+    if (o.z < 0.0) o = -o;
+    vec2 b = gl_FragCoord.xy / doek;
+    vec4 binnen = texture(d, b - o.xy * 0.035);                          // wat erachter zit, gebroken door het oppervlak
+    float dik = clamp(abs(texture(d, b).r) * 0.6 + abs(binnen.r) * 0.4, 0.03, 1.3);
+    if (spiegel > 0.5) { dik = 0.5; binnen = vec4(0.2); }
+    vec3 zon = normalize(vec3(-0.5, 0.8, 0.5)), r = reflect(vec3(0, 0, -1), o);
+    float wikkel = clamp(dot(o, zon) * 0.5 + 0.5, 0.0, 1.0), f = pow(1.0 - o.z, 3.0);
+    vec3 door = exp(-dik * (1.1 - kleur) * vec3(3.6));                  // licht dat erdoorheen komt: dikker is dieper van kleur
+    float voet = exp(-(w.y - vloer) * 1.7);                               // en onderin verzamelt het zich
+    vec3 k = door * (0.22 + 0.55 * wikkel * wikkel + 0.5 * voet) * mix(vec3(1.0), kleur, 0.85);
+    k += door * min(binnen.g, 1.2) * mix(vec3(1.0), kleur, 0.5) * 0.75;
+    float bak = smoothstep(0.02, 0.1, 0.34 - max(abs(r.x + 0.35) * 0.8, abs(r.y - 0.62)));  // een raam dat spiegelt
+    k += vec3(1.0) * bak * 0.4 + pow(max(dot(r, normalize(vec3(0.7, 0.35, 0.6))), 0.0), 60.0) * 0.8;
+    k += mix(kleur, vec3(1.0), 0.45) * f * 0.45;
+    k = 1.0 - exp(-k * 1.7);
+    float a = 1.0;
+    if (spiegel > 0.5) a = 0.3 * exp((w.y - vloer) * 3.5);
+    uit = vec4(k * a, 1.0);
+  }`, VORM);
+
+const soorten = [["kasteel", [1, 0.2, 0.26]], ["verbinding", [0.5, 0.95, 0.3]], ["pak", [1, 0.75, 0.25]], ["code", [0.35, 0.65, 1]]], klaar = {};
+let nr = 0, m = null, kleur = [1, 0.2, 0.26], buf = null, N = [7, 7, 5], lo, hi, knoop = [], veer = [], rek = null, data, VLOER = -0.8, om = 0.5, op = 0.15, cam = null, greep = null;
+function bouw(q) { // het rek van veren om het model heen
+  lo = [9, 9, 9]; hi = [-9, -9, -9];
+  for (let i = 0; i < q.pos.length; i += 4) for (let a = 0; a < 3; a++) { const v = q.pos[i + a] / 32767; lo[a] = Math.min(lo[a], v - 0.04); hi[a] = Math.max(hi[a], v + 0.04); }
+  const s = hi.map((h, a) => h - lo[a]), g = Math.max(...s);
+  N = s.map(x => Math.max(3, Math.round(x / g * 7) + 1));
+  VLOER = lo[1];
+  knoop = [];
+  veer = [];
+  const id = (x, y, z) => z * N[1] * N[0] + y * N[0] + x;
+  for (let z = 0; z < N[2]; z++) for (let y = 0; y < N[1]; y++) for (let x = 0; x < N[0]; x++) {
+    const p = [x, y, z].map((v, a) => lo[a] + s[a] * v / (N[a] - 1));
+    knoop.push({ p: [p[0], p[1] + 0.55, p[2]], o: [p[0], p[1] + 0.57, p[2]], r: p });
+    for (let c_ = 0; c_ <= 1; c_++) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      if (!(c_ > 0 || b > 0 || (b === 0 && a > 0))) continue;
+      const X = x + a, Y = y + b, Z = z + c_;
+      if (X >= 0 && Y >= 0 && Z < N[2] && X < N[0] && Y < N[1]) veer.push([id(x, y, z), id(X, Y, Z), Math.hypot(a * s[0] / (N[0] - 1), b * s[1] / (N[1] - 1), c_ * s[2] / (N[2] - 1))]);
+    }
+  }
+  data = new Float32Array(knoop.length * 4);
+  if (rek) gl.deleteTexture(rek.tex);
+  rek = { tex: gl.createTexture(), kind: gl.TEXTURE_3D };
+  gl.bindTexture(gl.TEXTURE_3D, rek.tex);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA16F, ...N);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_3D, k, v));
+}
+async function toon(i) {
+  nr = i % soorten.length;
+  const n = nr, naam = soorten[n][0];
+  klaar[naam] = klaar[naam] || await Kit.model(naam).then(mesh);
+  if (n !== nr) return;
+  m = klaar[naam];
+  kleur = soorten[n][1];
+  greep = null;
+  bouw(m);
+  Kit.kick();
+}
+toon(0);
+function maak() { if (buf) buf.free(); buf = target(c.w, c.h); }
+c.onresize = maak;
+maak();
+
+// waar staat een knoop op het scherm (van 0 tot 1, plus hoe ver weg)
+function scherm(p) { const x = cam.m, W = x[3] * p[0] + x[7] * p[1] + x[11] * p[2] + x[15]; return [((x[0] * p[0] + x[4] * p[1] + x[8] * p[2] + x[12]) / W + 1) / 2, (1 - (x[1] * p[0] + x[5] * p[1] + x[9] * p[2] + x[13]) / W) / 2, W]; }
+function pak(p) {
+  const asp = c.w / c.h, s = knoop.map((k, i) => { const q = scherm(k.p); return { i, d: Math.hypot((q[0] - p.x) * asp, q[1] - p.y), W: q[2] }; }).sort((a, b) => a.d + a.W * 0.04 - b.d - b.W * 0.04);
+  if (s[0].d > 0.2) return null;
+  const W = s[0].W, mid = knoop[s[0].i].p;
+  return { W, x: p.x, y: p.y, k: s.filter(q => Math.hypot(...knoop[q.i].p.map((v, a) => v - mid[a])) < 0.42).map(q => ({ i: q.i, w: 1 - Math.hypot(...knoop[q.i].p.map((v, a) => v - mid[a])) / 0.45, o: [...knoop[q.i].p] })) };
+}
+Kit.hint("pak hem vast en trek — klik om te prikken");
+Kit.knop("ander model", () => toon(nr + 1));
+Kit.knop("laat vallen", () => knoop.forEach(k => { k.p[1] += 1.1; k.o[1] += 1.1; }));
+const stuiter = h => knoop.forEach(k => { k.o[1] -= h * (0.7 + 0.5 * Math.sin(k.r[0] * 3 + k.r[2] * 5)); k.o[0] -= h * 0.4 * (k.r[1] - VLOER) * Math.sin(performance.now()); });
+Kit.onTap(p => {
+  if (!cam || !knoop.length) return;
+  const asp = c.w / c.h;
+  knoop.forEach(k => { const q = scherm(k.p), d = Math.hypot((q[0] - p.x) * asp, q[1] - p.y), f = Math.exp(-d * d * 60) * 0.085; for (let a = 0; a < 3; a++) k.o[a] -= (a === 0 ? cam.z[0] : a === 1 ? cam.z[1] : cam.z[2]) * -f; });
+});
+function natuur() {
+  knoop.forEach(k => {
+    for (let a = 0; a < 3; a++) { const v = (k.p[a] - k.o[a]) * 0.9915; k.o[a] = k.p[a]; k.p[a] += v; }
+    k.p[1] -= 0.00052;
+  });
+  if (greep) greep.k.forEach(g => {
+    const k = knoop[g.i], p = Kit.pointer, dx = (p.x - greep.x) * 2 * greep.W * cam.asp / cam.f, dy = -(p.y - greep.y) * 2 * greep.W / cam.f;
+    for (let a = 0; a < 3; a++) { const doel = g.o[a] + cam.x[a] * dx + cam.y[a] * dy; k.p[a] += (doel - k.p[a]) * g.w * 0.35; }
+  });
+  for (let s = 0; s < 3; s++) {
+    veer.forEach(([i, j, l]) => {
+      const A = knoop[i].p, B = knoop[j].p, x = B[0] - A[0], y = B[1] - A[1], z = B[2] - A[2], d = Math.hypot(x, y, z) || 1e-5, f = (d - l) / d * 0.5 * 0.11;
+      A[0] += x * f; A[1] += y * f; A[2] += z * f;
+      B[0] -= x * f; B[1] -= y * f; B[2] -= z * f;
+    });
+    knoop.forEach(k => { if (k.p[1] < VLOER) { k.p[1] = VLOER; k.p[0] += (k.o[0] - k.p[0]) * 0.5; k.p[2] += (k.o[2] - k.p[2]) * 0.5; } });
+  }
+  // langzaam terug naar het midden van de tafel
+  const mx = knoop.reduce((s, k) => s + k.p[0], 0) / knoop.length, mz = knoop.reduce((s, k) => s + k.p[2], 0) / knoop.length;
+  if (!greep) knoop.forEach(k => { k.p[0] += (k.r[0] + mx - k.p[0]) * 0.0012; k.p[1] += (k.r[1] - k.p[1]) * 0.0006; k.p[2] += (k.r[2] + mz - k.p[2]) * 0.0012; k.p[0] -= mx * 0.004; k.o[0] -= mx * 0.004; k.p[2] -= mz * 0.004; k.o[2] -= mz * 0.004; });
+}
+let rest = 0, wacht = 2.5;
+Kit.loop((t, dt) => {
+  if (!m || !rek) return;
+  const p = Kit.pointer, asp = c.w / c.h;
+  if (!greep) {
+    om += ((p.x - 0.5) * 1.3 + Math.sin(t * 0.3) * 0.35 + 0.35 - om) * (1 - Math.exp(-dt * 2.5));
+    op += (0.2 + (p.y - 0.5) * 0.5 - op) * (1 - Math.exp(-dt * 2.5));
+  }
+  cam = Kit.camera({ om, op, ver: 2.95, asp, hoek: 0.75, hoogte: -0.14 });
+  if (p.down && !greep && !greep_mis) { greep = pak(p); greep_mis = !greep; }
+  if (!p.down) { greep = null; greep_mis = false; }
+  if (!p.real && !Kit.calm && (wacht -= dt) < 0) { wacht = 3.2; stuiter(0.034); }
+  rest = Math.min(rest + dt, 0.05);
+  for (; rest > 0; rest -= 1 / 120) natuur();
+  knoop.forEach((k, i) => data.set(k.p, i * 4));
+  gl.bindTexture(gl.TEXTURE_3D, rek.tex);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...N, gl.RGBA, gl.FLOAT, data);
+  const u = { rek, lo, hi, vak: N, m: cam.m, r: cam.r, vloer: VLOER + 0.035, spiegel: 0 };
+  // eerst: hoe dik is het, gezien vanaf hier? (achterkanten min voorkanten)
+  into(buf);
+  gl.disable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  use(dikte, u);
+  m.draw();
+  gl.disable(gl.BLEND);
+  into(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  use(gelei, { ...u, d: buf, doek: [c.w, c.h], kleur, spiegel: 1 });
+  m.draw();
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  use(gelei, { ...u, d: buf, doek: [c.w, c.h], kleur });
+  m.draw();
+});
+var greep_mis = false;
+</script>
+</body>
+</html>
