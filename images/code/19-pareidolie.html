@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>pareidolie</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Pareidolie: een gezicht zien in een stopcontact of een wolk. Deze test doet hetzelfde met vlekken: hij gooit er duizenden
+// neer en houdt alleen degene die een beetje meer op de foto lijken. En hij zoekt vooral waar jij kijkt.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const beelden = ["gezicht.jpg", "masker.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg"];
+const klein = document.createElement("canvas"), k = klein.getContext("2d", { willReadFrequently: true });
+let W = 2, H = 2, doel = null, nu = null, img = null, nr = 0, vlekken = 0, gemist = 0, scherp = 0.5;
+const r = (a, b) => a + Math.random() * (b - a), norm = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+
+function snij() {
+  const i = img.naturalWidth || img.width, j = img.naturalHeight || img.height, f = Math.max(W / i, H / j);
+  k.drawImage(img, (W - i * f) / 2, (H - j * f) / 2, i * f, j * f);
+  try { doel = k.getImageData(0, 0, W, H).data; } catch { doel = new Uint8ClampedArray(W * H * 4).fill(120); } // direct vanuit de map geopend
+}
+function leeg() {
+  const s = Math.sqrt((Kit.tile ? 9000 : 16000) / (c.w * c.h));
+  W = klein.width = Math.max(8, Math.round(c.w * s));
+  H = klein.height = Math.max(8, Math.round(c.h * s));
+  nu = new Uint8ClampedArray(W * H * 4);
+  vlekken = 0;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  if (img) snij();
+}
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr, x = await Kit.image(beelden[n]);
+  if (n !== nr) return;
+  img = x;
+  vlekken = 0; // niet wissen: het nieuwe gezicht groeit uit het oude
+  snij();
+  Kit.kick();
+}
+c.onresize = leeg;
+leeg();
+toon(0);
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("hij zoekt een gezicht, vooral waar jij kijkt — klik voor een ander");
+Kit.schuif("fijn", 0, 1, scherp, v => (scherp = v));
+Kit.knop("vergeten", leeg);
+
+// loop langs alle pixels van een schuine ellips
+function over(v, f) {
+  const cs = Math.cos(v.h), sn = Math.sin(v.h), ex = Math.sqrt((v.a * cs) ** 2 + (v.b * sn) ** 2), ey = Math.sqrt((v.a * sn) ** 2 + (v.b * cs) ** 2);
+  const x0 = Math.max(0, Math.floor(v.x - ex)), x1 = Math.min(W - 1, Math.ceil(v.x + ex)), y0 = Math.max(0, Math.floor(v.y - ey)), y1 = Math.min(H - 1, Math.ceil(v.y + ey));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const dx = x + 0.5 - v.x, dy = y + 0.5 - v.y, p = (dx * cs + dy * sn) / v.a, q = (dy * cs - dx * sn) / v.b;
+    if (p * p + q * q <= 1) f((y * W + x) * 4);
+  }
+}
+const A = 0.72;
+// hoeveel beter wordt het met deze vlek? (de beste kleur rekenen we meteen uit)
+function winst(v) {
+  let n = 0, R = 0, G = 0, B = 0;
+  over(v, i => { n++; R += (doel[i] - nu[i] * (1 - A)) / A; G += (doel[i + 1] - nu[i + 1] * (1 - A)) / A; B += (doel[i + 2] - nu[i + 2] * (1 - A)) / A; });
+  if (!n) return -1;
+  const kl = v.kl = [R / n, G / n, B / n].map(x => Math.max(0, Math.min(255, x)));
+  let w = 0;
+  over(v, i => { for (let j = 0; j < 3; j++) { const o = doel[i + j] - nu[i + j], m = doel[i + j] - (nu[i + j] * (1 - A) + kl[j] * A); w += o * o - m * m; } });
+  return w;
+}
+function probeer() {
+  const p = Kit.pointer, kijkt = Math.random() < 0.72, groot = Math.max(1.1, Math.min(W, H) * 0.3 * Math.pow(1 + vlekken / (40 + scherp * 30), -0.62) * (kijkt ? 0.75 : 1.1));
+  let best = null, bw = 0;
+  for (let i = 0; i < 14; i++) {
+    const v = { x: kijkt ? p.x * W + norm() * W * 0.24 : r(0, W), y: kijkt ? p.y * H + norm() * H * 0.24 : r(0, H), a: groot * r(0.4, 1.6), b: groot * r(0.25, 0.9), h: r(0, 3.14) }, w = winst(v);
+    if (w > bw) { bw = w; best = v; }
+  }
+  for (let i = 0; best && i < 14; i++) { // de beste nog een beetje bijschaven
+    const s = groot * 0.5, v = { x: best.x + norm() * s, y: best.y + norm() * s, a: Math.max(0.8, best.a + norm() * s), b: Math.max(0.8, best.b + norm() * s), h: best.h + norm() * 0.6 }, w = winst(v);
+    if (w > bw) { bw = w; best = v; }
+  }
+  if (!best) return;
+  const kl = best.kl;
+  over(best, i => { for (let j = 0; j < 3; j++) nu[i + j] = nu[i + j] * (1 - A) + kl[j] * A; });
+  vlekken++;
+  const f = c.w / W;
+  g.fillStyle = `rgba(${kl.map(Math.round).join()},${A})`;
+  g.beginPath();
+  g.ellipse(best.x * f, best.y * c.h / H, best.a * f, best.b * f, best.h, 0, 7);
+  g.fill();
+}
+let wacht = 16;
+Kit.loop((t, dt) => {
+  if (!doel) return;
+  if (!Kit.pointer.real && !Kit.calm && (wacht -= dt) < 0) { wacht = 16; toon(nr + 1); }
+  const eind = performance.now() + (Kit.tile ? 2.5 : 8);
+  for (let i = 0; i < (Kit.tile ? 3 : 8) && performance.now() < eind; i++) probeer();
+});
+</script>
+</body>
+</html>

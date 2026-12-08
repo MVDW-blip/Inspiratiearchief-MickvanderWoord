@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Zestien effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Twintig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1191,7 +1191,11 @@ window.COLLECTIONS = [
       "13-slijmzwam.html",
       "14-leesbril.html",
       "15-schemering.html",
-      "16-smelt.html"
+      "16-smelt.html",
+      "17-lawine.html",
+      "18-lichtval.html",
+      "19-pareidolie.html",
+      "20-snaren.html"
     ],
     "links": [
       {
@@ -1253,6 +1257,26 @@ window.COLLECTIONS = [
         "title": "Kim Asendorf → smelt",
         "url": "https://kimasendorf.com/",
         "image": "images/links/kim-asendorf.jpg"
+      },
+      {
+        "title": "Erik Kessels → lawine",
+        "url": "https://www.erikkessels.com/24hrs-in-photos",
+        "image": "images/links/erik-kessels-24hrs.jpg"
+      },
+      {
+        "title": "Olafur Eliasson → lichtval",
+        "url": "https://olafureliasson.net/artwork/the-light-setup-2005/",
+        "image": "images/links/olafur-eliasson-light-setup.jpg"
+      },
+      {
+        "title": "Pareidolie → pareidolie",
+        "url": "https://nl.wikipedia.org/wiki/Pareidolie",
+        "image": "images/links/pareidolie.jpg"
+      },
+      {
+        "title": "Alexander Chen, MTA.ME → snaren",
+        "url": "https://mta.me/",
+        "image": "images/links/mta-me.jpg"
       }
     ]
   }

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lawine</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+</head>
+<body>
+<script>
+// Naar 24 Hrs in Photos van Erik Kessels, die een zaal vol stortte met alle foto's van één dag. Hier is het dit archief.
+// Elke foto valt, schuift naar beneden als de berg te steil wordt, en blijft dan liggen.
+const { gl, c, program, use, into, atlas } = Kit.webgl({ max: 1.5, depth: true, antialias: true });
+const N = Kit.tile ? 1100 : Kit.touch ? 1800 : 4200, G = 56, RUIM = 4, CEL = RUIM / G, DIK = Kit.tile ? 0.017 : 0.0072, STEIL = CEL * 0.72;
+const hoog = new Float32Array(G * G), data = new Float32Array(N * 8);
+const r = (a, b) => a + Math.random() * (b - a);
+const kaart = [];
+const vak = v => Math.max(1, Math.min(G - 2, Math.floor((v + RUIM / 2) / CEL)));
+
+const prog = program(`
+  in vec2 q; in vec3 n, w; flat in float laag; out vec4 uit; uniform sampler2DArray s;
+  void main() {
+    bool voor = gl_FrontFacing;
+    vec3 k = voor ? texture(s, vec3(q, laag)).rgb : vec3(0.6);       // de achterkant is wit fotopapier
+    vec2 rand = min(q, 1.0 - q);
+    if (voor && min(rand.x, rand.y) < 0.035) k = vec3(0.93);
+    vec3 m = normalize(voor ? n : -n);
+    float l = 0.5 + 0.72 * max(dot(m, normalize(vec3(-0.45, 0.85, 0.4))), 0.0);
+    l *= 0.62 + 0.38 * smoothstep(-0.05, 0.6, w.y);                     // onderin de berg is het donker
+    uit = vec4(k * l * smoothstep(3.1, 1.3, length(w.xz)), 1.0);
+  }`, `
+  layout(location = 0) in vec4 a; layout(location = 1) in vec4 b; uniform vec4 oog; uniform float asp; uniform float maat;
+  out vec2 q; out vec3 n, w; flat out float laag;
+  mat2 dr(float h) { return mat2(cos(h), sin(h), -sin(h), cos(h)); }
+  vec3 draai(vec3 p) { p.yz = dr(b.y) * p.yz; p.xy = dr(b.z) * p.xy; p.xz = dr(b.x) * p.xz; return p; }
+  void main() {
+    q = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    vec3 p = draai(vec3(q.x - 0.5, 0.0, 0.5 - q.y) * b.w * maat);
+    n = draai(vec3(0, 1, 0)); w = a.xyz + p; laag = a.w;
+    vec3 v = w - vec3(0.0, 0.42, 0.0);
+    v.xz = dr(oog.x) * v.xz; v.yz = dr(oog.y) * v.yz; v.z -= oog.z;
+    float f = 2.1 * min(1.0, asp * 1.15);
+    gl_Position = vec4(v.x * f / asp, v.y * f, (-v.z - 0.4) * 1.02 - 0.2, -v.z);
+  }`);
+const vao = gl.createVertexArray(), buf = gl.createBuffer();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+[0, 1].forEach(i => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); });
+gl.bindVertexArray(null);
+
+// een kaart die ligt maakt de berg hoger, een kaart die opvliegt weer lager
+function leg(k, d) {
+  const i = vak(k.x), j = vak(k.z);
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const n = (j + y) * G + i + x; hoog[n] = Math.max(0, hoog[n] + d * (x || y ? DIK : DIK * 1.6)); }
+}
+function nieuw(k, x, z) {
+  Object.assign(k, { x: x + r(-0.22, 0.22), y: r(2.1, 2.9), z: z + r(-0.22, 0.22), vx: r(-0.25, 0.25), vy: -0.6, vz: r(-0.25, 0.25), ry: r(0, 6.28), rx: r(-1, 1), rz: r(-0.6, 0.6), sx: r(-2.4, 2.4), sz: r(-1.5, 1.5), ligt: false, beeld: Math.floor(r(0, window.ATLAS.n)), m: r(0.75, 1.15) });
+}
+let lagen = null, oudste = 0, rest = 0, stort = 0, sx = 0, sz = 0, hoek = 0.4, houd = 0, knal = 0;
+atlas().then(x => { lagen = x; Kit.kick(); });
+
+// de berg op: hoe ver is de muis van het midden, gezien vanaf de camera
+const oog = [0, 0.52, 3.15];
+function raak(p) {
+  const asp = c.w / c.h, f = 2.1 * Math.min(1, asp * 1.15), dx = (p.x * 2 - 1) * asp / f, dy = (1 - p.y * 2) / f;
+  const cy = Math.cos(-oog[1]), sy = Math.sin(-oog[1]), cx = Math.cos(-oog[0]), sx_ = Math.sin(-oog[0]);
+  const t = (X, Y, Z) => { const y = Y * cy - Z * sy, z = Y * sy + Z * cy; return [X * cx - z * sx_, y, X * sx_ + z * cx]; };
+  const o = t(0, 0, oog[2]), d = t(dx, dy, -1);
+  let best = null;
+  for (let s = 1; s < 7; s += 0.04) { // langs de straal lopen tot we de berg raken
+    const x = o[0] + d[0] * s, y = o[1] + 0.42 + d[1] * s, z = o[2] + d[2] * s;
+    best = [x, z];
+    if (y < (Math.abs(x) < RUIM / 2 && Math.abs(z) < RUIM / 2 ? hoog[vak(z) * G + vak(x)] : 0)) break;
+  }
+  const l = Math.hypot(...best), m = Math.min(1, 1.3 / l);
+  return [best[0] * m, best[1] * m];
+}
+function blaas(x, z, R, kracht) {
+  kaart.forEach(k => {
+    const dx = k.x - x, dz = k.z - z, d = Math.hypot(dx, dz);
+    if (d > R || (k.y < 0.02 && Math.random() < 0.3)) return;
+    if (k.ligt) leg(k, -1);
+    const f = (1 - d / R) * kracht;
+    Object.assign(k, { ligt: false, vx: k.vx * 0.3 + dx / (d + 0.05) * f * r(0.3, 0.9), vz: k.vz * 0.3 + dz / (d + 0.05) * f * r(0.3, 0.9), vy: f * r(0.7, 1.7), sx: r(-9, 9), sz: r(-9, 9) });
+  });
+}
+Kit.onTap(p => blaas(...raak(p), 0.75, 2.6));
+Kit.hint("beweeg: daar storten de foto's — klik om ze op te blazen — houd ingedrukt om te blijven blazen");
+Kit.knop("alles de lucht in", () => blaas(0, 0, 3, 5));
+
+function val(dt) {
+  for (const k of kaart) {
+    if (k.ligt) continue;
+    k.vy -= 4.2 * dt;
+    const rem = Math.exp(-dt * 1.5);                                   // papier valt langzaam en dwarrelt
+    k.vx = (k.vx + Math.sin(k.ry * 3 + k.y * 5) * dt * 1.1) * rem;
+    k.vz = (k.vz + Math.cos(k.ry * 5 + k.y * 4) * dt * 1.1) * rem;
+    k.vy *= Math.exp(-dt * 1.1);
+    k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt;
+    k.rx += k.sx * dt; k.rz += k.sz * dt;
+    const g = RUIM / 2 - CEL * 2;
+    k.x = Math.max(-g, Math.min(g, k.x));
+    k.z = Math.max(-g, Math.min(g, k.z));
+    const i = vak(k.x), j = vak(k.z), n = j * G + i, h = hoog[n];
+    if (k.y > h + 0.02 || k.vy > 0) continue;
+    // geland: is het hier te steil, dan glijdt hij naar het laagste vakje ernaast
+    let laag = n, min = h;
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const q = n + y * G + x; if (hoog[q] < min) { min = hoog[q]; laag = q; } }
+    k.y = h + 0.02;
+    k.vy = 0;
+    if (h - min > STEIL) {
+      const dx = laag % G - i, dz = Math.floor(laag / G) - j, v = 1.5;
+      k.vx = dx * v + r(-0.3, 0.3); k.vz = dz * v + r(-0.3, 0.3); k.vy = -0.2;
+      k.sx *= 0.8; k.sz *= 0.8;
+      continue;
+    }
+    // blijven liggen, schuin op de helling
+    k.ligt = true;
+    k.y = h + r(0, 0.03);
+    const hx = (hoog[n + 1] - hoog[n - 1]) / (2 * CEL), hz = (hoog[n + G] - hoog[n - G]) / (2 * CEL), om = Math.cos(k.ry), w = Math.sin(k.ry), kop = Math.random() < 0.07 ? Math.PI : 0;
+    k.rx = kop - Math.atan(hz * om + hx * w) * 0.8 + r(-0.32, 0.32);
+    k.rz = Math.atan(hx * om - hz * w) * 0.8 + r(-0.32, 0.32);
+    leg(k, 1);
+  }
+}
+// begin met een berg die er al ligt
+for (let i = 0; i < N * 0.6; i++) { const k = {}; nieuw(k, r(-0.5, 0.5), r(-0.5, 0.5)); kaart.push(k); if (i % 8 === 0) for (let s = 0; s < 3; s++) val(1 / 30); }
+for (let s = 0; s < 70; s++) val(1 / 30);
+
+Kit.loop((t, dt) => {
+  if (!lagen) return;
+  const p = Kit.pointer;
+  hoek += dt * (Kit.calm ? 0 : 0.07);
+  oog[0] = hoek + (p.x - 0.5) * 0.5;
+  oog[1] = 0.5 + (p.y - 0.5) * 0.25;
+  const [x, z] = raak(p), k = 1 - Math.exp(-dt * 4);
+  sx += (x - sx) * k;
+  sz += (z - sz) * k;
+  houd = p.down ? houd + dt : 0;
+  if (houd > 0.25 && (knal -= dt) < 0) { knal = 0.07; blaas(x, z, 0.5, 2.2); }
+  stort += dt * (Kit.calm ? 6 : kaart.length < N ? (Kit.tile ? 55 : 130) : (Kit.tile ? 14 : 45));
+  for (; stort > 1; stort--) {
+    let q;
+    if (kaart.length < N) kaart.push(q = {});
+    else { q = kaart[oudste = (oudste + 1) % N]; if (!q.ligt) continue; leg(q, -1); }
+    nieuw(q, sx, sz);
+  }
+  rest = Math.min(rest + dt, 0.05);
+  for (; rest > 0; rest -= 1 / 60) val(1 / 60);
+  kaart.forEach((q, i) => data.set([q.x, q.y, q.z, q.beeld, q.ry, q.rx, q.rz, q.m], i * 8));
+  into(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, kaart.length * 8);
+  use(prog, { s: lagen, oog: [...oog, 0], asp: c.w / c.h, maat: Kit.tile ? 0.27 : 0.2 });
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, kaart.length);
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

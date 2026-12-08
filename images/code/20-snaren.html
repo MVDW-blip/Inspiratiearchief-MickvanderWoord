@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>snaren</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een foto als muziekinstrument. Elke lijn is een echte snaar: lichte plekken duwen hem omhoog, je muis laat hem trillen.
+// Het geluid gaat pas aan als je op de knop drukt; elke toon wordt ter plekke uitgerekend (Karplus-Strong).
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const beelden = ["koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg", "gezicht.jpg"], P = Kit.tile ? 110 : 220, L = Kit.tile ? 54 : 84, KL = 40;
+const rust = new Float32Array(L * P), doel = new Float32Array(L * P), u = new Float32Array(L * P), v = new Float32Array(L * P);
+const kl = Array.from({ length: L }, () => Array.from({ length: KL }, () => [0, 0, 0])), klDoel = kl.map(x => x.map(y => [...y]));
+let img = null, nr = 0, hoogte = 1;
+const klein = document.createElement("canvas"), q = klein.getContext("2d", { willReadFrequently: true });
+
+function snij() {
+  if (!img) return;
+  klein.width = P;
+  klein.height = L;
+  const i = img.naturalWidth || img.width, j = img.naturalHeight || img.height, a = c.w / c.h, s = a > i / j ? [i, i / a] : [j * a, j];
+  q.drawImage(img, (i - s[0]) / 2, (j - s[1]) / 2, s[0], s[1], 0, 0, P, L);
+  let d;
+  try { d = q.getImageData(0, 0, P, L).data; } catch { d = new Uint8ClampedArray(P * L * 4).map((_, n) => 128 + 100 * Math.sin(n / 90)); } // direct vanuit de map geopend
+  const h = (y, x) => { const n = (y * P + Math.max(0, Math.min(P - 1, x))) * 4; return (d[n] * 0.3 + d[n + 1] * 0.6 + d[n + 2] * 0.1) / 255; };
+  let lo = 1, hi = 0;
+  for (let y = 0; y < L; y++) for (let x = 0; x < P; x++) { const w = h(y, x); lo = Math.min(lo, w); hi = Math.max(hi, w); }
+  for (let y = 0; y < L; y++) for (let x = 0; x < P; x++) {
+    const rand = Math.min(1, Math.min(x, P - 1 - x) / (P * 0.07));
+    // hoogte = hoe licht het is, en vooral: lichter of donkerder dan eromheen (dat maakt een gezicht herkenbaar)
+    let om = 0, n = 0;
+    for (let b = -6; b <= 6; b += 2) for (let a = -14; a <= 14; a += 4) { om += h(Math.max(0, Math.min(L - 1, y + b)), x + a); n++; }
+    const w = (h(y, x - 1) + 2 * h(y, x) + h(y, x + 1)) / 4;
+    doel[y * P + x] = Math.max(-0.4, Math.min(1.4, (w - lo) / (hi - lo + 0.01) * 0.45 + (w - om / n) * 3.2 + 0.2)) * rand * rand * (3 - 2 * rand);
+  }
+  klDoel.forEach((rij, y) => rij.forEach((z, n) => { // de kleur van de foto; hoge stukken vangen meer licht
+    const x = Math.round(n / (KL - 1) * (P - 1)), o = (y * P + x) * 4, m = Math.max(d[o], d[o + 1], d[o + 2], 40), f = (115 + 165 * Math.max(0, Math.min(1, doel[y * P + x]))) / m;
+    for (let b = 0; b < 3; b++) z[b] = Math.min(255, d[o + b] * f);
+  }));
+}
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr, x = await Kit.image(beelden[n]);
+  if (n !== nr) return;
+  img = x;
+  snij();
+  Kit.kick();
+}
+c.onresize = snij;
+toon(0);
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("strijk over de snaren — klik voor een andere foto");
+
+/* ---------- geluid ---------- */
+let ac = null, uitgang = null, aan = false, stemmen = 0;
+const tonen = {}, ladder = [0, 3, 5, 7, 10]; // pentatonisch: klinkt altijd samen
+function toon_(y) { // Karplus-Strong: een tik ruis die rondloopt en steeds zachter wordt
+  const trap = Math.round((1 - y / (L - 1)) * 22);
+  if (tonen[trap]) return tonen[trap];
+  const f = 65.4 * Math.pow(2, Math.floor(trap / 5) + ladder[trap % 5] / 12), sr = ac.sampleRate, n = Math.round(sr / f), b = ac.createBuffer(1, Math.round(sr * 2.4), sr), d = b.getChannelData(0);
+  const lus = Float32Array.from({ length: n }, () => Math.random() * 2 - 1);
+  let vorig = 0;
+  for (let i = 0; i < d.length; i++) { const j = i % n, w = (lus[j] + lus[(j + 1) % n]) * 0.5 * 0.9965; lus[j] = w; vorig += (w - vorig) * 0.55; d[i] = vorig * Math.min(1, (d.length - i) / 6000); }
+  return (tonen[trap] = b);
+}
+function speel(y, hard, pan) {
+  if (!aan || !ac || stemmen > 18) return;
+  const s = ac.createBufferSource(), v_ = ac.createGain(), links = ac.createStereoPanner();
+  s.buffer = toon_(y);
+  v_.gain.value = Math.min(0.5, hard);
+  links.pan.value = pan * 1.4 - 0.7;
+  s.connect(v_).connect(links).connect(uitgang);
+  s.onended = () => { stemmen--; s.disconnect(); v_.disconnect(); links.disconnect(); };
+  stemmen++;
+  s.start();
+}
+Kit.knop("geluid aan", b => {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    uitgang = ac.createDynamicsCompressor();
+    const zacht = ac.createGain();
+    zacht.gain.value = 0.7;
+    uitgang.connect(zacht).connect(ac.destination);
+  }
+  aan = !aan;
+  if (aan) ac.resume();
+  else ac.suspend();
+  b.textContent = aan ? "geluid uit" : "geluid aan";
+});
+document.addEventListener("visibilitychange", () => { if (ac && aan) document.hidden ? ac.suspend() : ac.resume(); });
+
+/* ---------- snaren ---------- */
+const basis = y => (0.13 + 0.83 * y / (L - 1)) * c.h;
+let oy = null, ox = 0;
+function tik(y, x, d) { // een zetje op één plek
+  for (let i = 2; i < P - 2; i++) { const a = (i - x) / (P * 0.022); v[y * P + i] += d * Math.exp(-a * a); }
+}
+Kit.loop((t, dt) => {
+  if (!img) return;
+  const p = Kit.pointer, my = p.y * c.h, mx = p.x * (P - 1), kk = 1 - Math.exp(-dt * 3.5);
+  hoogte = c.h * 0.07;
+  for (let i = 0; i < rust.length; i++) rust[i] += (doel[i] - rust[i]) * kk;
+  kl.forEach((rij, y) => rij.forEach((z, n) => { for (let b = 0; b < 3; b++) z[b] += (klDoel[y][n][b] - z[b]) * kk; }));
+  // welke snaren zijn we deze keer gepasseerd?
+  if (oy !== null) for (let y = 0; y < L; y++) {
+    const x = Math.round(Math.max(0, Math.min(P - 1, mx))), hier = basis(y) - rust[y * P + x] * hoogte;
+    if ((oy < hier) === (my < hier)) continue;
+    const d = Math.max(-1, Math.min(1, (my - oy) / (c.h * 0.03)));
+    tik(y, x, d * 420);
+    if (p.real) speel(y, 0.07 + Math.abs(d) * 0.22, p.x);
+  }
+  oy = my;
+  ox = mx;
+  // de trilling loopt langs de snaar en kaatst aan het eind terug
+  for (let s = 0; s < 4; s++) {
+    const h = Math.min(dt, 0.03) / 4, sn = 3600 * (P / 220) * (P / 220) * 4, rem = Math.exp(-h * 1.7);
+    for (let y = 0; y < L; y++) {
+      const o = y * P;
+      for (let x = 1; x < P - 1; x++) v[o + x] = (v[o + x] + Math.min(sn, 0.2 / (h * h)) * (u[o + x - 1] + u[o + x + 1] - 2 * u[o + x]) * h - u[o + x] * 60 * h) * rem;
+      for (let x = 1; x < P - 1; x++) u[o + x] += v[o + x] * h;
+    }
+  }
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  g.lineWidth = Math.max(1, c.dpr * (Kit.tile ? 1.1 : 1.5));
+  g.lineJoin = "round";
+  const f = c.h / 900;
+  for (let y = 0; y < L; y++) {
+    const b = basis(y), l = g.createLinearGradient(0, 0, c.w, 0);
+    kl[y].forEach((z, n) => l.addColorStop(n / (KL - 1), `rgb(${z[0] | 0},${z[1] | 0},${z[2] | 0})`));
+    g.beginPath();
+    for (let x = 0; x < P; x++) g.lineTo(x / (P - 1) * c.w, b - rust[y * P + x] * hoogte + Math.max(-60, Math.min(60, u[y * P + x])) * f);
+    g.strokeStyle = l;
+    g.save();
+    g.lineTo(c.w, b + hoogte);
+    g.lineTo(0, b + hoogte);
+    g.fill(); // zwart: wat erachter zit verdwijnt
+    g.restore();
+    g.beginPath();
+    for (let x = 0; x < P; x++) g.lineTo(x / (P - 1) * c.w, b - rust[y * P + x] * hoogte + Math.max(-60, Math.min(60, u[y * P + x])) * f);
+    g.stroke();
+  }
+});
+</script>
+</body>
+</html>

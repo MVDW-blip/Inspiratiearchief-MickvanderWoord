@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lichtval</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Echt licht, bij The light setup van Olafur Eliasson. Elke pixel kijkt alle kanten op: ziet hij een lamp, dan wordt hij licht;
+// ziet hij een muur, dan krijgt hij wat kleur van die muur. Zo ontstaan vanzelf zachte schaduwen en gekleurd strooilicht.
+const { gl, c, program, draw, pair, target, texture } = Kit.webgl({ max: 1 });
+const STRALEN = Kit.tile || Kit.touch ? 10 : 16;
+let verf, ver, licht, W, H, vuil = true;
+
+// wat er staat: rgb = kleur, a = 0 leeg, 0.5 muur, 1 lamp
+const zet = program(`uniform sampler2D s; void main() { vec4 m = texture(s, uv); float a = m.a; uit = vec4(a > 0.01 ? m.rgb / max(a, 0.01) : vec3(0.0), a > 0.5 ? 0.5 : 0.0); }`);
+const kwast = program(`
+  uniform sampler2D s; uniform vec2 a, b; uniform vec3 kleur; uniform float asp, dik, gum;
+  void main() {
+    vec2 p = uv * vec2(asp, 1.0), pa = p - a, ba = b - a;
+    float d = length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-9), 0.0, 1.0));
+    vec4 m = texture(s, uv);
+    if (d < dik) m = gum > 0.5 ? vec4(0.0) : vec4(kleur, 1.0);
+    uit = m;
+  }`);
+// springvloed: elke pixel leert in een paar sprongen waar het dichtstbijzijnde ding is
+const zaai = program(`uniform sampler2D s; void main() { uit = texture(s, uv).a > 0.25 ? vec4(uv, 0.0, 1.0) : vec4(-9.0, -9.0, 0.0, 1.0); }`);
+const sprong = program(`
+  uniform sampler2D s; uniform vec2 stap; uniform float asp;
+  void main() {
+    vec2 best = vec2(-9.0); float d = 1e9;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 q = texture(s, uv + vec2(x, y) * stap).xy;
+      if (q.x < -1.0) continue;
+      vec2 e = (q - uv) * vec2(asp, 1.0); float l = dot(e, e);
+      if (l < d) { d = l; best = q; }
+    }
+    uit = vec4(best, d > 1e8 ? 2.0 : sqrt(d), 1.0);
+  }`);
+const straal = program(`
+  uniform sampler2D verf, ver, oud; uniform vec2 px; uniform vec3 lamp, lampkleur; uniform float asp, t, traag;
+  void main() {
+    vec2 a = vec2(asp, 1.0), p0 = uv * a;
+    vec3 som = vec3(0.0);
+    if (texture(verf, uv).a < 0.25) {
+      float ruisje = hash(gl_FragCoord.xy + fract(t * 7.13) * 311.0);
+      for (int i = 0; i < ${STRALEN}; i++) {
+        float h = (float(i) + fract(ruisje + float(i) * 0.618)) * 6.2832 / ${STRALEN}.0;
+        vec2 r = vec2(cos(h), sin(h)), p = p0;
+        for (int k = 0; k < 26; k++) {
+          vec2 u = p / a;
+          if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) break;
+          vec4 q = textureLod(ver, u, 0.0);
+          float L = length(p - lamp.xy) - lamp.z, d = min(q.z, L);
+          if (d < px.y * 1.2) {
+            if (L <= q.z) som += lampkleur;
+            else { vec4 m = textureLod(verf, q.xy, 0.0); som += m.a > 0.75 ? m.rgb * 2.6 : m.rgb * textureLod(oud, (p - r * px.y * 3.0) / a, 0.0).rgb * 0.82; }
+            break;
+          }
+          p += r * max(d, px.y);
+        }
+      }
+      som /= ${STRALEN}.0;
+    }
+    uit = vec4(mix(texture(oud, uv).rgb, som, traag), 1.0);
+  }`);
+const kijk = program(`
+  uniform sampler2D verf, ver, l; uniform vec2 px; uniform vec3 lamp, lampkleur; uniform float asp;
+  void main() {
+    vec3 k = vec3(0.0); float w = 0.0;
+    vec4 m = texture(verf, uv);
+    for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {      // ruis gladstrijken, maar niet door muren heen
+      vec2 q = uv + vec2(x, y) * px * 2.0;
+      float f = exp(-float(x * x + y * y) * 0.16) * step(texture(verf, q).a, 0.25);
+      k += texture(l, q).rgb * f; w += f;
+    }
+    k = w > 0.0 ? k / w : vec3(0.0);
+    float vol = smoothstep(0.2, 0.5, m.a);
+    vec3 muur = m.rgb * (k * 0.9 * step(0.001, w) + 0.012);
+    k = mix(k, m.a > 0.75 ? m.rgb * 1.6 : muur, vol);
+    float d = length(uv * vec2(asp, 1.0) - lamp.xy) - lamp.z;
+    k = mix(k, lampkleur * 1.5 + 1.6, smoothstep(px.y, -px.y, d));
+    k += (hash(gl_FragCoord.xy) - 0.5) * 0.012;
+    uit = vec4(pow(1.0 - exp(-k * 1.35), vec3(0.85)), 1.0);
+  }`);
+
+const decor = document.createElement("canvas");
+function woord() { // de muren: letters, elk in een eigen kleur
+  decor.width = W * 2;
+  decor.height = H * 2;
+  const g = decor.getContext("2d"), kl = ["#f4f4f4", "#ff3b2f", "#f4f4f4", "#2fe46c", "#f4f4f4"], l = [..."LICHT"], staand = W < H * 0.8;
+  const maat = staand ? H * 2 / 6.2 : Math.min(W * 2 / 4.1, H * 0.9);
+  g.font = `900 ${maat}px Inter, "Helvetica Neue", Arial, sans-serif`;
+  g.textBaseline = "middle";
+  g.textAlign = "center";
+  const br = l.map(x => g.measureText(x).width + maat * 0.08), tot = br.reduce((a, b) => a + b, 0);
+  let x = W - tot / 2;
+  l.forEach((s, i) => { g.fillStyle = kl[i]; if (staand) g.fillText(s, W, H * 2 * (i + 0.5 + 0.35) / 5.7); else g.fillText(s, x + br[i] / 2, H); x += br[i]; });
+}
+function maak() {
+  [verf, ver, licht].forEach(x => x && x.free());
+  H = Math.min(c.h, Kit.tile ? 230 : Kit.touch ? 300 : 440);
+  W = Math.round(H * c.w / c.h);
+  verf = pair(W, H, { filter: gl.NEAREST });
+  ver = pair(W, H, { precise: true, filter: gl.NEAREST });
+  licht = pair(W, H);
+  woord();
+  const t = texture(decor, { mip: false });
+  verf.pass(zet, { s: t });
+  gl.deleteTexture(t.tex);
+  vuil = true;
+}
+function meet() {
+  const asp = c.w / c.h;
+  ver.pass(zaai, { s: verf.read });
+  for (let s = Math.pow(2, Math.ceil(Math.log2(Math.max(W, H))) - 1); s >= 1; s /= 2) ver.pass(sprong, { s: ver.read, stap: [s / W, s / H], asp });
+  ver.pass(sprong, { s: ver.read, stap: [1 / W, 1 / H], asp });
+  vuil = false;
+}
+c.onresize = maak;
+maak();
+document.fonts?.ready.then(() => Kit.kick());
+
+const kleuren = [[1, 0.78, 0.5], [0.35, 0.6, 1], [1, 0.25, 0.35], [0.4, 1, 0.6], [0.85, 0.5, 1]];
+let nr = 0, lx = 0.5, ly = 0.5, kl = [...kleuren[0]], vx = null, vy = 0, gum = false, penseel = 0;
+Kit.onTap(() => (nr = (nr + 1) % kleuren.length));
+Kit.hint("je muis is een lamp — teken ingedrukt met licht — klik voor een andere kleur");
+Kit.knop("gum: uit", b => { gum = !gum; b.textContent = "gum: " + (gum ? "aan" : "uit"); });
+Kit.knop("opnieuw", maak);
+let frames = 0;
+Kit.loop((t, dt) => {
+  const asp = c.w / c.h, p = Kit.pointer, k = 1 - Math.exp(-dt * 12);
+  lx += (p.x - lx) * k;
+  ly += (1 - p.y - ly) * k;
+  if (!p.real && !p.down && !Kit.calm) nr = Math.floor(t / 5) % kleuren.length;
+  kl = kl.map((x, i) => x + (kleuren[nr][i] - x) * (1 - Math.exp(-dt * 3)));
+  penseel = p.down ? penseel + dt : 0;
+  if (p.down) {
+    const x = p.x * asp, y = 1 - p.y;
+    if (vx !== null && penseel > 0.12 && Math.hypot(x - vx, y - vy) > 0.002) {
+      verf.pass(kwast, { s: verf.read, a: [vx, vy], b: [x, y], kleur: kleuren[nr], asp, dik: gum ? 0.04 : 0.008, gum: gum ? 1 : 0 });
+      vuil = true;
+      vx = x; vy = y;
+    } else if (vx === null) { vx = x; vy = y; }
+  } else vx = null;
+  if (vuil) meet();
+  const px = [1 / W, 1 / H], lamp = [lx * asp, ly, p.down ? 0.006 : 0.032], lampkleur = kl.map(x => x * (p.down ? 1 : 14));
+  licht.pass(straal, { verf: verf.read, ver: ver.read, oud: licht.read, px, lamp, lampkleur, asp, t: t % 100, traag: frames++ < 8 ? 0.5 : 0.085 });
+  draw(kijk, { verf: verf.read, ver: ver.read, l: licht.read, px, lamp, lampkleur: kl, asp });
+});
+</script>
+</body>
+</html>

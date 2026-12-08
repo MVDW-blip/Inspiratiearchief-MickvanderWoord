@@ -69,7 +69,7 @@ window.Kit = (() => {
   document.addEventListener("contextmenu", e => e.preventDefault());
 
   // de site stuurt door waar de muis is als je over een tegel gaat, en zet tegels op pauze
-  let paused = false, lost = false;
+  let paused = false, lost = false, release = null, away = 0;
   addEventListener("message", e => {
     if (!embedded || e.source !== window.parent || !e.data) return;
     const m = e.data;
@@ -119,7 +119,13 @@ window.Kit = (() => {
   }
   function loop(f) {
     fn = f;
-    new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting; revive(); kick(); }).observe(document.documentElement);
+    new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting;
+      // een tegel die een tijd uit beeld is geeft zijn WebGL-doek terug (een browser heeft er maar zestien)
+      clearTimeout(away);
+      if (!visible && tile && release) away = setTimeout(release, 15000);
+      revive();
+      kick();
+    }).observe(document.documentElement);
     kick();
   }
   document.addEventListener("visibilitychange", kick);
@@ -186,6 +192,8 @@ window.Kit = (() => {
       if (keer < 10) setTimeout(() => { if (visible && !paused) window.name = keer + 1; revive(); }, 500 + Math.random() * 700);
     });
     c.el.addEventListener("webglcontextrestored", () => location.reload());
+
+    release = () => { const x = gl.getExtension("WEBGL_lose_context"); if (x && !visible) x.loseContext(); };
 
     function shader(type, src) {
       const s = gl.createShader(type);
