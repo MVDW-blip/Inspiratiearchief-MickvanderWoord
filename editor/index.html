@@ -34,14 +34,38 @@
       <button class="tool" id="addBtn" title="Nieuwe dag, sectie of pagina"><i>+</i><span id="addLabel">Dag</span></button>
       <button class="tool" id="viewBtn" title="Bekijk deze pagina in je browser"><i>↗</i><span>Bekijk</span></button>
       <button class="tool" id="hideBtn" title="Kolom verbergen (⌘\)"><i>‹</i><span>Verberg</span></button>
+      <button class="tool" id="helpBtn" title="Alle toetsen (?)"><i>?</i><span>Toetsen</span></button>
     </div>
+    <input class="nav-search" id="search" type="search" placeholder="zoek (⌘F)" spellcheck="false" autocomplete="off" aria-label="Zoek in het hele archief">
     <div class="nav-list" id="navList"></div>
+    <label class="nav-size" title="Grootte van de beelden (dubbelklik: terug naar normaal)"><span>▫</span><input id="size" type="range" min="60" max="380" value="220" aria-label="Grootte van de beelden"><span>▣</span></label>
     <div class="nav-status">
       <div id="saveState">Laden…</div>
       <div id="gitState"></div>
     </div>
   </aside>
   <button class="nav-show glass tool" id="showBtn" hidden title="Kolom tonen (⌘\)"><i>›</i><span>Menu</span></button>
+
+  <!-- wat je kunt doen met de geselecteerde beelden -->
+  <div class="selbar glass" id="selbar" hidden>
+    <b id="selCount"></b>
+    <button id="selLook" title="Spatie">bekijk</button>
+    <select id="selMove" aria-label="Verplaats naar een andere sectie"></select>
+    <button id="selDel" class="del" title="⌫">haal weg</button>
+    <button id="selNone" title="Esc" aria-label="Selectie opheffen">×</button>
+  </div>
+
+  <!-- groot bekijken -->
+  <div class="look" id="look" hidden>
+    <div id="lookIn"></div>
+    <div class="look-foot">
+      <span id="lookName"></span>
+      <button id="lookPrev" aria-label="Vorige">←</button><button id="lookNext" aria-label="Volgende">→</button>
+      <span id="lookCount"></span>
+      <button id="lookOpen">open in browser ↗</button>
+      <button id="lookClose">sluit ×</button>
+    </div>
+  </div>
 
   <!-- invoegstreep bij het slepen: knippert als een tekstcursor -->
   <div class="caret" id="caret" hidden><i></i></div>

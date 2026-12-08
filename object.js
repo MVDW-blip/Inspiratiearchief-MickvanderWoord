@@ -4,6 +4,7 @@
 // Nieuw object? Voeg een regel toe in objects.js (stl of obj), of gebruik "+ Pagina" in de Archief Editor.
 
 // glass: true maakt een object van glas in plaats van metaal.
+// sway: true laat het wiegen in plaats van ronddraaien (voor iets dat je moet kunnen lezen).
 
 // Gewoon script (geen module), zodat het ook werkt als je index.html direct vanuit de map opent.
 (async () => {
@@ -12,11 +13,14 @@ const { STLLoader } = await import("three/addons/loaders/STLLoader.js");
 const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js");
 const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
 
-const SIZE = 220;    // grootte van een object op het scherm (px)
+const here = document.body.dataset.page;
+const own = here !== "index"; // op een andere pagina dan de index zweeft alleen het eigen object van die pagina
+// grootte van een object op het scherm (px); op een telefoon kleiner, anders zitten ze in de weg
+const SIZE = Math.round(Math.min(own ? 170 : 220, Math.max(own ? 90 : 120, Math.min(innerWidth, innerHeight) * 0.3)));
 const SPEED = 1.6;   // drijfsnelheid (px per frame)
 
 // de lijst staat in objects.js (ook aan te passen in de Archief Editor)
-const OBJECTS = window.OBJECTS || [];
+const OBJECTS = (window.OBJECTS || []).filter(o => !own || o.link === here + ".html");
 
 // Model laden. Stl: online via het bestand, direct vanuit de map via de kopie in .stl.js
 async function loadBuffer(o) {
@@ -112,7 +116,14 @@ function makeFloater(o, i) {
   box.className = "object3d";
   box.href = o.link;
   box.setAttribute("aria-label", o.label);
-  box.innerHTML = `<span class="object3d-label">${o.label}</span>`;
+  box.style.width = box.style.height = SIZE + "px";
+  box.innerHTML = `<span class="object3d-label">${own ? "verras me" : o.label}</span>`;
+  // op de eigen pagina: een klik opent een willekeurige test
+  if (own) box.addEventListener("click", e => {
+    e.preventDefault();
+    const tiles = document.querySelectorAll(".cell-img:has(> iframe)");
+    if (tiles.length) tiles[Math.floor(Math.random() * tiles.length)].click();
+  });
   document.body.appendChild(box);
 
   /* ---------- Scene ---------- */
@@ -196,7 +207,7 @@ function makeFloater(o, i) {
   }).catch(err => console.warn("3D-object niet geladen:", o.model, err));
 
   const f = {
-    box, renderer, scene, camera, pivot, hover: false,
+    box, renderer, scene, camera, pivot, hover: false, sway: !!o.sway, swayT: 0,
     x: innerWidth * o.start[0], y: innerHeight * o.start[1],
     vx: i % 2 ? -SPEED : SPEED, vy: -SPEED * 0.7,
   };
@@ -273,8 +284,13 @@ function frame() {
     f.box.style.transform = `translate(${f.x}px, ${f.y}px)`;
     // draaien: rustig, sneller als je erover beweegt
     const spin = (f.hover ? 0.035 : 0.008) * dt;
-    f.pivot.rotation.y += spin;
-    f.pivot.rotation.x += spin * 0.45;
+    if (f.sway) { // wiegen: je ziet altijd de voorkant
+      f.swayT += spin;
+      f.pivot.rotation.set(Math.sin(f.swayT * 1.3) * 0.28, Math.sin(f.swayT * 2) * 0.75, Math.sin(f.swayT * 0.9) * 0.12);
+    } else {
+      f.pivot.rotation.y += spin;
+      f.pivot.rotation.x += spin * 0.45;
+    }
     f.renderer.render(f.scene, f.camera);
   });
   requestAnimationFrame(frame);

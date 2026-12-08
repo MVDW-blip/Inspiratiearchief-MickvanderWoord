@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vrije val</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+</head>
+<body>
+<script>
+// Vallen door het archief, bij dag 6 (Hito Steyerl, In Free Fall: zonder horizon weet je niet meer of je valt).
+// Er staat geen enkel 3D-model in: elke pixel rekent uit welke muur hij raakt.
+const { c, program, draw, atlas } = Kit.webgl({ max: 1.5 });
+const prog = program(`
+  uniform sampler2DArray s; uniform vec2 doek, muis; uniform float z, rol, snel, n; uniform vec3 mist;
+  vec2 straal(vec2 d, float di) {
+    float tw = rol + di * 0.085;
+    return mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * (d - muis * min(di, di * di / 0.6) * 0.011);
+  }
+  float raakt(vec2 d, float di) { vec2 q = abs(straal(d, di)) * di; return max(q.x, q.y); }   // 1 of meer: door de muur heen
+  vec3 muur(vec2 d, float extra) {
+    // een vierkante schacht die langzaam draait en buigt
+    float a = 0.0, di = 0.22;
+    for (int i = 0; i < 22 && raakt(d, di) < 1.0; i++) { a = di; di *= 1.25; }   // steeds een stap verder kijken, tot achter de muur…
+    if (di > 29.0) return mist;
+    for (int i = 0; i < 7; i++) { float m = (a + di) * 0.5; if (raakt(d, m) < 1.0) a = m; else di = m; }  // …en dan precies opzoeken waar hij zit
+    vec2 q = straal(d, di);
+    bool zij = abs(q.x) > abs(q.y);
+    float langs = (zij ? q.y : q.x) * di, kant = zij ? (q.x > 0.0 ? 0.0 : 1.0) : (q.y > 0.0 ? 2.0 : 3.0);
+    vec2 w = vec2((langs * 0.5 + 0.5) * 3.0 + kant * 3.0, (di + z + extra) * 1.5);
+    vec2 vak = floor(w), l = fract(w);
+    if (kant == 1.0 || kant == 2.0) l.x = 1.0 - l.x;
+    float h = hash(vak + 3.7);
+    vec2 g = (l - 0.5) / (0.43 - 0.05 * hash(vak + 9.0)) * 0.5 + 0.5; // leeg tussen de beelden, zoals in het raster
+    float lod = log2(${Kit.atlasMaat}.0 * di * di * 1.15 / min(doek.x, doek.y) * 1.1 + 1.0) - 0.4 + snel * 1.6;
+    vec2 px = vec2(di, di * di) * 3.6 / min(doek.x, doek.y);           // hoe groot een pixel daar is: zachte randen
+    vec2 b = clamp((0.5 - abs(g - 0.5)) / px + 0.5, 0.0, 1.0);
+    float beeld = floor(hash(vak) * n);
+    vec3 k = mix(mist, textureLod(s, vec3(g.x, 1.0 - g.y, beeld), max(lod, 0.0)).rgb, b.x * b.y * step(0.1, h));
+    k *= mix(0.86, 1.0, smoothstep(0.0, 0.14, 1.0 - abs(langs)));     // schaduw in de hoeken
+    return mix(k, mist, 1.0 - exp(-di * di * 0.011));
+  }
+  void main() {
+    vec2 d = (uv - 0.5) * doek / min(doek.x, doek.y) * 2.0;
+    d += muis * 0.32;
+    d *= 1.0 - snel * 0.16 * dot(d, d) * 0.25;
+    float u = snel * 0.22;                                            // hoe harder je valt, hoe meer de kleuren uitrekken
+    vec3 k = vec3(muur(d * (1.0 - u * 0.035), 0.0).r, muur(d, 0.0).g, muur(d * (1.0 + u * 0.035), 0.0).b);
+    uit = vec4(k, 1.0);
+  }`);
+
+let lagen = null, z = 0, rol = 0, snel = 0, mx = 0, my = 0, scroll = 0, donker = 1, doelD = 1;
+atlas().then(a => { lagen = a; Kit.kick(); });
+addEventListener("wheel", e => { e.preventDefault(); scroll = Math.max(-9, Math.min(9, scroll + e.deltaY * 0.02)); Kit.kick(); }, { passive: false });
+Kit.hint("beweeg om te sturen — houd ingedrukt om harder te vallen — scroll om terug omhoog te gaan");
+if (Kit.touch) Kit.knop("omhoog", () => (scroll = -9));
+Kit.knop("dag / nacht", () => (doelD = 1 - doelD));
+Kit.loop((t, dt) => {
+  if (!lagen) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3);
+  mx += ((p.x - 0.5) * 2 - mx) * k;
+  my += ((0.5 - p.y) * 2 - my) * k;
+  snel += ((p.down ? 1 : 0) - snel) * (1 - Math.exp(-dt * 2.2));
+  scroll *= Math.exp(-dt * 2);
+  donker += (doelD - donker) * k;
+  z = (z + ((Kit.calm ? 0.15 : 0.9) + snel * 7 + scroll) * dt) % 4096;
+  rol += (0.1 + mx * 0.35 + snel * 0.6) * dt * (Kit.calm ? 0.2 : 1);
+  const m = 1 - donker;
+  draw(prog, { s: lagen, doek: [c.w, c.h], muis: [mx, my], z, rol, snel, n: lagen.n, mist: [m, m, m] });
+});
+</script>
+</body>
+</html>

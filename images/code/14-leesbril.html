@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>leesbril</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+</head>
+<body>
+<script>
+// Een film die alleen uit letters bestaat, in de lijn van JODI en het ASCII-gereedschap van ertdfgcvb.
+// Het zijn geen losse tekens maar de teksten van dit archief, op volgorde: met de leesbril kun je ze echt lezen.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 });
+const tekst = ((window.COLLECTIONS || []).map(s => [s.title, s.question, s.text].filter(Boolean).join(". ")).join(" — ") || "tussen het dagelijks leven door").replace(/\s+/g, " ").trim().toUpperCase() + " — ";
+const soorten = [...new Set(tekst)].slice(0, 250), RIJ = 16, GW = 64, GH = 96;
+
+// een vel met alle letters: links dun, in het midden gewoon, rechts vet
+const vel = document.createElement("canvas"), rijen = Math.ceil(soorten.length / RIJ);
+vel.width = RIJ * GW * 3;
+vel.height = rijen * GH;
+const g = vel.getContext("2d");
+g.fillStyle = "#000";
+g.fillRect(0, 0, vel.width, vel.height);
+g.fillStyle = "#fff";
+g.textAlign = "center";
+g.textBaseline = "middle";
+[300, 500, 900].forEach((dik, d) => {
+  g.font = `${dik} 82px "SF Mono", Menlo, Consolas, monospace`;
+  soorten.forEach((l, i) => {
+    const x = (i % RIJ + d * RIJ + 0.5) * GW, y = (Math.floor(i / RIJ) + 0.53) * GH;
+    g.save();
+    g.beginPath();
+    g.rect(x - GW / 2, y - GH * 0.53, GW, GH);
+    g.clip();
+    g.fillText(l, x, y, GW);
+    if (dik === 900) { g.lineWidth = 5; g.strokeStyle = "#fff"; g.strokeText(l, x, y, GW); } // niet elke computer heeft een vette letter
+    g.restore();
+  });
+});
+const letters = texture(vel);
+// de tekst zelf, als lange rij nummers
+const TB = 512, TH = Math.ceil(tekst.length / TB), lijst = new Uint8Array(TB * TH);
+for (let i = 0; i < lijst.length; i++) lijst[i] = Math.max(0, soorten.indexOf(tekst[i % tekst.length]));
+const boek = { tex: gl.createTexture() };
+gl.bindTexture(gl.TEXTURE_2D, boek.tex);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, TB, TH, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, lijst);
+[gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+
+const prog = program(`
+  uniform sampler2D s, letters; uniform usampler2D boek; uniform vec2 doek, muis; uniform float asp, beeld, cel, bril, t, klap;
+  void main() {
+    vec2 m = muis * doek, p = uv * doek, d = p - m;
+    float R = min(doek.x, doek.y) * 0.3, r = length(d) / R;
+    float sterk = mix(1.0, 0.3, bril * smoothstep(1.0, 0.15, r));      // in de bril staat alles groter
+    p = m + d * sterk;
+    vec2 maat = vec2(cel, cel * 1.5), vak = floor(p / maat), l = fract(p / maat);
+    float kol = ceil(doek.x / maat.x) + 1.0, rij = floor(doek.y / maat.y) - vak.y;
+    int nr = int(rij * kol + vak.x + floor(t * 3.0)) % ${TB * TH};
+    if (nr < 0) nr += ${TB * TH};
+    int ch = int(texelFetch(boek, ivec2(nr % ${TB}, nr / ${TB}), 0).r);
+    vec2 q = (vak + 0.5) * maat / doek;
+    vec3 f = textureLod(s, cover(q, asp, beeld), 3.0).rgb;
+    float h = dot(f, vec3(0.3, 0.6, 0.1));
+    h = smoothstep(0.04, 0.82, h);
+    float leest = bril * smoothstep(1.0, 0.3, r);
+    float dik = floor(clamp(h * 3.2, 0.0, 2.99));
+    vec2 waar = (vec2(float(ch % ${RIJ}) + dik * ${RIJ}.0, float(ch / ${RIJ}) + 1.0 - l.y) + vec2(l.x, 0.0)) * vec2(${GW}.0, ${GH}.0) / vec2(${vel.width}.0, ${vel.height}.0);
+    float a = textureGrad(letters, vec2(waar.x, 1.0 - waar.y), vec2(${GW}.0 / ${vel.width}.0 / cel * sterk, 0.0), vec2(0.0, ${GH}.0 / ${vel.height}.0 / cel / 1.5 * sterk)).r;
+    vec3 k = f / max(max(f.r, max(f.g, f.b)), 0.2);
+    k = mix(vec3(1.0), k, 0.85) * (0.1 + 1.0 * h);
+    k = mix(k, max(k, vec3(0.62)), leest);
+    float rand = smoothstep(0.035, 0.0, abs(r - 0.98)) * bril;
+    uit = vec4(k * a * 1.15 + rand * 0.07 + klap * a * 0.4, 1.0);
+  }`);
+
+const film = document.createElement("video");
+Object.assign(film, { muted: true, loop: true, playsInline: true, src: "assets/masker.mp4" });
+film.setAttribute("playsinline", "");
+film.play().catch(() => {});
+const beelden = ["film", "gezicht.jpg", "lamp.jpg", "koplamp.jpg", "raam.jpg"], klaar = {};
+let nr = 0, foto = null, cel = 8, klap = 0, bril = 0, mx = 0.5, my = 0.5, klok = 0;
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr;
+  if (n) klaar[n] = klaar[n] || texture(await Kit.image(beelden[n]));
+  if (n === nr) { foto = klaar[n] || null; klap = 1; }
+  Kit.kick();
+}
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("je muis is een leesbril: het zijn de teksten van dit archief — klik voor een ander beeld");
+Kit.schuif("letters", 5, 22, cel, v => (cel = v));
+Kit.loop((t, dt) => {
+  if (!nr) {
+    if (film.paused && film.readyState > 1) film.play().catch(() => {});
+    klok += dt;
+    if (film.readyState > 1 && klok > 1 / 30) { klok = 0; klaar[0] = texture(film, klaar[0] ? { tex: klaar[0].tex } : {}); foto = klaar[0]; }
+  }
+  if (!foto) return;
+  const k = 1 - Math.exp(-dt * 9);
+  mx += (Kit.pointer.x - mx) * k;
+  my += (1 - Kit.pointer.y - my) * k;
+  bril += (1 - bril) * (1 - Math.exp(-dt * 2));
+  klap *= Math.exp(-dt * 5);
+  draw(prog, { s: foto, letters, boek, doek: [c.w, c.h], muis: [mx, my], asp: c.w / c.h, beeld: foto.asp, cel: (Kit.tile ? 5 : cel) * c.dpr, bril, t: Kit.calm ? 0 : t, klap });
+});
+</script>
+</body>
+</html>

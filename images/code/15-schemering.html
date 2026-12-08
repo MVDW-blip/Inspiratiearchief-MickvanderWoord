@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>schemering</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Naar Into Time van Rafaël Rozendaal: een verloop dat zakt als een avondlucht, en elke klik deelt een vlak in tweeën.
+// De kleuren komen niet uit een kiezer maar uit de foto's van dit archief.
+const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
+const bronnen = ["lamp.jpg", "koplamp.jpg", "gezicht.jpg", "raam.jpg", "achterlicht.jpg", "koplamp2.jpg"], palet = [];
+const r = (a, b) => a + Math.random() * (b - a);
+
+// vijf kleuren uit een foto: overal een hapje, de felste eerst
+async function kleuren(naam) {
+  const img = await Kit.image(naam), k = document.createElement("canvas");
+  k.width = k.height = 24;
+  const q = k.getContext("2d");
+  q.drawImage(img, 0, 0, 24, 24);
+  let d;
+  try { d = q.getImageData(0, 0, 24, 24).data; } catch { return [[18, 10, 48], [140, 41, 129], [255, 110, 70], [255, 190, 110], [250, 240, 200]]; } // direct vanuit de map geopend
+  const alle = [];
+  for (let i = 0; i < d.length; i += 4) { const p = [d[i], d[i + 1], d[i + 2]]; alle.push({ p, s: Math.max(...p) - Math.min(...p) }); }
+  alle.sort((a, b) => b.s - a.s);
+  const uit = [];
+  for (const { p } of alle) if (uit.every(u => Math.hypot(u[0] - p[0], u[1] - p[1], u[2] - p[2]) > 58)) { uit.push(p); if (uit.length === 4) break; }
+  while (uit.length < 3) uit.push(alle[Math.floor(alle.length * uit.length / 4)].p);
+  // iets feller, want een gemiddelde is altijd wat dof
+  const fel = uit.map(p => { const m = (p[0] + p[1] + p[2]) / 3; return p.map(x => Math.max(0, Math.min(255, m + (x - m) * 1.55 + 6))); });
+  return [...fel.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]), fel[0].map(x => x * 0.25)];
+}
+Promise.all(bronnen.map(kleuren)).then(p => { palet.push(...p); begin(); Kit.kick(); });
+
+let vlakken = [], laatst = 0;
+// vlak: plek van 0 tot 1 (nu en straks), richting, kleuren, hoe ver het verloop is en hoe snel het gaat
+const vlak = (x, y, w, h, o) => ({ x, y, w, h, n: [x, y, w, h], staand: Math.random() < 0.6, kl: palet[Math.floor(Math.random() * palet.length)], f: Math.random(), v: r(0.05, 0.17) * (Math.random() < 0.5 ? -1 : 1), ...o });
+function begin() { vlakken = [vlak(0, 0, 1, 1, { staand: true, kl: palet[0], v: 0.08 })]; }
+function deel(px, py) {
+  if (!palet.length) return;
+  const b = vlakken.find(q => px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h);
+  if (!b || vlakken.length > 160) return;
+  const breed = b.w * c.w > b.h * c.h, fx = Math.max(0.08, Math.min(0.92, (px - b.x) / b.w)), fy = Math.max(0.08, Math.min(0.92, (py - b.y) / b.h));
+  if (Math.max(b.w * c.w, b.h * c.h) < 26 * c.dpr) return;
+  // het nieuwe stuk schuift vanaf de rand open tot waar je klikte
+  const o = { staand: !b.staand };
+  const nieuw = breed ? vlak(b.x + b.w * fx, b.y, b.w * (1 - fx), b.h, o) : vlak(b.x, b.y + b.h * fy, b.w, b.h * (1 - fy), o);
+  nieuw.n = breed ? [b.x + b.w, b.y, 0, b.h] : [b.x, b.y + b.h, b.w, 0];
+  if (breed) b.w *= fx; else b.h *= fy;
+  vlakken.push(nieuw);
+  Kit.kick();
+}
+Kit.onTap(p => { laatst = 0; deel(p.x, p.y); });
+Kit.hint("klik om een vlak te delen — houd ingedrukt en veeg voor veel tegelijk");
+Kit.knop("opnieuw", () => palet.length && begin());
+
+let afstand = 0, auto = 1.5;
+Kit.loop((t, dt) => {
+  if (!palet.length) return;
+  const p = Kit.pointer;
+  if (p.down) { afstand += Math.hypot(p.dx, p.dy); if (afstand > 0.045) { afstand = 0; deel(p.x, p.y); } }
+  // laat je het met rust, dan deelt het zichzelf, en begint het na een tijd opnieuw
+  if (!p.real && !Kit.calm && (auto -= dt) < 0) {
+    auto = Kit.tile ? r(0.5, 1.3) : r(1, 2.4);
+    if (vlakken.length > 34) begin(); else { const b = vlakken[Math.floor(Math.pow(Math.random(), 1.6) * vlakken.length)]; deel(b.x + b.w * r(0.25, 0.75), b.y + b.h * r(0.25, 0.75)); }
+  }
+  const k = 1 - Math.exp(-dt * 5);
+  vlakken.forEach(b => {
+    [b.x, b.y, b.w, b.h].forEach((z, i) => (b.n[i] += (z - b.n[i]) * k));
+    b.f = (b.f + b.v * dt * (Kit.calm ? 0.2 : 1) + 1) % 1;
+    const x = Math.floor(b.n[0] * c.w), y = Math.floor(b.n[1] * c.h), w = Math.ceil(b.n[2] * c.w) + 1, h = Math.ceil(b.n[3] * c.h) + 1;
+    if (w < 1 || h < 1) return;
+    const l = b.staand ? g.createLinearGradient(0, y, 0, y + h) : g.createLinearGradient(x, 0, x + w, 0), n = b.kl.length;
+    const kleur = u => { // het verloop loopt rond: na de laatste kleur komt de eerste weer
+      const s = ((u % 1) + 1) % 1 * n, i = Math.floor(s) % n, A = b.kl[i], B = b.kl[(i + 1) % n], m = s - Math.floor(s);
+      return `rgb(${A.map((a, j) => Math.round(a + (B[j] - a) * m)).join()})`;
+    };
+    for (let i = 0; i <= 14; i++) l.addColorStop(i / 14, kleur(i / 14 * 0.8 + b.f));
+    g.fillStyle = l;
+    g.fillRect(x, y, w, h);
+  });
+});
+</script>
+</body>
+</html>

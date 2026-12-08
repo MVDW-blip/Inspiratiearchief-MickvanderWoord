@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tijdlaag</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Niet elke plek in dit beeld is even laat. Dicht bij je muis is het nu, verder weg is het een paar seconden geleden.
+// Werkt het best met je eigen gezicht (knop "webcam"); dat beeld blijft in je browser en wordt nergens bewaard.
+const { gl, c, program, draw } = Kit.webgl({ max: 1.5 });
+const LAAG = Kit.tile ? 48 : 90, BW = Kit.tile ? 192 : Kit.touch ? 320 : 512, BH = BW;
+const geheugen = { tex: gl.createTexture(), kind: gl.TEXTURE_2D_ARRAY };
+gl.bindTexture(geheugen.kind, geheugen.tex);
+gl.texStorage3D(geheugen.kind, 1, gl.RGBA8, BW, BH, LAAG);
+[[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
+  .forEach(([k, v]) => gl.texParameteri(geheugen.kind, k, v));
+
+const prog = program(`
+  uniform sampler2DArray s; uniform vec2 muis; uniform float asp, beeld, nu, n, vol, diep, stand, spiegel;
+  vec3 laag(vec2 q, float terug) {                                  // tussen twee herinneringen in
+    float a = floor(terug), f = terug - a;
+    vec3 x = texture(s, vec3(q, mod(nu - a + n * 4.0, n))).rgb, y = texture(s, vec3(q, mod(nu - a - 1.0 + n * 4.0, n))).rgb;
+    return mix(x, y, f);
+  }
+  void main() {
+    vec2 q = cover(uv, asp, beeld);
+    if (spiegel > 0.5) q.x = 1.0 - q.x;
+    vec2 d = (uv - muis) * vec2(asp, 1.0);
+    float w = length(d) * 0.95;
+    if (stand > 1.5) w = fract(atan(d.y, d.x) / 6.2832 + length(d) * 0.4);
+    else if (stand > 0.5) w = abs(uv.y - muis.y) * 1.5;
+    float terug = clamp(w, 0.0, 1.0) * diep * max(vol - 2.0, 0.0);
+    // elke kleur komt uit een iets ander moment
+    float r = min(diep * 1.1 * w, max(vol - 3.0, 0.0));
+    uit = vec4(laag(q, min(terug + r, vol)).r, laag(q, terug).g, laag(q, max(terug - r, 0.0)).b, 1.0);
+  }`);
+
+const film = document.createElement("video");
+Object.assign(film, { muted: true, loop: true, playsInline: true, src: "assets/masker.mp4" });
+film.setAttribute("playsinline", "");
+film.play().catch(() => {});
+
+const snij = document.createElement("canvas");
+snij.width = BW;
+snij.height = BH;
+const g = snij.getContext("2d");
+let nu = 0, vol = 0, klok = 0, stand = 0, diep = 1, stroom = null, vorige = -1;
+
+Kit.hint("beweeg: bij je muis is het nu, verder weg is het verleden");
+const vormen = ["cirkel", "strepen", "klok"];
+Kit.knop("vorm: cirkel", b => { stand = (stand + 1) % 3; b.textContent = "vorm: " + vormen[stand]; });
+Kit.schuif("geheugen", 0.1, 1, 1, v => (diep = v));
+Kit.knop("webcam", async b => {
+  if (stroom) {
+    stroom.getTracks().forEach(t => t.stop());
+    stroom = film.srcObject = null;
+    film.src = "assets/masker.mp4";
+    b.textContent = "webcam";
+  } else try {
+    b.disabled = true; // twee keer klikken zou twee camera's openen
+    stroom = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
+    film.srcObject = stroom;
+    b.textContent = "webcam uit";
+  } catch { b.textContent = "geen webcam"; }
+  b.disabled = false;
+  vol = 0;
+  film.play().catch(() => {});
+});
+// het lampje van de camera gaat altijd uit als je weggaat
+addEventListener("pagehide", () => stroom && stroom.getTracks().forEach(t => t.stop()));
+
+Kit.loop((t, dt) => {
+  if (film.paused && film.readyState > 1) film.play().catch(() => {});
+  klok += dt;
+  if (film.readyState > 1 && klok > 1 / 32) {
+    klok = 0;
+    nu = (nu + 1) % LAAG;
+    vol = Math.min(vol + 1, LAAG - 1);
+    g.setTransform(1, 0, 0, -1, 0, BH);
+    g.drawImage(film, 0, 0, BW, BH);
+    gl.bindTexture(geheugen.kind, geheugen.tex);
+    try { gl.texSubImage3D(geheugen.kind, 0, 0, 0, nu, BW, BH, 1, gl.RGBA, gl.UNSIGNED_BYTE, snij); } catch { /* direct vanuit de map geopend */ }
+  }
+  if (vol < 1) return;
+  draw(prog, { s: geheugen, muis: [Kit.pointer.x, 1 - Kit.pointer.y], asp: c.w / c.h, beeld: film.videoWidth / film.videoHeight || 1, nu, n: LAAG, vol, diep, stand, spiegel: stroom ? 1 : 0 });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>glas in lood</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een foto wordt een kerkraam, naar het digitale glasarchief Corpus Vitrearum. De muis is de zon achter het raam;
+// waar hij schijnt valt het glas in kleinere scherven uiteen en zie je meer van de foto.
+const { c, program, draw, texture } = Kit.webgl({ max: 1.5 });
+const prog = program(`
+  uniform sampler2D s, s2; uniform vec2 muis, klik; uniform float asp, beeld, beeld2, t, golf, fijn;
+  vec2 zaad(vec2 i) { return i + 0.5 + 0.44 * sin(t * 0.35 + 6.2832 * hash2(i)); }
+  // dichtstbijzijnde scherf: x,y = midden van de scherf, z = afstand tot het lood; nr blijft gelijk, ook als de scherf beweegt
+  vec3 scherf(vec2 p, out vec2 nr) {
+    vec2 i = floor(p), m = vec2(0), r = vec2(0);
+    float d = 9.0, e = 9.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 q = zaad(i + vec2(x, y)) - p; float l = dot(q, q); if (l < d) { d = l; r = q; m = i + vec2(x, y); } }
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 q = zaad(m + vec2(x, y)) - p; if (dot(r - q, r - q) > 1e-5) e = min(e, dot(0.5 * (r + q), normalize(q - r))); }
+    nr = m;
+    return vec3(p + r, e);
+  }
+  void main() {
+    vec2 a = vec2(asp, 1.0), p = (uv - 0.5) * a, z = (muis - 0.5) * a;
+    float zon = length(p - z), N = fijn;
+    vec2 nr;
+    vec3 v = scherf(p * N, nr);
+    vec2 mid = v.xy / N;
+    float lood = v.z / N;
+    // onder de zon: elke grote scherf breekt nog een keer
+    float dicht = length(mid - z);
+    if (dicht < 0.4) { vec3 f = scherf(p * N * 3.0 + 31.0, nr); float l2 = f.z / N / 3.0 * 1.7; mid = (f.xy - 31.0) / N / 3.0; lood = min(lood, l2); }
+    if (dicht < 0.2) { vec3 f = scherf(p * N * 7.0 + 77.0, nr); float l2 = f.z / N / 7.0 * 3.0; mid = (f.xy - 77.0) / N / 7.0; lood = min(lood, l2); }
+    vec2 q = mid / a + 0.5;
+    // oud glas: hobbelig, met belletjes
+    vec2 hob = vec2(ruis(p * 34.0 + nr * 7.3), ruis(p * 34.0 + 50.0 + nr * 7.3)) - 0.5;
+    vec2 in_ = clamp(q + (p - mid) / a * 0.1 + hob * 0.006, 0.0, 1.0);
+    vec3 k = mix(textureLod(s, cover(in_, asp, beeld), 5.0).rgb, textureLod(s, cover(in_, asp, beeld), 3.0).rgb, smoothstep(0.3, 0.1, dicht));
+    vec3 k2 = textureLod(s2, cover(in_, asp, beeld2), 5.0).rgb;
+    float rr = length(mid - (klik - 0.5) * a) - golf * 2.6;             // een klik loopt als een rimpel door het raam
+    if (golf > 0.0) k = mix(k2, k, smoothstep(-0.03, 0.03, rr));
+    float g = dot(k, vec3(0.3, 0.6, 0.1));
+    k = max(mix(vec3(g), k, 2.0), 0.0);                                 // kerkramen zijn nooit flets
+    k = pow(k, vec3(1.05)) * (0.82 + 0.34 * hash(nr + 0.5));
+    float schijn = exp(-zon * zon * 3.4);
+    k *= 0.42 + 1.35 * schijn + 0.14 * ruis(p * 60.0);
+    k += vec3(1.0, 0.93, 0.78) * exp(-zon * zon * 70.0) * 0.55;
+    if (golf > 0.0) k += exp(-abs(rr) * 20.0) * vec3(1.0, 0.9, 0.7) * (1.0 - golf);
+    // het lood: rond, met een glimlicht aan de kant van de zon
+    float w = 0.0052, rond = smoothstep(w, 0.0, lood);
+    vec2 n = normalize(vec2(dFdx(lood), dFdy(lood)) + 1e-6);
+    float gl = clamp(dot(n, normalize(z - p)), 0.0, 1.0) * rond * (1.0 - rond) * 4.0;
+    k = mix(k, vec3(0.035, 0.035, 0.045) + gl * 0.5 * (0.2 + schijn), smoothstep(w + 0.0012, w - 0.0006, lood));
+    k += k * smoothstep(0.03, 0.004, lood) * 0.16 * schijn;
+    uit = vec4(1.0 - exp(-k * 1.25), 1.0);
+  }`);
+
+const beelden = ["gezicht.jpg", "raam.jpg", "koplamp.jpg", "achterlicht.jpg", "lamp.jpg"], klaar = {};
+let nr = 1, nu = null, straks = null, golf = 0, klik = [0.5, 0.5], mx = 0.5, my = 0.5, fijn = 6;
+const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
+laad(nr).then(x => { nu = x; Kit.kick(); });
+async function volgende(p) {
+  if (straks || !nu) return;
+  nr = (nr + 1) % beelden.length;
+  klik = [p.x, 1 - p.y];
+  const x = await laad(nr);
+  if (!straks) { straks = x; golf = 0.001; Kit.kick(); }
+}
+Kit.onTap(volgende);
+Kit.hint("je muis is de zon — klik voor een ander raam");
+Kit.schuif("scherven", 3, 13, fijn, v => (fijn = v));
+let wacht = 7;
+Kit.loop((t, dt) => {
+  if (!nu) return;
+  const k = 1 - Math.exp(-dt * 6);
+  mx += (Kit.pointer.x - mx) * k;
+  my += (1 - Kit.pointer.y - my) * k;
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 7; volgende(Kit.pointer); }
+  if (straks && (golf += dt * 0.6) >= 1) { nu = straks; straks = null; golf = 0; }
+  const b = straks || nu;
+  draw(prog, { s: nu, s2: b, muis: [mx, my], klik, asp: c.w / c.h, beeld: nu.asp, beeld2: b.asp, t: Kit.calm ? 0 : t, golf, fijn });
+});
+</script>
+</body>
+</html>

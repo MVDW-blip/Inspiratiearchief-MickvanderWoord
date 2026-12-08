@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>smelt</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Pixels sorteren, uitgevonden door Kim Asendorf: onder je muis gaan de pixels van een foto op volgorde van licht staan.
+// Er verdwijnt niets: alle pixels zijn er nog, ze staan alleen ergens anders. Daarna kruipen ze terug.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const klein = document.createElement("canvas"), k = klein.getContext("2d", { willReadFrequently: true });
+const beelden = ["koplamp2.jpg", "gezicht.jpg", "raam.jpg", "achterlicht.jpg", "asbak.jpg", "lamp.jpg"];
+let W = 2, H = 2, beeld = null, data = null, nu, echt, licht, nr = 0, drempel = 60, liggend = false, img = null, straks = null;
+
+function licht_(p) { return (p & 255) * 0.3 + (p >> 8 & 255) * 0.6 + (p >> 16 & 255) * 0.1; }
+function snij(bron) { // de foto beeldvullend op het kleine doek
+  const i = bron.naturalWidth || bron.width, j = bron.naturalHeight || bron.height, f = Math.max(W / i, H / j);
+  k.drawImage(bron, (W - i * f) / 2, (H - j * f) / 2, i * f, j * f);
+  try { return new Uint32Array(k.getImageData(0, 0, W, H).data.buffer); } catch { klein.width = W; return new Uint32Array(W * H).fill(0xff555555); } // direct vanuit de map geopend
+}
+function maat() {
+  if (!img) return;
+  const s = (Kit.tile ? 1.5 : 1.75) * Math.max(1, Math.sqrt(innerWidth * innerHeight / 1.6e6)); // hoeveel schermpunten één pixel is
+  W = klein.width = Math.max(2, Math.round(innerWidth / s));
+  H = klein.height = Math.max(2, Math.round(innerHeight / s));
+  echt = snij(img);
+  nu = echt.slice();
+  licht = Uint8ClampedArray.from(nu, licht_);
+  data = k.createImageData(W, H);
+  beeld = new Uint32Array(data.data.buffer);
+}
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr, x = await Kit.image(beelden[n]);
+  if (n !== nr) return;
+  const eerst = !img;
+  img = x;
+  if (eerst) maat(); else echt = snij(img); // de nieuwe foto kruipt erin, pixel voor pixel
+  Kit.kick();
+}
+toon(0);
+c.onresize = maat;
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("beweeg om te sorteren — houd ingedrukt voor alles — klik voor een andere foto");
+Kit.knop("liggend / staand", () => (liggend = !liggend));
+Kit.schuif("vanaf licht", 0, 160, drempel, v => (drempel = v));
+
+// twee buren ruilen als ze verkeerd om staan
+function ruil(a, b) {
+  const la = licht[a], lb = licht[b];
+  if (la <= lb || lb < drempel) return;
+  licht[a] = lb;
+  licht[b] = la;
+  const x = nu[a];
+  nu[a] = nu[b];
+  nu[b] = x;
+}
+let even = 0, houd = 0, wacht = 9;
+Kit.loop((t, dt) => {
+  if (!beeld) return;
+  const p = Kit.pointer, mx = p.x * W, my = p.y * H, R = Math.min(W, H) * 0.24;
+  houd = p.down ? houd + dt : 0;
+  const alles = houd > 0.2;
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 9; toon(nr + 1); }
+  for (let s = 0; s < 6; s++) {
+    even ^= 1;
+    if (!liggend) {
+      const x0 = alles ? 0 : Math.max(0, Math.floor(mx - R)), x1 = alles ? W : Math.min(W, Math.ceil(mx + R));
+      for (let x = x0; x < x1; x++) {
+        const ver = alles ? 0 : Math.abs(x - mx) / R, half = alles ? H : H * 0.75 * Math.sqrt(1 - ver * ver);
+        for (let y = Math.max(0, Math.floor(my - half)) >> 1 << 1 | even; y < Math.min(H - 1, my + half); y += 2) ruil(y * W + x, (y + 1) * W + x);
+      }
+    } else {
+      const y0 = alles ? 0 : Math.max(0, Math.floor(my - R)), y1 = alles ? H : Math.min(H, Math.ceil(my + R));
+      for (let y = y0; y < y1; y++) {
+        const ver = alles ? 0 : Math.abs(y - my) / R, half = alles ? W : W * 0.75 * Math.sqrt(1 - ver * ver);
+        for (let x = Math.max(0, Math.floor(mx - half)) >> 1 << 1 | even; x < Math.min(W - 1, mx + half); x += 2) ruil(y * W + x, y * W + x + 1);
+      }
+    }
+  }
+  // elders kruipt de foto langzaam terug
+  if (!alles) for (let n = Math.floor(W * H * 0.35 * dt); n > 0; n--) {
+    const i = Math.floor(Math.random() * W * H);
+    if (Math.abs((liggend ? i / W - my : i % W - mx)) < R) continue;
+    nu[i] = echt[i];
+    licht[i] = licht_(echt[i]);
+  }
+  beeld.set(nu);
+  k.putImageData(data, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(klein, 0, 0, c.w, c.h);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>wenteltrap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;700&display=swap" rel="stylesheet">
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  body { background: #000; perspective: 1500px; perspective-origin: 50% 32%; cursor: grab; }
+  .trap { position: absolute; left: 36%; top: 60%; width: 0; height: 0; transform-style: preserve-3d; will-change: transform; }
+  .trede { position: absolute; left: 0; top: 0; transform-style: preserve-3d; color: #111; }
+  .trede > * { position: absolute; left: 0; top: 0; box-sizing: border-box; backface-visibility: visible; }
+  .voor { display: flex; align-items: center; gap: 1.2em; padding: 0 1.4em 0 1.2em; background: color-mix(in srgb, #f6f6f6 var(--l), #000); cursor: pointer; overflow: hidden; text-decoration: none; color: inherit; }
+  .voor b { font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+  .voor i { font-style: normal; font-weight: 300; font-size: 0.58em; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .voor span { margin-left: auto; font-size: 0.5em; color: #999; white-space: nowrap; }
+  /* --l: hoe licht de trede is. Geen opacity of filter: die maken een preserve-3d-element plat */
+  .boven { background: color-mix(in srgb, #d4d4d4 var(--l), #000); } .achter { background: color-mix(in srgb, #9a9a9a var(--l), #000); }
+  .onder { background: color-mix(in srgb, #4a4a4a var(--l), #000); } .kant { background: color-mix(in srgb, #bdbdbd var(--l), #000); }
+  .voor:hover, .voor:focus-visible { background: #2fe46c; outline: 0; }
+  .voor:hover i, .voor:hover span { color: #0b4a20; }
+  html.tegel .trap { left: 22%; }
+  html.tegel .voor i { display: none; }
+</style>
+</head>
+<body>
+<div class="trap"></div>
+<script>
+// De trap van the html review, maar dan als wenteltrap zonder einde: elke trede is een onderdeel van dit archief.
+// Geen canvas: alleen gewone html en css 3D. De tekst komt live uit data.js, dus de trap groeit mee.
+const lijst = (window.COLLECTIONS || []).filter(s => s.images.length && s.page !== "code")
+  .map(s => ({ titel: s.title.trim(), vraag: (s.question || s.text || "").split("\n")[0], n: s.images.length, link: `../../${s.page || "themas"}.html#${s.slug}` }));
+if (!lijst.length) lijst.push(...["eerste", "tweede", "derde", "vierde", "vijfde"].map(t => ({ titel: t + " trede", vraag: "", n: 1, link: "#" })));
+
+const trap = document.querySelector(".trap"), ZICHT = innerHeight > innerWidth ? 24 : 15, DRAAI = 13, treden = [];
+let maat = {};
+for (let k = -ZICHT; k <= ZICHT; k++) {
+  const el = document.createElement("div");
+  el.className = "trede";
+  el.innerHTML = `<div class="achter"></div><div class="onder"></div><div class="boven"></div><div class="kant"></div><a class="voor" target="_top"><b></b><i></i><span></span></a>`;
+  trap.appendChild(el);
+  treden.push({ el, nr: null, uit: 0, hover: false, v: el.querySelector(".voor") });
+  const s = treden[treden.length - 1];
+  s.v.addEventListener("pointerenter", () => (s.hover = true));
+  s.v.addEventListener("pointerleave", () => (s.hover = false));
+  s.v.addEventListener("click", e => { if (sleepte > 8) e.preventDefault(); });
+  s.v.draggable = false;
+}
+function meet() {
+  const W = innerWidth, H = innerHeight, L = Math.max(150, Math.min(W * 0.52, H * 0.95)), h = L * 0.094, d = L * 0.26;
+  maat = { L, h, d };
+  treden.forEach(({ el }) => {
+    const [a, o, b, k, v] = el.children, z = (e, w, hh, t) => Object.assign(e.style, { width: w + "px", height: hh + "px", transform: t, transformOrigin: "0 0" });
+    el.style.fontSize = h * 0.46 + "px";
+    z(v, L, h, "translate3d(0,0,0)");
+    z(a, L, h, `translate3d(0,0,${-d}px)`);
+    z(b, L, d, `translate3d(0,0,${-d}px) rotateX(90deg)`);
+    z(o, L, d, `translate3d(0,${h}px,${-d}px) rotateX(90deg)`);
+    z(k, d, h, `translate3d(${L}px,0,0) rotateY(90deg)`);
+  });
+}
+addEventListener("resize", meet);
+meet();
+
+// lopen: scrollen, slepen of pijltjes; laat je hem met rust, dan loopt hij zelf door
+let s = 0, vaart = 0, sleepte = 0, vinger = null;
+addEventListener("wheel", e => { e.preventDefault(); vaart += Math.max(-60, Math.min(60, e.deltaY)) * 0.012; Kit.kick(); }, { passive: false });
+addEventListener("pointerdown", e => { vinger = e.clientY; sleepte = 0; });
+addEventListener("pointermove", e => {
+  if (vinger === null || !e.buttons) return;
+  const dy = e.clientY - vinger;
+  vinger = e.clientY;
+  sleepte += Math.abs(dy);
+  s += dy / maat.h / 2.4;
+  vaart = dy / maat.h * 6;
+});
+addEventListener("pointerup", () => (vinger = null));
+addEventListener("keydown", e => { if (e.key === "ArrowUp") vaart += 3; if (e.key === "ArrowDown") vaart -= 3; });
+Kit.hint("scroll of sleep om te lopen — elke trede is een deel van het archief, klik om er heen te gaan");
+
+let kx = 0, ky = 0;
+Kit.loop((t, dt) => {
+  const stil = treden.some(x => x.hover) || vinger !== null;
+  vaart += ((stil || Kit.calm ? 0 : 0.42) - vaart) * (1 - Math.exp(-dt * 2));
+  s += vaart * dt;
+  kx += ((Kit.pointer.x - 0.5) * 26 - kx) * (1 - Math.exp(-dt * 3));
+  ky += ((Kit.pointer.y - 0.5) * 16 - ky) * (1 - Math.exp(-dt * 3));
+  trap.style.transform = `rotateX(${-20 - ky}deg) rotateY(${20 + kx}deg)`;
+  const mid = Math.round(s);
+  treden.forEach((tr, i) => {
+    const nr = mid - ZICHT + ((i - mid) % treden.length + treden.length) % treden.length; // treden worden hergebruikt
+    const af = nr - s;
+    if (tr.nr !== nr) {
+      tr.nr = nr;
+      const it = lijst[((nr % lijst.length) + lijst.length) % lijst.length], [b, q, n] = tr.v.children;
+      b.textContent = it.titel;
+      q.textContent = it.vraag;
+      n.textContent = it.n;
+      tr.v.href = it.link;
+    }
+    tr.uit += ((tr.hover ? maat.L * 0.1 : 0) - tr.uit) * (1 - Math.exp(-dt * 10));
+    tr.el.style.transform = `translate3d(0,${-af * maat.h}px,0) rotateY(${af * DRAAI}deg) translate3d(${maat.L * 0.1 + tr.uit}px,0,${maat.d / 2}px)`;
+    const donker = Math.min(1, Math.abs(af) / ZICHT);
+    tr.el.style.setProperty("--l", Math.round((1 - Math.pow(donker, 1.4)) * 100) + "%");
+  });
+});
+</script>
+</body>
+</html>

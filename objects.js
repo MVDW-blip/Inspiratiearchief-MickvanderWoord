@@ -2,6 +2,7 @@
 // - model: het 3D-bestand; link: de pagina; label: de naam die je ziet als je erover gaat.
 // - start: beginplek als deel van de breedte en hoogte van het scherm (0–1).
 // - glass: true maakt het object van glas in plaats van metaal.
+// - sway: true laat het wiegen in plaats van ronddraaien.
 // Je kunt dit ook doen in de Archief Editor: "index" → "+ Pagina" (sleep een .stl of .obj).
 
 window.OBJECTS = [
@@ -34,5 +35,15 @@ window.OBJECTS = [
       0.08
     ],
     "glass": true
+  },
+  {
+    "model": "images/code/code.obj",
+    "link": "code.html",
+    "label": "code tests",
+    "sway": true,
+    "start": [
+      0.1,
+      0.08
+    ]
   }
 ];

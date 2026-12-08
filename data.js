@@ -1167,5 +1167,93 @@ window.COLLECTIONS = [
       "27_tienstappen_mick.pdf": 1,
       "28_mewethey_MickvanderWoord.pdf": 1
     }
+  },
+  {
+    "slug": "code",
+    "page": "code",
+    "title": "code tests",
+    "question": "",
+    "text": "Zestien effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "folder": "images/code",
+    "images": [
+      "01-grijze-massa.html",
+      "02-rek.html",
+      "03-kluwen.html",
+      "04-glasblazer.html",
+      "05-wenteltrap.html",
+      "06-oneindig-archief.html",
+      "07-vrije-val.html",
+      "08-vastgelopen.html",
+      "09-natte-verf.html",
+      "10-scheur.html",
+      "11-tijdlaag.html",
+      "12-glas-in-lood.html",
+      "13-slijmzwam.html",
+      "14-leesbril.html",
+      "15-schemering.html",
+      "16-smelt.html"
+    ],
+    "links": [
+      {
+        "title": "Vera van de Seyp → rek",
+        "url": "https://veravandeseyp.com",
+        "image": "images/links/vera-van-de-seyp.jpg"
+      },
+      {
+        "title": "Banz & Bowinkel → kluwen",
+        "url": "https://www.banzbowinkel.de",
+        "image": "images/links/banz-bowinkel.jpg"
+      },
+      {
+        "title": "Irene Molina → glasblazer",
+        "url": "https://irenemolina.xyz/",
+        "image": "images/links/irene-molina.jpg"
+      },
+      {
+        "title": "the html review 05 → wenteltrap",
+        "url": "https://thehtml.review/05/",
+        "image": "images/links/the-html-review-05.jpg"
+      },
+      {
+        "title": "Banner Depot 2000 → vastgelopen",
+        "url": "https://www.banner-depot-2000.net/explore",
+        "image": "images/links/banner-depot-2000.jpg"
+      },
+      {
+        "title": "Cameron's World → vastgelopen",
+        "url": "https://www.cameronsworld.net/",
+        "image": "images/links/camerons-world.jpg"
+      },
+      {
+        "title": "Corpus Vitrearum → glas in lood",
+        "url": "https://www.cvma.ac.uk",
+        "image": "images/links/corpus-vitrearum.jpg"
+      },
+      {
+        "title": "36 Points → slijmzwam",
+        "url": "https://www.sagejenson.com/36points/",
+        "image": "images/links/36-points.jpg"
+      },
+      {
+        "title": "JODI → leesbril",
+        "url": "https://wwwwwwwww.jodi.org/",
+        "image": "images/links/jodi.jpg"
+      },
+      {
+        "title": "ASCII Play → leesbril",
+        "url": "https://play.ertdfgcvb.xyz/",
+        "image": "images/links/ascii-play.jpg"
+      },
+      {
+        "title": "Rafaël Rozendaal → schemering",
+        "url": "https://www.newrafael.com/",
+        "image": "images/links/rafael-rozendaal.jpg"
+      },
+      {
+        "title": "Kim Asendorf → smelt",
+        "url": "https://kimasendorf.com/",
+        "image": "images/links/kim-asendorf.jpg"
+      }
+    ]
   }
 ];

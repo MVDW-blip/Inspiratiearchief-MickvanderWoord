@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>natte verf</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een foto die nog niet droog is. Je muis roert in een onzichtbare vloeistof (een echte stromingssimulatie);
+// de foto drijft daarop mee en zakt langzaam terug naar hoe hij was.
+const { gl, c, program, draw, pair, target, texture } = Kit.webgl({ max: 1.5 });
+
+const roer = program(`
+  uniform sampler2D v; uniform vec2 px, muis, duw; uniform float asp, dt, kwast;
+  void main() {
+    vec2 s = texture(v, uv - texture(v, uv).xy * dt * vec2(1.0 / asp, 1.0)).xy * exp(-dt * 1.1);   // stroming neemt zichzelf mee
+    vec2 d = (uv - muis) * vec2(asp, 1.0);
+    uit = vec4(s + duw * exp(-dot(d, d) / kwast), 0.0, 1.0);
+  }`);
+const bron = program(`
+  uniform sampler2D v; uniform vec2 px;
+  void main() {
+    float l = texture(v, uv - vec2(px.x, 0)).x, r = texture(v, uv + vec2(px.x, 0)).x, o = texture(v, uv - vec2(0, px.y)).y, b = texture(v, uv + vec2(0, px.y)).y;
+    uit = vec4((r - l + b - o) * 0.5, 0, 0, 1);
+  }`);
+const druk = program(`
+  uniform sampler2D p, d; uniform vec2 px;
+  void main() {
+    float s = texture(p, uv - vec2(px.x, 0)).x + texture(p, uv + vec2(px.x, 0)).x + texture(p, uv - vec2(0, px.y)).x + texture(p, uv + vec2(0, px.y)).x;
+    uit = vec4((s - texture(d, uv).x) * 0.25, 0, 0, 1);
+  }`);
+const glad = program(`
+  uniform sampler2D v, p; uniform vec2 px;
+  void main() {
+    vec2 g = vec2(texture(p, uv + vec2(px.x, 0)).x - texture(p, uv - vec2(px.x, 0)).x, texture(p, uv + vec2(0, px.y)).x - texture(p, uv - vec2(0, px.y)).x) * 0.5;
+    vec2 rand = smoothstep(vec2(0.0), px * 4.0, uv) * smoothstep(vec2(0.0), px * 3.0, 1.0 - uv);
+    uit = vec4((texture(v, uv).xy - g) * rand.x * rand.y, 0, 1);
+  }`);
+// onthoudt voor elke plek waar de verf vandaan komt
+const drijf = program(`
+  uniform sampler2D w, v; uniform float asp, dt, droog;
+  void main() {
+    vec2 s = texture(v, uv).xy * dt * vec2(1.0 / asp, 1.0);
+    uit = vec4((texture(w, uv - s).xy - s) * exp(-dt * droog), 0, 1);
+  }`);
+const kijk = program(`
+  uniform sampler2D s, s2, w; uniform vec2 px; uniform float asp, beeld, beeld2, meng;
+  void main() {
+    vec2 d = texture(w, uv).xy;
+    vec2 gx = texture(w, uv + vec2(px.x, 0)).xy - texture(w, uv - vec2(px.x, 0)).xy, gy = texture(w, uv + vec2(0, px.y)).xy - texture(w, uv - vec2(0, px.y)).xy;
+    vec2 h = vec2(length(gx), length(gy)) * sign(vec2(gx.x + gx.y, gy.x + gy.y));
+    vec2 q = clamp(uv + d, 0.0, 1.0);
+    vec3 k = texture(s, cover(q, asp, beeld)).rgb;
+    float m = smoothstep(meng * 1.3 - 0.3, meng * 1.3, ruis(q * vec2(asp, 1.0) * 5.0) * 0.6 + ruis(q * 19.0) * 0.25 + (1.0 - q.y) * 0.3);
+    k = mix(texture(s2, cover(q, asp, beeld2)).rgb, k, meng <= 0.0 ? 1.0 : m);
+    // dikke verf: ribbels vangen licht
+    float r = clamp(dot(h, vec2(-0.7, 0.7)) * 26.0, -1.0, 1.0);
+    k += r * 0.12 * smoothstep(0.0, 0.03, length(d));
+    k += pow(clamp(r, 0.0, 1.0), 6.0) * 0.12 * smoothstep(0.0, 0.03, length(d));
+    uit = vec4(k, 1.0);
+  }`);
+
+let v, p, d, w;
+function maak() {
+  [v, p, d, w].forEach(x => x && x.free());
+  const a = c.w / c.h, H = Kit.tile ? 96 : 150, P = Kit.tile ? 256 : 560;
+  v = pair(H * a, H);
+  p = pair(H * a, H);
+  d = target(H * a, H);
+  w = pair(P * a, P);
+}
+c.onresize = maak;
+maak();
+
+const beelden = ["gezicht.jpg", "raam.jpg", "koplamp2.jpg", "lamp.jpg", "achterlicht.jpg"], klaar = {};
+let nr = 0, nu = null, straks = null, meng = 0, droog = 0.3;
+const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
+laad(0).then(x => { nu = x; Kit.kick(); });
+async function volgende() {
+  if (straks || !nu) return;
+  nr = (nr + 1) % beelden.length;
+  const x = await laad(nr);
+  if (!straks) { straks = x; meng = 0.001; Kit.kick(); }
+}
+Kit.hint("veeg door de foto — klik voor een andere");
+Kit.onTap(volgende);
+Kit.schuif("droogt", 0, 1.2, droog, x => (droog = x));
+
+Kit.loop((t, dt) => {
+  if (!nu) return;
+  const a = c.w / c.h, m = Kit.pointer, px = [1 / v.w, 1 / v.h];
+  // alleen bij een echte beweging duwen; hoe sneller, hoe harder (met een maximum)
+  const lim = x => Math.max(-3.2, Math.min(3.2, x)), kr = m.real ? 0.4 : 0.7;
+  const duw = [lim(m.dx * a / dt) * kr, lim(-m.dy / dt) * kr];
+  v.pass(roer, { v: v.read, px, muis: [m.x, 1 - m.y], duw: duw.map(x => x * Math.min(1, dt * 34)), asp: a, dt, kwast: m.down ? 0.02 : 0.0065 });
+  draw(bron, { v: v.read, px }, d);
+  for (let i = 0; i < 18; i++) p.pass(druk, { p: p.read, d, px });
+  v.pass(glad, { v: v.read, p: p.read, px });
+  w.pass(drijf, { w: w.read, v: v.read, asp: a, dt, droog });
+  if (straks) {
+    meng += dt * 0.75;
+    if (meng >= 1) { nu = straks; straks = null; meng = 0; }
+  }
+  const b = straks || nu;
+  draw(kijk, { s: nu, s2: b, w: w.read, px: [1 / w.w, 1 / w.h], asp: a, beeld: nu.asp, beeld2: b.asp, meng });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>scheur</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een foto van stof: tweeduizend knopen met draadjes ertussen. Trek te hard en een draadje breekt.
+// Achter elke foto hangt de volgende.
+const { gl, c, program, use, into, draw, texture } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const KX = Kit.tile ? 34 : 56, KY = Kit.tile ? 34 : 42, N = KX * KY;
+
+const x = new Float32Array(N * 3), o = new Float32Array(N * 3), uvs = new Float32Array(N * 2), heel = new Uint8Array(N * 2); // plek, vorige plek, draadjes (rechts, onder)
+const nor = new Float32Array(N * 3), vast = new Uint8Array(N), idx = new Uint16Array((KX - 1) * (KY - 1) * 6);
+let rx = 1, ry = 1, aantal = 0, kapot = 0, vuil = true;
+
+function hang() {
+  const W = c.w / c.h * 2, H = 2;                                  // het venster is 2 hoog en 2×verhouding breed
+  rx = W * 1.02 / (KX - 1);
+  ry = H * 1.02 / (KY - 1);
+  for (let j = 0; j < KY; j++) for (let i = 0; i < KX; i++) {
+    const n = j * KX + i;
+    x[n * 3] = o[n * 3] = (i - (KX - 1) / 2) * rx;
+    x[n * 3 + 1] = o[n * 3 + 1] = ((KY - 1) / 2 - j) * ry;
+    x[n * 3 + 2] = o[n * 3 + 2] = Math.sin(i * 0.7) * 0.004 * j / KY;
+    uvs[n * 2] = i / (KX - 1);
+    uvs[n * 2 + 1] = 1 - j / (KY - 1);
+    vast[n] = j === 0 || (j % 5 === 0 && (i === 0 || i === KX - 1)) ? 1 : 0; // bovenaan, en hier en daar aan de zijkant
+    heel[n * 2] = i < KX - 1 ? 1 : 0;
+    heel[n * 2 + 1] = j < KY - 1 ? 1 : 0;
+  }
+  kapot = 0;
+  vuil = true;
+}
+
+const prog = program(`
+  in vec2 q; in vec3 n; in vec3 p; out vec4 uit; uniform sampler2D s; uniform vec2 schaal;
+  void main() {
+    vec3 m = normalize(n);
+    if (m.z < 0.0) m = -m;
+    float l = 0.3 + 0.78 * clamp(dot(m, normalize(vec3(-0.4, 0.45, 0.9))), 0.0, 1.0);
+    vec3 k = texture(s, (q - 0.5) * schaal + 0.5).rgb;
+    if (!gl_FrontFacing) k = mix(vec3(dot(k, vec3(0.33))), vec3(0.93), 0.72);     // de achterkant is gewoon papier
+    uit = vec4(k * l + pow(max(m.y * 0.4 + m.z * 0.9 - 0.35, 0.0), 10.0) * 0.08, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec2 b; layout(location = 2) in vec3 d; uniform float asp; out vec2 q; out vec3 n; out vec3 p;
+  void main() { q = b; p = a; n = d; float f = 1.0 / (1.0 - a.z * 0.22); gl_Position = vec4(a.x / asp * f, a.y * f, -a.z * 0.3, 1.0); }`);
+const achter = program(`
+  uniform sampler2D s; uniform float asp, beeld, weg;
+  void main() { uit = vec4(textureLod(s, cover(uv, asp, beeld), (1.0 - weg) * 3.2).rgb * mix(0.5, 1.0, weg), 1.0); }`);
+
+const nb = gl.createBuffer(), vb = gl.createBuffer(), ub = gl.createBuffer(), ib = gl.createBuffer(), vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+gl.bufferData(gl.ARRAY_BUFFER, x.byteLength, gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+gl.bufferData(gl.ARRAY_BUFFER, nor.byteLength, gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(2);
+gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, ub);
+hang();
+gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+gl.enableVertexAttribArray(1);
+gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.byteLength, gl.DYNAMIC_DRAW);
+gl.bindVertexArray(null);
+
+// alleen vakjes tekenen waarvan alle vier de draadjes nog heel zijn
+function vlakken() {
+  aantal = 0;
+  for (let j = 0; j < KY - 1; j++) for (let i = 0; i < KX - 1; i++) {
+    const n = j * KX + i;
+    if (!heel[n * 2] || !heel[n * 2 + 1] || !heel[(n + KX) * 2] || !heel[(n + 1) * 2 + 1]) continue;
+    idx[aantal++] = n; idx[aantal++] = n + KX; idx[aantal++] = n + 1;
+    idx[aantal++] = n + 1; idx[aantal++] = n + KX; idx[aantal++] = n + KX + 1;
+  }
+  gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, idx, 0, aantal);
+  vuil = false;
+}
+// hoe de stof in het licht staat: per knoop, zodat het zacht verloopt
+function plooien() {
+  nor.fill(0);
+  for (let k = 0; k < aantal; k += 3) {
+    const a = idx[k] * 3, b = idx[k + 1] * 3, d = idx[k + 2] * 3;
+    const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2], vx = x[d] - x[a], vy = x[d + 1] - x[a + 1], vz = x[d + 2] - x[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const i of [a, b, d]) { nor[i] += nx; nor[i + 1] += ny; nor[i + 2] += nz; }
+  }
+}
+function draad(a, b, rust, k, breek) {
+  const A = a * 3, B = b * 3, dx = x[B] - x[A], dy = x[B + 1] - x[A + 1], dz = x[B + 2] - x[A + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+  if (l > rust * breek) { heel[k] = 0; kapot++; vuil = true; return; }
+  if (l < rust * 0.98) return;                                      // stof kan wel kreukelen maar niet duwen
+  const wa = vast[a] ? 0 : 1, wb = vast[b] ? 0 : 1, f = (l - rust) / l / (wa + wb || 1);
+  x[A] += dx * f * wa; x[A + 1] += dy * f * wa; x[A + 2] += dz * f * wa;
+  x[B] -= dx * f * wb; x[B + 1] -= dy * f * wb; x[B + 2] -= dz * f * wb;
+}
+let greep = null;
+function natuur(t) {
+  const a = c.w / c.h, p = Kit.pointer, mx = (p.x * 2 - 1) * a, my = 1 - p.y * 2, vx = p.dx * 2 * a, vy = -p.dy * 2, snel = Math.hypot(vx, vy);
+  if (p.down && !greep) { // vastpakken wat onder de muis zit
+    greep = [];
+    for (let n = 0; n < N; n++) { const d = Math.hypot(x[n * 3] - mx, x[n * 3 + 1] - my); if (d < 0.15) greep.push([n, x[n * 3] - mx, x[n * 3 + 1] - my, 1 - d / 0.15]); }
+  }
+  if (!p.down) greep = null;
+  for (let n = 0; n < N; n++) {
+    if (vast[n]) continue;
+    const i = n * 3, X = x[i], Y = x[i + 1], Z = x[i + 2];
+    const wind = Math.sin(t * 1.3 + X * 2.2 + Y * 1.4) * 0.00032 + Math.sin(t * 0.5 + X) * 0.0002;
+    x[i] += (X - o[i]) * 0.988 + wind * 0.35;
+    x[i + 1] += (Y - o[i + 1]) * 0.988 - 0.00055;
+    x[i + 2] += (Z - o[i + 2]) * 0.97 + wind;
+    o[i] = X; o[i + 1] = Y; o[i + 2] = Z;
+    if (!p.down && p.real) { // langsgaan: de stof wappert
+      const d2 = (X - mx) ** 2 + (Y - my) ** 2;
+      if (d2 < 0.06) { const f = Math.exp(-d2 * 45); x[i] += vx * f * 0.05; x[i + 1] += vy * f * 0.05; x[i + 2] -= snel * f * 0.28; }
+    }
+  }
+  if (greep) greep.forEach(([n, gx, gy, w]) => { const i = n * 3; if (vast[n]) return; x[i] += (mx + gx - x[i]) * w; x[i + 1] += (my + gy - x[i + 1]) * w; x[i + 2] += (0.28 * w - x[i + 2]) * 0.2; });
+  for (let k = 0; k < 7; k++) for (let j = 0; j < KY; j++) for (let i = 0; i < KX; i++) {
+    const n = j * KX + i;
+    if (heel[n * 2]) draad(n, n + 1, rx, n * 2, 2.4);
+    if (heel[n * 2 + 1]) draad(n, n + KX, ry, n * 2 + 1, 2.4);
+  }
+}
+
+const beelden = ["lamp.jpg", "koplamp.jpg", "gezicht.jpg", "raam.jpg", "masker.jpg"], klaar = {};
+let nr = 0, weg = 0, boven = null, onder = null, valt = 0;
+const laad = async i => (klaar[i % beelden.length] = klaar[i % beelden.length] || texture(await Kit.image(beelden[i % beelden.length])));
+async function klaarzetten() { boven = await laad(nr); onder = await laad(nr + 1); Kit.kick(); }
+klaarzetten();
+c.onresize = hang;
+function los() { vast.fill(0); valt = 0.001; }
+Kit.hint("pak de foto vast en trek hem kapot");
+Kit.knop("laat vallen", los);
+Kit.knop("heel maken", () => { valt = 0; hang(); });
+
+// hoeveel van de foto nog in beeld hangt (0 tot 1)
+function over() {
+  const a = c.w / c.h;
+  let k = 0;
+  for (let i = 0; i < aantal; i += 6) if (Math.abs(x[idx[i] * 3]) < a && Math.abs(x[idx[i] * 3 + 1]) < 1) k++;
+  return k / ((KX - 1) * (KY - 1));
+}
+let rest = 0, auto = 3, kijk = 1;
+Kit.loop((t, dt) => {
+  if (!boven || !onder) return;
+  // laat je hem met rust, dan laat hij uit zichzelf los
+  if (Kit.tile && !Kit.calm && (auto -= dt) < 0 && !valt) {
+    const k = Math.floor(Math.random() * KX);
+    for (let i = 0; i < KX; i++) if (Math.abs(i - k) > 2) vast[i] = Math.random() < 0.55 ? vast[i] : 0;
+    auto = 2.5;
+    if (!vast.slice(0, KX).some((v, i) => v && i !== k)) los();
+  }
+  // bijna alles eraf? dan valt de rest ook, en komt de volgende foto
+  if ((kijk -= dt) < 0) { kijk = 0.4; if (!valt && kapot && over() < 0.3) los(); }
+  rest = Math.min(rest + dt, 0.05);
+  while (rest > 0) { natuur(t); rest -= 1 / 60; }
+  if (valt) {
+    valt += dt;
+    if (valt > 1.9) { valt = 0; auto = 4; nr = (nr + 1) % beelden.length; boven = onder; hang(); klaarzetten(); weg = 0; }
+  }
+  weg += ((valt ? 1 : 0) - weg) * (1 - Math.exp(-dt * 3));
+
+  gl.disable(gl.DEPTH_TEST);
+  const asp = c.w / c.h;
+  draw(achter, { s: onder, asp, beeld: onder.asp, weg });
+  gl.enable(gl.DEPTH_TEST);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, x);
+  if (vuil) vlakken();
+  plooien();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, nor);
+  use(prog, { s: boven, asp, schaal: asp > boven.asp ? [1, boven.asp / asp] : [asp / boven.asp, 1] });
+  gl.drawElements(gl.TRIANGLES, aantal, gl.UNSIGNED_SHORT, 0);
+  gl.bindVertexArray(null);
+});
+</script>
+</body>
+</html>

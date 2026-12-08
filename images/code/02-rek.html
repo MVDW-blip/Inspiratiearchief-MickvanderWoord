@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rek</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;900&display=swap" rel="stylesheet">
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Letters van rubber, naar de site van Vera van de Seyp: het woord vult altijd het hele scherm,
+// en de letter onder je muis duwt de rest opzij. Typ gewoon je eigen woord.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 });
+const BEGIN = "GREY\nMATTER";
+let woord = BEGIN, tex = null, groen = 0, doel = 0;
+
+const papier = document.createElement("canvas");
+papier.width = 2048;
+papier.height = 1536;
+function zet() {
+  const g = papier.getContext("2d"), W = papier.width, H = papier.height;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = "#fff";
+  const rijen = woord.split("\n"), rh = H / rijen.length;
+  g.font = '900 400px Inter, "Helvetica Neue", Arial, sans-serif';
+  const hoog = g.measureText("H").actualBoundingBoxAscent;
+  rijen.forEach((rij, y) => {
+    const letters = [...(rij || " ")].map(l => {
+      const m = g.measureText(l), bw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, bh = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+      return { l, m, bw, bh, w: bw < 1 ? 90 : 60 + bw };               // een I krijgt een smaller vak dan een M
+    });
+    const eenheid = W / letters.reduce((s, l) => s + l.w, 0);
+    let x = 0;
+    letters.forEach(({ l, m, bw, bh, w }) => {
+      const lw = w * eenheid, x0 = x;
+      x += lw;
+      if (bw < 1 || bh < 1) return;
+      // elke letter wordt precies zo groot als zijn vak; een streepje of punt blijft op zijn eigen hoogte
+      const klein = bh < hoog * 0.7, mx = Math.min(lw * 0.05, 22), my = Math.min(rh * 0.03, 22), sx = (lw - 2 * mx) / bw, sy = (rh - 2 * my) / (klein ? hoog : bh);
+      g.setTransform(sx, 0, 0, sy, x0 + mx + m.actualBoundingBoxLeft * sx, y * rh + my + (klein ? hoog : m.actualBoundingBoxAscent) * sy);
+      g.fillText(l, 0, 0);
+    });
+  });
+  tex = texture(papier, tex ? { tex: tex.tex } : {});
+  Kit.kick();
+}
+zet();
+document.fonts?.load('900 400px "Inter"').then(zet).catch(() => {});
+
+const prog = program(`
+  uniform sampler2D s; uniform vec2 muis; uniform float t, kracht, groen;
+  // een rekbare liniaal van 0 tot 1: rond m is er meer ruimte
+  float L(float x, float m, float a, float w) { return x - a * w * tanh((x - m) / w); }
+  float rek(float x, float m, float a, float w) { float p = L(0.0, m, a, w); return (L(x, m, a, w) - p) / (L(1.0, m, a, w) - p); }
+  void main() {
+    float v = rek(uv.y, muis.y, 0.62 * kracht, 0.2);
+    float dichtbij = exp(-pow((uv.y - muis.y) / 0.34, 2.0));
+    float u = rek(uv.x, muis.x, mix(-0.5, 0.86, dichtbij) * kracht, 0.17);
+    u = rek(u, 0.5 + 0.34 * sin(t * 0.7 + uv.y * 5.0), 0.34, 0.2);      // ademt uit zichzelf
+    float a = texture(s, vec2(u, v)).r;
+    float f = fwidth(a) * 0.75 + 1e-4;
+    a = smoothstep(0.5 - f, 0.5 + f, a);
+    vec3 rood = vec3(1.0, 0.232, 0.184), gr = vec3(0.184, 0.894, 0.424);  // het stoplicht van de index
+    vec3 bg = mix(rood, gr, 1.0 - smoothstep(groen * 1.5 - 0.02, groen * 1.5, length(uv - muis) + 0.001));  // groeit als een vlek vanaf de muis
+    uit = vec4(mix(bg, vec3(0.06), a), 1.0);
+  }`);
+
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.target.matches("input")) return;
+  const rijen = woord.split("\n");
+  if (e.key === "Backspace") { e.preventDefault(); woord = vers ? "" : woord.slice(0, -1); }
+  else if (e.key === "Enter") { if (vers) return; if (rijen.length < 4) woord += "\n"; }
+  else if (e.key.length === 1) { e.preventDefault(); if (vers && e.key === " ") return; if (vers) woord = ""; if (woord.split("\n").pop().length < 12) woord += e.key.toUpperCase(); }
+  else return;
+  vers = !woord.trim();
+  if (vers) woord = BEGIN;                                              // alles weggehaald? dan begint het opnieuw
+  zet();
+});
+let vers = true; // de eerste letter die je typt vervangt het hele woord
+Kit.onTap(() => (doel = doel ? 0 : 1));
+if (Kit.touch) { // op een telefoon is er geen toetsenbord: een onzichtbaar tekstveld haalt het tevoorschijn
+  const veld = Object.assign(document.createElement("input"), { maxLength: 24 });
+  veld.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;font-size:16px;-webkit-user-select:text;user-select:text";
+  veld.oninput = () => { woord = veld.value.trim().toUpperCase().split(/\s+/).slice(0, 4).map(r => r.slice(0, 12)).join("\n") || BEGIN; zet(); };
+  document.body.appendChild(veld);
+  Kit.knop("typ een woord", () => { veld.value = ""; veld.focus(); });
+}
+Kit.hint("beweeg om te rekken — typ je eigen woord — klik: rood of groen");
+
+let mx = 0.5, my = 0.5, kr = 0;
+Kit.loop((t, dt) => {
+  const k = 1 - Math.exp(-dt * 7);
+  mx += (Kit.pointer.x - mx) * k;
+  my += (1 - Kit.pointer.y - my) * k;
+  kr += ((Kit.pointer.down ? 1.1 : 1) - kr) * k;
+  groen += (doel - groen) * (1 - Math.exp(-dt * 6));
+  if (tex) draw(prog, { s: tex, muis: [mx, my], t: Kit.calm ? 0 : t, kracht: kr, groen: groen < 0.004 ? 0 : groen });
+});
+</script>
+</body>
+</html>

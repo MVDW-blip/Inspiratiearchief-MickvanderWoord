@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vastgelopen</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+</head>
+<body>
+<script>
+// Het vastgelopen venster van vroeger (en het einde van Patience), naar Banner Depot 2000 en Cameron's World.
+// Het venster onder je muis wordt nooit meer uitgeveegd; klik om het weg te gooien.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+const A = window.ATLAS, zeg = ["grey_matter.exe reageert niet", "U bent bezoeker 000.196", "Gefeliciteerd! U bent een dier", "brein.dll ontbreekt", "Bent u nog daar?", "Nieuw bericht van uw lichaam", "Geheugen bijna vol", "Wilt u alles vergeten?", "Uw innerlijk is bijgewerkt"];
+let img = null, hand = null, ballen = [], wacht = 0, teller = 0, veeg = null, sinds = 0;
+const r = (a, b) => a + Math.random() * (b - a);
+
+// een venster wordt één keer getekend en daarna alleen nog gestempeld
+function venster() {
+  const s = c.dpr * Math.max(Kit.tile ? 0.62 : 0.8, Math.min(1.15, innerWidth / 1200)), W = Math.round(r(170, 250)), H = Math.round(W * r(0.72, 0.95)), o = document.createElement("canvas");
+  o.width = W * s;
+  o.height = H * s;
+  const k = o.getContext("2d");
+  k.scale(s, s);
+  const rand = (x, y, w, h, in_) => {
+    k.fillStyle = in_ ? "#7d7d7d" : "#fff"; k.fillRect(x, y, w, h);
+    k.fillStyle = in_ ? "#fff" : "#4a4a4a"; k.fillRect(x + 1, y + 1, w - 1, h - 1);
+    k.fillStyle = in_ ? "#fff" : "#c3c3c3"; k.fillRect(x + 1, y + 1, w - 2, h - 2);
+  };
+  rand(0, 0, W, H);
+  const b = k.createLinearGradient(3, 0, W, 0);
+  const kl = [["#5a5a5a", "#b9b9b9"], ["#0a1a7a", "#3f8fe0"], ["#b3140c", "#ff8a70"], ["#0c7a34", "#7df0a5"]][teller++ % 4];
+  b.addColorStop(0, kl[0]);
+  b.addColorStop(1, kl[1]);
+  k.fillStyle = b;
+  k.fillRect(3, 3, W - 6, 18);
+  k.font = "bold 10px Tahoma, Verdana, sans-serif";
+  k.fillStyle = "#fff";
+  k.fillText(zeg[Math.floor(Math.random() * zeg.length)], 8, 16, W - 34);
+  rand(W - 20, 5, 14, 14);
+  k.fillStyle = "#000";
+  k.fillText("×", W - 16.5, 16);
+  rand(6, 25, W - 12, H - 31, true);
+  const i = Math.floor(Math.random() * A.n), w = W - 16, h = H - 35, z = img.width / A.cols, f = Math.max(w / z, h / z), sw = w / f, sh = h / f;
+  k.drawImage(img, (i % A.cols) * z + (z - sw) / 2, Math.floor(i / A.cols) * z + (z - sh) / 2, sw, sh, 8, 27, w, h);
+  return { o, w: o.width, h: o.height };
+}
+
+const leeg = () => { g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h); };
+// opruimen: blokje voor blokje, zoals defragmenteren
+function opruimen() {
+  ballen = [];
+  wacht = 3;
+  const z = Math.ceil(Math.max(c.w, c.h) / 40), l = [];
+  for (let y = 0; y < c.h; y += z) for (let x = 0; x < c.w; x += z) l.push([x, y]);
+  veeg = { l: l.sort(() => Math.random() - 0.5), z, per: Math.ceil(l.length / 70) };
+}
+function gooi(x, y, vx, vy) {
+  if (hand) ballen.push({ ...hand, x, y, vx, vy });
+  hand = venster();
+  if (ballen.length > 7) ballen.shift();
+}
+c.onresize = leeg;
+leeg();
+Kit.image(Kit.atlasBeeld).then(i => { img = i; hand = venster(); Kit.kick(); });
+Kit.onTap(p => img && gooi(p.x * c.w - hand.w / 2, p.y * c.h - 12 * c.dpr, r(-520, 520) * c.dpr, r(-520, -120) * c.dpr));
+Kit.hint("beweeg — klik om een venster weg te gooien");
+Kit.knop("opruimen", opruimen);
+
+let ox = null, oy = null;
+Kit.loop((t, dt) => {
+  if (!img) return;
+  const p = Kit.pointer;
+  if (veeg) {
+    g.fillStyle = "#000";
+    for (let i = 0; i < veeg.per && veeg.l.length; i++) { const [x, y] = veeg.l.pop(); g.fillRect(x, y, veeg.z, veeg.z); }
+    if (!veeg.l.length) { leeg(); veeg = null; sinds = 0; }
+  } else if ((sinds += dt) > 30) opruimen();
+
+  // het venster aan de muis: overal waar hij langs is geweest blijft hij staan
+  const x = p.x * c.w - hand.w / 2, y = p.y * c.h - 12 * c.dpr;
+  if (ox === null) { ox = x; oy = y; }
+  const d = Math.hypot(x - ox, y - oy), n = Math.min(60, Math.max(1, Math.ceil(d / (7 * c.dpr))));
+  for (let i = 1; i <= n; i++) g.drawImage(hand.o, Math.round(ox + (x - ox) * i / n), Math.round(oy + (y - oy) * i / n));
+  ox = x;
+  oy = y;
+
+  // weggegooide vensters stuiteren, zoals de kaarten als je Patience had gewonnen
+  wacht -= dt;
+  if (wacht < 0 && !p.real && !veeg && !Kit.calm) { wacht = r(1.6, 2.6); gooi(x, y, r(-420, 420) * c.dpr, r(-500, 0) * c.dpr); }
+  ballen = ballen.filter(b => {
+    const st = 4;
+    for (let i = 0; i < st; i++) {
+      const q = dt / st;
+      b.vy += 1500 * c.dpr * q;
+      b.x += b.vx * q;
+      b.y += b.vy * q;
+      if (b.y > c.h - b.h) { b.y = c.h - b.h; b.vy *= -0.78; if (Math.abs(b.vx) < 90 * c.dpr) b.vx = 90 * c.dpr * (b.vx < 0 ? -1 : 1); }
+      if (i % 2) g.drawImage(b.o, Math.round(b.x), Math.round(b.y));
+    }
+    return b.x > -b.w && b.x < c.w;
+  });
+  g.drawImage(hand.o, Math.round(x), Math.round(y));
+});
+</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
+- `code.html` — code tests: zestien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -35,6 +36,22 @@ Esc zet alles terug in het raster.
 bijgehouden waar je muis is geweest — een spoor als je beweegt, warmer waar je stilstaat. Alleen in je
 eigen browser; weg zodra je het tabblad sluit. De knop laat het zien als warmtebeeld en blijft aan op
 de volgende pagina's; linksonder staat dan je route door de site.
+
+Rechtsboven op elke pagina staat een klein menu naar de andere pagina's. Beelden kun je ook met het
+toetsenbord openen (Tab, Enter); op een telefoon veeg je naar het volgende beeld.
+
+## Code tests
+
+Elke test is één los bestand in `images/code/` en staat als tegel in `data.js` (sectie `code`), dus je kunt
+ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
+
+- **Meenemen naar je portfolio:** kopieer het `.html`-bestand, `kit.js` en de map `assets/`. Klaar.
+- **Als blok in een andere pagina:** `<iframe src="04-glasblazer.html"></iframe>`. Met `#tegel` achter het adres
+  verdwijnen de tekst en de knoppen.
+- **Andere beelden:** vervang de foto's in `images/code/assets/` (zelfde naam), of pas bovenin de test de lijst `beelden` aan.
+- `assets/atlas.jpg` is een momentopname van het archief (196 beelden, 8 december 2026), voor *oneindig archief*,
+  *vrije val* en *vastgelopen*. *Wenteltrap* leest `data.js` en is dus altijd actueel.
+- De webcam in *tijdlaag* gaat pas aan als je op de knop drukt; het beeld blijft in de browser.
 
 ## Archief Editor (bewerken op je Mac)
 
@@ -57,11 +74,19 @@ klik op een titel, vraag of tekst om hem direct aan te passen.
   op de index (of op "+ nieuwe pagina") → er komt een nieuwe pagina bij, met dat model als zwevend object op de
   index. Klik op een object in de kolom om de naam te veranderen, glas/metaal te kiezen of het weg te halen.
   De objecten staan in `objects.js`.
+- **Meer tegelijk:** klik een beeld aan, ⇧-klik of ⌘-klik voor meer (⌘A = de hele sectie). Sleep er één en ze gaan
+  allemaal mee, of kies rechtsonder "verplaats naar…" — ook naar een sectie op een andere pagina. ⌫ haalt ze weg.
+- **Bekijken:** dubbelklik of spatie opent een beeld groot; ← → bladert.
+- **Plakken:** ⌘V zet een gekopieerd beeld of webadres in de sectie onder je muis.
+- **Zoeken:** ⌘F zoekt in alle titels, teksten, bestandsnamen en links. Met het schuifje in de kolom maak je de
+  beelden kleiner, handig bij het rangschikken. `?` laat alle toetsen zien.
 - **Links:** "+ link" of sleep een link uit je browser → titel en voorbeeldbeeld worden opgehaald. Klik op het
   voorbeeld om zelf een beeld te kiezen, op het adres om het te veranderen, op "Link ↗" om er een download van te maken.
 - **Bewaren:** alles wordt meteen in `data.js` opgeslagen. ⌘Z / ⇧⌘Z = ongedaan maken / opnieuw.
 - **Publiceer online:** commit + push naar `presentatie` en `main`; na ±1 minuut live. Beelden die je uit het
-  archief hebt gehaald gaan dan naar de prullenbak.
+  archief hebt gehaald gaan dan naar de prullenbak. Staat er op GitHub een nieuwere versie, dan wordt die eerst
+  samengevoegd; lukt dat niet vanzelf, dan verandert er niets en zegt de editor wat er aan de hand is.
+- **Ophalen:** is er op GitHub iets nieuws, dan staat onderin de kolom "nieuwe versie op GitHub: ophalen".
 - Zonder app: `python3 editor/server.py --open` (opent de editor in je browser).
 
 ## Teksten aanpassen

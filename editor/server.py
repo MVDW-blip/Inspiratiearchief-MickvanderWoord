@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.parse
 import webbrowser
@@ -510,13 +511,64 @@ def live_url():
     return f"https://{m[1].lower()}.github.io/{m[2]}/" if m else ""
 
 
+def count(rng):
+    r = git("rev-list", "--count", rng)
+    return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
+
+
+_last_fetch = 0.0
+
+
+def fetch_soon():
+    """Kijkt af en toe op de achtergrond of er op GitHub iets nieuws staat."""
+    global _last_fetch
+    if time.time() - _last_fetch < 180:
+        return
+    _last_fetch = time.time()
+    threading.Thread(target=lambda: git("fetch", "-q", "origin"), daemon=True).start()
+
+
+def sync(targets):
+    """Haalt op wat er op GitHub nieuw is en voegt het samen met wat hier staat.
+    Lukt dat niet vanzelf, dan blijft alles precies zoals het was. Geeft True als er iets bij is gekomen."""
+    r = git("fetch", "-q", "origin")
+    if r.returncode != 0:
+        raise ApiError("GitHub is niet bereikbaar. Heb je internet?\n\n" + (r.stderr or r.stdout).strip(), extra={"committed": True})
+    changed = False
+    for t in targets:
+        ref = f"origin/{t}"
+        if git("rev-parse", "-q", "--verify", ref).returncode != 0:
+            continue  # staat nog niet op GitHub
+        if git("merge-base", "--is-ancestor", ref, "HEAD").returncode == 0:
+            continue  # dat hebben we al
+        before = git("rev-parse", "HEAD").stdout.strip()
+        with DATA_LOCK:
+            r = git("merge", "-q", "--no-edit", ref)
+            if r.returncode != 0:
+                git("merge", "--abort")
+                raise ApiError("Op GitHub staat een nieuwere versie waarin dezelfde plek is veranderd als hier. "
+                               "Samenvoegen lukte niet vanzelf; er is niets veranderd of verloren.\n\n" + (r.stdout + r.stderr).strip()[-600:],
+                               extra={"committed": True})
+            try:  # nooit een kapot archief online zetten
+                validate(read_data()[1])
+                validate_objects(read_objects()[1])
+            except Exception as e:  # noqa: BLE001
+                git("reset", "-q", "--merge", before)
+                raise ApiError(f"De versie op GitHub past niet bij deze ({e}). Er is niets veranderd.", extra={"committed": True}) from e
+        changed = True
+    return changed
+
+
 def status():
+    fetch_soon()
     p = plan()
     branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     return {
         "changes": p["changes"], "add": len(p["add"]), "remove": len(p["remove"]),
         "missing": p["missing"], "dataChanged": p["data"], "branch": branch,
         "message": describe(p["old"], p["cols"], p["old_objs"], p["objs"]), "live": live_url(),
+        "ahead": count("origin/main..HEAD"),   # wel bewaard, maar nog niet op GitHub
+        "behind": count("HEAD..origin/main"),  # wel op GitHub, maar nog niet hier
     }
 
 
@@ -525,29 +577,50 @@ def publish(message):
         p = plan()
         if p["missing"]:
             raise ApiError("Deze bestanden staan in het archief maar zijn niet (meer) op je computer:\n" + "\n".join(p["missing"][:20]))
-        if not p["changes"]:
+        # ook versies meenemen die eerder wel bewaard zijn maar niet online kwamen (geen internet, GitHub was verder)
+        if not p["changes"] and not count("origin/main..HEAD"):
             return {"ok": True, "nothing": True, "log": "Er was niets nieuws om online te zetten."}
         log = []
-        for rel in p["remove"]:
-            to_trash(ROOT / rel)
-        git("add", "--", "data.js", *(["objects.js"] if OBJECTS.exists() else []), check=True)
-        git("add", "-u", "--", "images", check=True)
-        if p["add"]:
-            git("add", "--pathspec-from-file=-", "--pathspec-file-nul", input="\x00".join(p["add"]), check=True)
-        msg = (message or "").strip() or describe(p["old"], p["cols"], p["old_objs"], p["objs"])
-        r = git("commit", "-q", "-m", msg + "\n\n(via Archief Editor)")
-        if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
-            raise ApiError("commit mislukt:\n" + (r.stderr or r.stdout))
-        log.append("Opgeslagen in git: " + msg)
+        if p["changes"]:
+            commit(p, message, log)
         branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         targets = [branch] + (["main"] if branch != "main" else [])
+        merged = sync(targets)
+        if merged:
+            log.append("Samengevoegd met de nieuwere versie op GitHub")
         for t in targets:
             r = git("push", "-q", "origin", f"HEAD:{t}")
             if r.returncode != 0:
                 raise ApiError(f"Online zetten naar '{t}' mislukt (je wijzigingen zijn wel lokaal opgeslagen):\n" + (r.stderr or r.stdout).strip(),
-                               extra={"committed": True})
+                               extra={"committed": True, "merged": merged})
             log.append(f"Gepusht naar {t}")
-        return {"ok": True, "log": "\n".join(log), "live": live_url()}
+        return {"ok": True, "log": "\n".join(log), "live": live_url(), "merged": merged}
+
+
+def commit(p, message, log):
+    """Zet alle wijzigingen in git (nog niet online)."""
+    for rel in p["remove"]:
+        to_trash(ROOT / rel)
+    git("add", "--", "data.js", *(["objects.js"] if OBJECTS.exists() else []), check=True)
+    git("add", "-u", "--", "images", check=True)
+    if p["add"]:
+        git("add", "--pathspec-from-file=-", "--pathspec-file-nul", input="\x00".join(p["add"]), check=True)
+    msg = (message or "").strip() or describe(p["old"], p["cols"], p["old_objs"], p["objs"])
+    r = git("commit", "-q", "-m", msg + "\n\n(via Archief Editor)")
+    if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
+        raise ApiError("commit mislukt:\n" + (r.stderr or r.stdout))
+    log.append("Opgeslagen in git: " + msg)
+
+
+def pull():
+    """Haalt de nieuwste versie van GitHub op (zonder zelf iets online te zetten)."""
+    with GIT_LOCK:
+        if plan()["changes"]:
+            raise ApiError("Je hebt nog wijzigingen die niet online staan. Klik op Publiceer: die haalt de nieuwe versie meteen mee op.")
+        before = git("rev-parse", "HEAD").stdout.strip()
+        changed = sync(["main"])
+        files = git("diff", "--name-only", before, "HEAD").stdout.splitlines() if changed else []
+        return {"ok": True, "changed": changed, "files": len(files), "editor": any(f.startswith("editor/") for f in files)}
 
 
 # ---------------------------------------------------------------- http
@@ -721,6 +794,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_post_publish(self, q):
         return publish(self.read_json().get("message", ""))
+
+    def api_post_pull(self, q):
+        return pull()
 
     def api_post_upload(self, q):
         n = int(self.headers.get("Content-Length") or 0)

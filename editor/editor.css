@@ -312,6 +312,78 @@ body.on-index .nav { max-height: calc(100vh - 3 * var(--pad) - 96px); }
 
 .empty-page { padding-top: 40px; font-weight: 300; }
 
+/* ---------- zoeken en tegelgrootte, in de kolom ---------- */
+.nav-search {
+  flex: none;
+  margin: 0 8px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: #444;
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.nav-search:focus { outline: 1px solid var(--ink); outline-offset: 0; background: #fff; }
+.nav-item.found { padding-left: 6px; flex-direction: column; gap: 0; }
+.nav-item.found .t { max-width: 100%; }
+.nav-item.found .n { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-size { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; color: #b0b0b0; }
+.nav-size input { flex: 1; min-width: 0; margin: 0; accent-color: var(--ink); height: 12px; }
+.get-latest { color: #444; text-decoration: underline; text-align: left; }
+.get-latest:hover { color: #0c8a3a; }
+.toast button { color: inherit; text-decoration: underline; margin-left: 6px; }
+
+/* ---------- selectie ---------- */
+.cell.sel .cell-img { outline: 2px solid #444; outline-offset: 5px; }
+.cell.sel figcaption { color: #444; }
+.cell.sel .cell-x { opacity: 1; }
+.selbar {
+  position: fixed;
+  z-index: 9998;
+  right: var(--pad);
+  bottom: var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.92);
+}
+.selbar b { color: #444; }
+.selbar button:hover { color: #444; }
+.selbar .del:hover { color: var(--red); }
+.selbar select { font: inherit; letter-spacing: inherit; color: inherit; background: transparent; border: 0; max-width: 170px; cursor: pointer; }
+.drag-badge { position: fixed; left: -999px; top: 0; padding: 6px 10px; background: #444; color: #fff; font-size: 11px; letter-spacing: 0.04em; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--green); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.flash { animation: flash 1.8s ease-out; }
+
+/* ---------- groot bekijken ---------- */
+.look {
+  position: fixed;
+  inset: 0;
+  z-index: 10002;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.94);
+}
+#lookIn { flex: 1; min-height: 0; display: grid; place-items: center; padding: var(--pad); }
+#lookIn img, #lookIn video { max-width: 100%; max-height: calc(100vh - 2 * var(--pad) - 44px); object-fit: contain; }
+#lookIn iframe { width: 100%; height: 100%; border: 0; }
+.look-foot { flex: none; display: flex; align-items: center; gap: 16px; padding: 10px var(--pad) 14px; font-size: 11px; letter-spacing: 0.04em; }
+.look-foot #lookName { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-foot button:hover { color: #444; }
+
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; }
+.keys dt { color: #444; white-space: nowrap; }
+.keys dd { margin: 0; font-weight: 300; }
+
 @media (max-width: 700px) {
   :root { --nav-w: 176px; }
 }

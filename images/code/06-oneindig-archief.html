@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>oneindig archief</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+</head>
+<body>
+<script>
+// Elk beeld van het archief bestaat uit alle andere beelden, en die ook weer. Je kunt er eeuwig in blijven zoomen.
+// Truc: er bestaan altijd maar drie lagen. Vult een beeld het hele scherm, dan wordt dat het nieuwe begin.
+const { gl, c, program, draw, atlas } = Kit.webgl({ max: 1.5 });
+const { n: N, grid: G, match } = window.ATLAS;
+const tabel = Uint8Array.from(atob(match), ch => ch.charCodeAt(0));   // welk beeld past op welk vakje
+
+const past = { tex: gl.createTexture() };
+gl.bindTexture(gl.TEXTURE_2D, past.tex);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, G * G, N, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, tabel);
+[gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+
+const prog = program(`
+  uniform sampler2DArray s; uniform usampler2D past; uniform vec2 mid, doek; uniform float maat; uniform int begin;
+  const float G = ${G}.0;
+  int kies(int b, vec2 vak) { ivec2 v = ivec2(clamp(vak, 0.0, G - 1.0)); return int(texelFetch(past, ivec2(v.y * ${G} + v.x, b), 0).r); }
+  vec2 om(vec2 p) { return vec2(p.x, 1.0 - p.y); }                  // de lagen staan rechtop, de tabel begint linksboven
+  vec3 pak(int b, vec2 p, float px) { return textureLod(s, vec3(om(p), float(b)), max(0.0, log2(${Kit.atlasMaat}.0 / px))).rgb; }
+  vec3 vakkleur(int b, vec2 vak) { return textureLod(s, vec3(om((vak + 0.5) / G), float(b)), log2(${Kit.atlasMaat}.0 / G)).rgb; }
+  vec3 gemiddeld(int b) { return textureLod(s, vec3(0.5, 0.5, float(b)), 9.0).rgb; }
+  float verf(float px) { return 0.9 * (1.0 - smoothstep(30.0, 420.0, px)); }        // kleine tegels lenen de kleur van het grote beeld
+  float zicht(float px) { return smoothstep(2.5, 11.0, px); }
+  void main() {
+    vec2 p = mid + (vec2(uv.x, 1.0 - uv.y) - 0.5) * doek / maat;     // plek in het beginbeeld (0 tot 1)
+    p = fract(p);
+    vec3 k = vec3(0.0);
+    int b = begin;
+    float px = maat;
+    vec2 q = p;
+    k = pak(b, q, px);
+    for (int i = 0; i < 3; i++) {                                     // steeds een laag dieper
+      px /= G;
+      float z = zicht(px);
+      if (z <= 0.0) break;
+      vec2 g = floor(q * G), l = fract(q * G);
+      int b2 = kies(b, g);
+      vec3 doel = vakkleur(b, g);
+      vec3 t = pak(b2, l, px);
+      t += (doel - gemiddeld(b2)) * verf(px);
+      vec2 rand = min(l, 1.0 - l) * px;
+      t *= 1.0 - 0.12 * smoothstep(1.5, 0.0, min(rand.x, rand.y)) * smoothstep(20.0, 60.0, px);
+      k = mix(k, t, z);
+      b = b2; q = l;
+    }
+    uit = vec4(clamp(k, 0.0, 1.0), 1.0);
+  }`);
+
+// waar we zijn: een beginbeeld, een middelpunt daarin en hoeveel pixels dat beeld nu breed is
+// begin bij een beeld waar veel in gebeurt: het bontste van een handvol
+const bont = b => new Set(tabel.subarray(b * G * G, (b + 1) * G * G)).size;
+let begin = Array.from({ length: 8 }, () => Math.floor(Math.random() * N)).sort((a, b) => bont(b) - bont(a))[0], mx = 0.5, my = 0.5, maat = 1, vaart = 0.3, richting = 1, pas = [];
+const vak = (b, x, y) => tabel[b * G * G + y * G + x];
+const grootst = () => Math.max(c.w, c.h);
+
+function zoom(f, dt) {
+  const px = Kit.pointer.x - 0.5, py = Kit.pointer.y - 0.5;
+  // zoomen rond de muis
+  const ox = px * c.w / maat, oy = py * c.h / maat;
+  maat *= f;
+  mx += ox - px * c.w / maat;
+  my += oy - py * c.h / maat;
+
+  if (f >= 1) {
+    // op tijd midden in een vakje uitkomen, zodat dat straks het hele scherm vult
+    const tegel = maat / G, hoever = Math.min(1, Math.max(0, (tegel / grootst() - 0.25) / 1.1));
+    if (hoever > 0) {
+      const gx = Math.floor(mx * G) + 0.5, gy = Math.floor(my * G) + 0.5, k = 1 - Math.exp(-dt * 9 * hoever * (f - 1) / Math.max(dt, 0.001));
+      mx += (gx / G - mx) * k;
+      my += (gy / G - my) * k;
+    }
+    if (tegel > grootst() * 1.35) {
+      const x = Math.min(G - 1, Math.max(0, Math.floor(mx * G))), y = Math.min(G - 1, Math.max(0, Math.floor(my * G)));
+      pas.push([begin, x, y]);
+      if (pas.length > 400) pas.shift();
+      begin = vak(begin, x, y);
+      mx = mx * G - x;
+      my = my * G - y;
+      maat /= G;
+    }
+  } else if (maat < grootst() * 1.35) {
+    // terug: het beeld waar we in zaten. Nog nooit geweest? Dan zoeken we er een waar dit beeld in past.
+    let stap = pas.pop();
+    if (!stap) {
+      const plekken = [];
+      for (let i = 0; i < tabel.length; i++) if (tabel[i] === begin) plekken.push(i);
+      const i = plekken.length ? plekken[Math.floor(Math.random() * plekken.length)] : Math.floor(Math.random() * tabel.length);
+      stap = [Math.floor(i / (G * G)), i % (G * G) % G, Math.floor(i % (G * G) / G)];
+    }
+    [begin] = stap;
+    mx = (mx + stap[1]) / G;
+    my = (my + stap[2]) / G;
+    maat *= G;
+  }
+  // binnen het beeld blijven
+  const rx = Math.min(0.5, c.w / maat / 2), ry = Math.min(0.5, c.h / maat / 2);
+  mx = Math.min(1 - rx, Math.max(rx, mx));
+  my = Math.min(1 - ry, Math.max(ry, my));
+}
+
+maat = grootst() * 1.4;
+let extra = 0;
+addEventListener("wheel", e => { e.preventDefault(); extra = Math.max(-4, Math.min(4, extra - e.deltaY * 0.012)); if (e.deltaY) richting = e.deltaY > 0 ? -1 : 1; Kit.kick(); }, { passive: false });
+c.onresize = () => { maat = Math.max(maat, grootst() * 1.4); };
+Kit.hint("scroll om dieper te gaan of terug — houd ingedrukt om te versnellen");
+Kit.knop("keer om", () => (richting = -richting));
+let lagen = null;
+atlas().then(a => { lagen = a; Kit.kick(); });
+
+Kit.loop((t, dt) => {
+  if (!lagen) return;
+  extra *= Math.exp(-dt * 2.6);
+  const rust = Kit.calm ? 0 : 0.32 * richting;
+  vaart += (rust + extra + (Kit.pointer.down ? 1.6 * richting : 0) - vaart) * (1 - Math.exp(-dt * 6));
+  zoom(Math.exp(vaart * dt), dt);
+  draw(prog, { s: lagen, past, mid: [mx, my], doek: [c.w, c.h], maat, begin });
+});
+</script>
+</body>
+</html>

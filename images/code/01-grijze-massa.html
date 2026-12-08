@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>grijze massa</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Reactie-diffusie (Gray-Scott): twee stoffen die elkaar opeten en zo vanzelf hersenplooien tekenen.
+// Het patroon kan alleen groeien binnen de vorm van een brein. Waar je kijkt, wordt het warm.
+const { gl, c, program, draw, pair } = Kit.webgl({ max: 1.5 });
+
+const BREIN = `
+  uniform float asp;
+  vec2 ei(vec2 p) { return vec2((abs(p.x) - 0.045) / (0.285 * (1.0 - 0.26 * p.y)), p.y / 0.41); }
+  // afstand tot de rand van het brein (van bovenaf gezien): onder nul is binnen
+  float brein(vec2 p) {
+    p += (vec2(ruis(p * 8.0), ruis(p * 8.0 + 40.0)) - 0.5) * 0.02;
+    float spleet = 0.005 + 0.003 * sin(p.y * 34.0) + 0.012 * smoothstep(0.3, 0.42, abs(p.y));
+    return max((length(ei(p)) - 1.0) * 0.28, spleet - abs(p.x));
+  }
+  float bol(vec2 p) { vec2 q = ei(p); return sqrt(max(1.0 - dot(q, q), 0.0)); }
+  vec2 plek(vec2 u) { return (u - 0.5) * vec2(asp, 1.0) / min(1.0, asp * 1.12); }`;
+
+const groei = program(BREIN + `
+  uniform sampler2D s; uniform vec2 px, muis; uniform float feed, kill, weg, dt, zaad, kiem;
+  void main() {
+    vec4 m = texture(s, uv);
+    vec2 l = -m.xy;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      if (x == 0 && y == 0) continue;
+      l += texture(s, uv + vec2(x, y) * px).xy * (x == 0 || y == 0 ? 0.2 : 0.05);
+    }
+    vec2 p = plek(uv);
+    float binnen = smoothstep(0.004, -0.012, brein(p));
+    float r = m.x * m.y * m.y;
+    float a = m.x + l.x - r + feed * (1.0 - m.x);
+    float b = m.y + 0.5 * l.y + r - (kill + feed) * m.y;
+    b *= mix(0.9, 1.0, binnen);
+    float d = length(p - plek(muis));
+    b *= 1.0 - weg * smoothstep(0.075, 0.02, d);             // ingedrukt: wissen
+    float h = m.z * (1.0 - dt) + smoothstep(0.1, 0.0, d) * dt * 4.0; // aandacht: warmte die langzaam wegzakt
+    // kale plek? dan waait er af en toe een nieuw zaadje in, zodat het brein altijd weer kan aangroeien
+    if (kiem > 0.0 && m.x > 0.9 && m.y < 0.02) b += step(0.998, hash(floor(uv / px / 6.0) + kiem)) * binnen * 0.6;
+    if (zaad > 0.5) { a = 1.0; b = step(0.985, hash(floor(uv / px / 7.0) + zaad)) * binnen; h = 0.0; }
+    uit = vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), min(h, 1.0), 1.0);
+  }`);
+
+const kijk = program(BREIN + `
+  uniform sampler2D s; uniform vec2 px;
+  float hoogte(vec2 u) {
+    vec2 p = plek(u);
+    float spleet = smoothstep(0.0, 0.05, abs(p.x));
+    return bol(p) * 0.15 + spleet * 0.02 + smoothstep(0.01, 0.26, texture(s, u).y) * 0.012;
+  }
+  void main() {
+    vec4 m = texture(s, uv);
+    vec2 p = plek(uv);
+    float d = brein(p), in_ = smoothstep(0.003, -0.003, d);
+    vec2 e = px * 0.9;
+    vec2 g = vec2(hoogte(uv + vec2(e.x, 0)) - hoogte(uv - vec2(e.x, 0)), hoogte(uv + vec2(0, e.y)) - hoogte(uv - vec2(0, e.y))) / (2.0 * e.y);
+    vec3 n = normalize(vec3(-g, 0.55));
+    vec3 zon = normalize(vec3(-0.45, 0.65, 0.75));
+    float plooi = smoothstep(0.02, 0.2, m.y);
+    float licht = clamp(dot(n, zon), 0.0, 1.0);
+    vec3 k = mix(vec3(0.5, 0.41, 0.405), vec3(0.9, 0.875, 0.86), plooi) * (0.42 + 0.74 * licht);
+    float glans = pow(clamp(dot(n, normalize(zon + vec3(0, 0, 1))), 0.0, 1.0), 42.0);
+    k += glans * 0.5;                                         // nat
+    k += pow(1.0 - n.z, 3.0) * 0.12;
+    float h = m.z * (0.4 + 0.75 * plooi);
+    k = mix(k, warmte(h * 1.15) * (0.6 + 0.5 * licht) + glans * 0.4, smoothstep(0.08, 0.4, h));
+    uit = vec4(k * in_, 1.0);                                  // het brein hangt in het zwart
+  }`);
+
+let veld = null, feed = 0.037, kill = 0.06;
+function begin() {
+  if (veld) veld.free();
+  const H = Math.min(Kit.tile ? 360 : 620, c.h);
+  veld = pair(H * c.w / c.h, H, { precise: true });
+  stap(1, { zaad: 1 + Math.random() * 50 });
+  stap(Kit.tile ? 900 : 500);
+}
+function stap(n, o) {
+  const px = [1 / veld.w, 1 / veld.h], p = Kit.pointer;
+  for (let i = 0; i < n; i++) veld.pass(groei, {
+    s: veld.read, px, asp: c.w / c.h, feed, kill, muis: [p.x, 1 - p.y],
+    weg: p.down ? 0.2 : 0, dt: 0.0012, zaad: 0, kiem: i ? 0 : 1 + Math.random() * 50, ...o
+  });
+}
+c.onresize = begin;
+begin();
+
+Kit.hint("beweeg: waar je kijkt wordt het warm — houd ingedrukt om te wissen");
+Kit.schuif("voeding", 0.028, 0.046, feed, v => (feed = v));
+Kit.schuif("plooi", 0.0578, 0.062, kill, v => (kill = v));
+Kit.knop("opnieuw groeien", () => stap(1, { zaad: 1 + Math.random() * 50 }));
+Kit.loop(() => {
+  stap(Kit.tile ? 10 : 18);
+  draw(kijk, { s: veld.read, px: [1 / veld.w, 1 / veld.h], asp: c.w / c.h });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>slijmzwam</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een slijmzwam heeft geen hersenen en vindt toch altijd de weg. Naar 36 Points van Sage Jenson (het model is van Jeff Jones):
+// honderdduizenden stipjes volgen elkaars spoor. Hier is een foto het eten, dus de zwam groeit vanzelf in die vorm.
+const { gl, c, program, use, into, draw, pair, texture } = Kit.webgl({ max: 1.5 });
+const B = Kit.tile || Kit.touch ? 256 : 768, HB = Kit.tile || Kit.touch ? 256 : 512, N = B * HB;   // zoveel stipjes
+const stip = pair(B, HB, { precise: true, filter: gl.NEAREST });
+let spoor = null;
+
+const loop = program(`
+  uniform sampler2D a, s, foto; uniform vec2 px, muis, vak; uniform float asp, beeld, t, bang, begin, kijkver, honger;
+  float eten(vec2 q) { return dot(textureLod(foto, cover(q, asp, beeld), 1.5).rgb, vec3(0.3, 0.6, 0.1)); }
+  float ruikt(vec2 p, float h) {
+    vec2 q = fract(p + vec2(cos(h), sin(h)) * px * kijkver), d = (q - muis) * vec2(asp, 1.0);
+    float v = texture(s, q).x;
+    return v * exp(-v * 0.55) + eten(q) * honger                     // een te druk spoor is niet lekker meer: zo blijven het veel dunne adertjes
+      + bang * exp(-dot(d, d) * 40.0);
+  }
+  void main() {
+    vec4 m = texture(a, uv);
+    float r = hash(uv * 917.0 + fract(t) * 61.0);
+    if (begin > 0.5) { vec2 p = hash2(uv * 1311.0 + t); uit = vec4(p, hash(uv * 733.0) * 6.2832, 1.0); return; }
+    float v = ruikt(m.xy, m.z), l = ruikt(m.xy, m.z + 0.42), w = ruikt(m.xy, m.z - 0.42);
+    if (v < l && v < w) m.z += r > 0.5 ? 0.5 : -0.5;                  // aan beide kanten lekkerder: gok
+    else if (l > v && l > w) m.z += 0.38;
+    else if (w > v) m.z -= 0.38;
+    m.z += (r - 0.5) * 0.12;
+    m.xy = fract(m.xy + vec2(cos(m.z), sin(m.z)) * px * 1.05);
+    if (hash(uv * 331.0 + fract(t) * 17.0) > 0.9993) m.xy = hash2(uv * 77.0 + fract(t)); // af en toe opnieuw geboren
+    uit = m;
+  }`);
+const spoel = program(`
+  out vec4 uit; uniform float sterk; in float eet;
+  void main() { uit = vec4(sterk * eet, 0.0, 0.0, 1.0); }`, `
+  uniform sampler2D a, foto; uniform float asp, beeld; out float eet;
+  void main() {
+    vec2 p = texelFetch(a, ivec2(gl_VertexID % ${B}, gl_VertexID / ${B}), 0).xy;
+    vec2 s = asp > beeld ? vec2(1.0, beeld / asp) : vec2(asp / beeld, 1.0);
+    eet = 0.08 + 1.9 * dot(textureLod(foto, (p - 0.5) * s + 0.5, 1.0).rgb, vec3(0.3, 0.6, 0.1));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0;
+  }`);
+const droog = program(`
+  uniform sampler2D s; uniform vec2 px;
+  void main() {
+    float k = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) k += texture(s, uv + vec2(x, y) * px).x;
+    uit = vec4(mix(texture(s, uv).x, k / 9.0, 0.5) * 0.93, 0.0, 0.0, 1.0);
+  }`);
+const kijk = program(`
+  uniform sampler2D s, foto; uniform vec2 px, muis; uniform float asp, beeld, kleur;
+  void main() {
+    float v = texture(s, uv).x, h = 1.0 - exp(-v * 0.62);
+    vec2 g = vec2(texture(s, uv + vec2(px.x, 0)).x - texture(s, uv - vec2(px.x, 0)).x, texture(s, uv + vec2(0, px.y)).x - texture(s, uv - vec2(0, px.y)).x);
+    float licht = 0.75 + 0.6 * clamp(dot(g, vec2(-0.35, 0.35)), -0.8, 1.0);
+    vec3 f = textureLod(foto, cover(uv, asp, beeld), 2.0).rgb;
+    vec3 echt = f / max(max(f.r, max(f.g, f.b)), 0.12);               // alleen de kleur van de foto; de zwam zelf is het licht
+    vec3 k = mix(warmte(h) * smoothstep(0.0, 0.35, h), mix(vec3(1.0), echt, 0.8) * h, kleur);
+    uit = vec4(k * licht, 1.0);
+  }`);
+
+const beelden = ["gezicht.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg", "masker.jpg"], klaar = {};
+let nr = 0, foto = null, opnieuw = 1, kleur = 1, doel = 1;
+async function toon(i) {
+  nr = i % beelden.length;
+  const n = nr;
+  klaar[n] = klaar[n] || texture(await Kit.image(beelden[n]));
+  if (n === nr) foto = klaar[n];
+  Kit.kick();
+}
+function maak() {
+  if (spoor) spoor.free();
+  const H = Math.min(c.h, Kit.tile || Kit.touch ? 380 : 620);
+  spoor = pair(H * c.w / c.h, H, { wrap: gl.REPEAT });
+}
+c.onresize = maak;
+maak();
+toon(0);
+Kit.onTap(() => toon(nr + 1));
+Kit.hint("je muis is eten — houd ingedrukt om ze weg te jagen — klik voor een andere foto");
+Kit.knop("kleur / warmte", () => (doel = 1 - doel));
+Kit.knop("uit elkaar", () => (opnieuw = 1));
+
+let houd = 0, wacht = 14;
+const leeg = gl.createVertexArray();
+Kit.loop((t, dt) => {
+  if (!foto) return;
+  const asp = c.w / c.h, p = Kit.pointer, px = [1 / spoor.w, 1 / spoor.h], muis = [p.x, 1 - p.y];
+  houd = p.down ? houd + dt : 0;
+  kleur += (doel - kleur) * (1 - Math.exp(-dt * 4));
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 14; toon(nr + 1); }
+  const basis = { px, muis, asp, beeld: foto.asp, foto };
+  for (let i = 0; i < 2; i++) {
+    stip.pass(loop, { ...basis, a: stip.read, s: spoor.read, t: t + i * 0.37, bang: houd > 0.25 ? -9 : p.real ? 2.2 : 0.8, begin: opnieuw, kijkver: 6, honger: 0.9 });
+    opnieuw = 0;
+    spoor.pass(droog, { s: spoor.read, px });
+    into(spoor.read);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    use(spoel, { ...basis, a: stip.read, sterk: 0.11 * spoor.w * spoor.h / N });
+    gl.bindVertexArray(leeg);
+    gl.drawArrays(gl.POINTS, 0, N);
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+  }
+  draw(kijk, { ...basis, s: spoor.read, kleur });
+});
+</script>
+</body>
+</html>

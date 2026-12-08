@@ -94,6 +94,16 @@ let editBtn, downloadBtn;
 // Nieuw gereedschap? Maak een knop met class "tool" en zet hem in de werkbalk.
 function buildChrome() {
   document.body.insertAdjacentHTML("afterbegin", `<a class="corner" href="index.html">inspiratiearchief Mick van der Woord</a>`);
+  // klein menu naar de andere pagina's, zodat je niet steeds terug hoeft naar de index
+  const nav = document.createElement("nav");
+  nav.className = "pages";
+  nav.setAttribute("aria-label", "pagina's");
+  const list = [...new Set(["themas", "24days", "connectors", "presearch", "code", ...all.map(c => c.page || "themas"), "alles"])];
+  nav.innerHTML = list.map(p => {
+    const name = heatNames[p + ".html"] || (all.find(c => c.page === p) || {}).title || p;
+    return p === current ? `<b aria-current="page">${esc(name)}</b>` : `<a href="${encodeURI(p)}.html">${esc(name)}</a>`;
+  }).join("");
+  document.getElementById("archief").before(nav);
   const bar = document.createElement("div");
   bar.className = "toolbar";
   bar.append(glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn);
@@ -115,16 +125,37 @@ function makeImageBlock(c, f, i, items) {
   cell.dataset.order = i; // de oorspronkelijke plek, voor Reset
   cell.innerHTML = `
     <div class="cell-img">${isHtml(f)
-      ? `<iframe class="floater" src="${src(c, f)}" title="${esc(c.title)} – ${pad(i + 1, 3)}" loading="lazy" scrolling="no"></iframe>`
+      ? `<iframe class="floater" src="${src(c, f)}${c.page === "code" ? "#tegel" : ""}" title="${esc(c.title)} – ${pad(i + 1, 3)}" loading="lazy" scrolling="no"></iframe>`
       : isVideo(f)
-      ? `<video class="floater" src="${src(c, f)}" autoplay muted loop playsinline preload="metadata" draggable="false"></video>`
+      ? `<video class="floater" src="${src(c, f)}" muted loop playsinline preload="none" draggable="false"></video>`
       : `<img class="floater" src="${view(c, f)}" alt="" loading="lazy" draggable="false">`}</div>
-    <figcaption>${pad(i + 1, 3)}${pdfLink(c, f)}</figcaption>`;
+    <figcaption>${c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}</figcaption>`;
   // een html-tegel laat de klik door (pointer-events: none), dus die vangen we op het vak eromheen
   const target = isHtml(f) ? cell.querySelector(".cell-img") : cell.querySelector(".floater");
   target.addEventListener("click", () => openLightbox(items, i));
+  // ook met het toetsenbord: Tab om erheen te gaan, Enter om te openen
+  target.tabIndex = 0;
+  target.setAttribute("role", "button");
+  target.setAttribute("aria-label", `${c.title} ${isHtml(f) && c.page === "code" ? testName(f) : pad(i + 1, 3)} – open groot`);
+  target.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(items, i); } });
+  if (isVideo(f)) whenVisible.observe(target);
+  // een html-tegel voelt de muis niet zelf: geef door waar hij is
+  if (isHtml(f)) target.addEventListener("pointermove", e => {
+    const fr = cell.querySelector("iframe"), r = fr.getBoundingClientRect();
+    tell(fr, { archief: "muis", x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  });
   return cell;
 }
+
+// naam van een code test: "05-wenteltrap.html" → "wenteltrap"
+const testName = f => f.split("/").pop().replace(/^\d+-/, "").replace(/\.html?$/i, "").replace(/-/g, " ");
+// een berichtje aan een html-tegel (zie images/code/kit.js)
+function tell(frame, msg) { if (frame.contentWindow) frame.contentWindow.postMessage(msg, "*"); }
+// video's spelen (en laden) alleen als ze in beeld zijn
+const whenVisible = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { e.target.preload = "metadata"; e.target.play().catch(() => {}); }
+  else e.target.pause();
+}), { rootMargin: "200px" });
 
 function makeLinkBlock(c, link, i) {
   const a = document.createElement("a");
@@ -157,6 +188,7 @@ function makeLinkBlock(c, link, i) {
 
 /* ---------- Index: één vierkant, beelden die na elkaar opploppen ---------- */
 const INTERVAL = 140; // milliseconden per beeld — lager is sneller
+const POP = 24;       // hoeveel beelden er per bezoek meedoen — meer is afwisselender maar laadt langer
 
 function buildIndex() {
   const home = document.getElementById("home");
@@ -177,14 +209,21 @@ function buildIndex() {
   const img = frame.querySelector("img");
   const num = home.querySelector(".pop-num");
 
-  // alles vooraf laden, zodat elk beeld meteen verschijnt
-  items.forEach(it => { new Image().src = src(it.c, it.f); });
+  // elk bezoek een andere greep uit het archief: alles vooraf laden duurde veel te lang (tientallen MB).
+  // Een beeld doet mee zodra het binnen is, zodat het altijd meteen verschijnt.
+  const ready = [];
+  items.slice().sort(() => Math.random() - 0.5).slice(0, POP).forEach(it => {
+    const im = new Image();
+    im.onload = () => { ready.push(it); if (ready.length === 1) next(); };
+    im.src = src(it.c, it.f);
+  });
 
   // willekeurige volgorde, elk beeld één keer per ronde
   let bag = [];
   let last = null;
   const next = () => {
-    if (!bag.length) bag = items.slice().sort(() => Math.random() - 0.5);
+    if (!ready.length) return;
+    if (!bag.length) bag = ready.slice().sort(() => Math.random() - 0.5);
     let it = bag.pop();
     if (it === last && bag.length) { bag.unshift(it); it = bag.pop(); }
     last = it;
@@ -195,8 +234,8 @@ function buildIndex() {
     frame.offsetWidth; // animatie opnieuw starten
     frame.classList.add("popped");
   };
-  next();
-  setInterval(next, INTERVAL);
+  // wie rust wil (systeeminstelling "verminder beweging") krijgt geen geflikker
+  setInterval(next, matchMedia("(prefers-reduced-motion: reduce)").matches ? 2500 : INTERVAL);
 
   // zwevende tekstlinks naar losse pagina's
   // presearch (1 en 2): een wazig stoplicht, rood; groen zodra je erover gaat
@@ -418,6 +457,22 @@ function startFly() {
   rafId = requestAnimationFrame(flyTick);
 }
 
+// een zwevende html-tegel laat klikken door (anders gaan ze naar de html zelf): zoek zelf welke er onder de muis hangt
+addEventListener("click", e => {
+  if (mode !== "fly" || !e.isTrusted || (lb && lb.classList.contains("show")) || e.target.closest("button, nav, .pages")) return;
+  const over = e.target.closest(".floating"), z = el => +el.style.zIndex || 0;
+  let hit = null;
+  bodies.forEach(b => {
+    if (b.el.tagName !== "IFRAME" || (over && z(over) > z(b.el)) || (hit && z(hit) > z(b.el))) return;
+    const a = -b.r * Math.PI / 180, dx = e.clientX - b.x - b.w / 2, dy = e.clientY - b.y - b.h / 2;
+    if (Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) < b.w / 2 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) < b.h / 2) hit = b.el;
+  });
+  if (!hit) return;
+  e.preventDefault();
+  e.stopPropagation();
+  hit.parentElement.click();
+}, true);
+
 function flyTick() {
   const now = performance.now();
   const dt = Math.min((now - lastFrame) / 16.67, 3); // 1 = één frame op 60fps
@@ -564,7 +619,10 @@ function reorder(how) {
   const loose = !!mode || returning; // zweven ze, dan vliegen ze straks naar hun nieuwe vak
   if (!loose) settleCells();
   document.querySelectorAll(".gallery:not(.link-gallery)").forEach(g => {
+    // een iframe dat verhuist begint opnieuw: in een raster met html wisselt alleen de volgorde in css
+    const still = !!g.querySelector("iframe");
     const cells = [...g.children].filter(el => el.classList.contains("cell"));
+    if (still) cells.sort((a, b) => a.style.order - b.style.order);
     if (cells.length < 2) return;
     let next;
     if (how === "original") next = cells.slice().sort((a, b) => a.dataset.order - b.dataset.order);
@@ -581,7 +639,7 @@ function reorder(how) {
     }
     if (next.every((c, i) => c === cells[i])) return;
     const before = loose ? null : new Map(cells.map(c => [c, c.getBoundingClientRect()]));
-    next.forEach(c => g.appendChild(c));
+    next.forEach((c, i) => still ? (c.style.order = i) : g.appendChild(c));
     if (before) glide(cells, before);
   });
   if (mode) setMode(null);
@@ -618,18 +676,49 @@ function settleCells() {
 }
 
 /* ---------- Lightbox ---------- */
-let lb, lbImg, lbVid, lbFrame, lbCount, lbCap, lbPage, lbItems, lbIndex, lbP = 1;
+let lb, lbImg, lbVid, lbFrame, lbCount, lbCap, lbPage, lbItems, lbIndex, lbP = 1, lbBack = null;
+
+// html in de lightbox: steeds een vers iframe. Zo stopt de vorige echt (ook een webcam) en blijft de
+// terug-knop van de browser gewoon werken.
+function lbShowHtml(url) {
+  if (lbFrame.dataset.url === url) return;
+  const f = document.createElement("iframe");
+  f.dataset.url = url;
+  f.hidden = !url;
+  f.title = url ? testName(url) : "";
+  if (url) {
+    f.src = url;
+    f.addEventListener("load", () => {
+      try {
+        // Esc en de pijltjes blijven werken als je in de html hebt geklikt
+        f.contentWindow.addEventListener("keydown", e => {
+          if (e.key === "Escape") closeLightbox();
+          if (e.target.matches && e.target.matches("input")) return; // pijltjes op een schuifje zijn voor het schuifje
+          if (e.key === "ArrowLeft") step(-1);
+          if (e.key === "ArrowRight") step(1);
+        });
+        f.contentWindow.focus();
+      } catch { /* direct vanuit de map geopend: dan mag het niet */ }
+    });
+  }
+  lbFrame.replaceWith(f);
+  lbFrame = f;
+}
 
 function openLightbox(items, i) {
   if (!lb) {
     lb = document.createElement("div");
     lb.className = "lightbox";
+    lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-modal", "true");
+    lb.setAttribute("aria-label", "groot beeld");
+    lb.tabIndex = -1;
     lb.innerHTML = `
       <button class="lb-close">Close ×</button>
       <button class="lb-prev" aria-label="Previous">←</button>
       <img alt="">
       <video controls loop playsinline hidden></video>
-      <iframe hidden title=""></iframe>
+      <iframe hidden title="" data-url=""></iframe>
       <button class="lb-next" aria-label="Next">→</button>
       <div class="lb-foot"><span class="lb-cap"></span><span class="lb-page"></span><span class="lb-count"></span></div>`;
     document.body.appendChild(lb);
@@ -645,6 +734,15 @@ function openLightbox(items, i) {
     lb.querySelector(".lb-prev").onclick = () => step(-1);
     lb.querySelector(".lb-next").onclick = () => step(1);
     lb.addEventListener("click", e => { if (e.target === lb) closeLightbox(); });
+    // op een telefoon: vegen naar het volgende beeld
+    let tx = null, ty = 0;
+    lb.addEventListener("touchstart", e => { tx = e.touches.length === 1 ? e.touches[0].clientX : null; ty = e.touches[0].clientY; }, { passive: true });
+    lb.addEventListener("touchend", e => {
+      if (tx === null) return;
+      const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      tx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+    });
     document.addEventListener("keydown", e => {
       if (!lb.classList.contains("show")) return;
       if (e.key === "Escape") closeLightbox();
@@ -656,8 +754,12 @@ function openLightbox(items, i) {
   lbIndex = i;
   lbP = 1;
   showLightbox();
+  lbBack = document.activeElement;
   lb.classList.add("show");
+  if (!isHtml(items[i].f)) lb.focus({ preventScroll: true });
   document.body.style.overflow = "hidden";
+  // wat erachter zit hoeft even niet te draaien
+  document.querySelectorAll(".cell-img > iframe").forEach(fr => tell(fr, { archief: "pauze", aan: true }));
 }
 
 function showLightbox() {
@@ -665,9 +767,7 @@ function showLightbox() {
   const vid = isVideo(it.f), html = isHtml(it.f);
   lbImg.hidden = vid || html;
   lbVid.hidden = !vid;
-  lbFrame.hidden = !html;
-  if (html) { if (lbFrame.getAttribute("src") !== src(it.c, it.f)) lbFrame.src = src(it.c, it.f); }
-  else lbFrame.removeAttribute("src");
+  lbShowHtml(html ? src(it.c, it.f) : "");
   if (vid) { lbVid.src = src(it.c, it.f); lbVid.play().catch(() => {}); }
   else { lbVid.pause(); lbVid.removeAttribute("src"); if (!html) lbImg.src = isPdf(it.f) ? pageSrc(it.c, it.f, lbP) : src(it.c, it.f); }
   const pages = isPdf(it.f) ? pageCount(it.c, it.f) : 0;
@@ -675,8 +775,14 @@ function showLightbox() {
   lbImg.classList.toggle("lb-pdf", pages > 1);
   // volgende pagina alvast laden
   if (pages && lbP < pages) new Image().src = pageSrc(it.c, it.f, lbP + 1);
-  lbCap.innerHTML = esc(it.c.title) + pdfLink(it.c, it.f);
-  lbCount.textContent = `${pad(lbIndex + 1, 3)} / ${pad(lbItems.length, 3)}`;
+  lbCap.innerHTML = esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f)
+    + (html ? ` <a class="pdf-link" href="${src(it.c, it.f)}" target="_blank" rel="noopener">open los ↗</a>` : "");
+  // de buren alvast laden, zodat bladeren meteen gaat
+  [1, -1].forEach(d => {
+    const nb = lbItems[(lbIndex + d + lbItems.length) % lbItems.length];
+    if (!isVideo(nb.f) && !isHtml(nb.f)) new Image().src = view(nb.c, nb.f);
+  });
+  lbCount.textContent = it.c.page === "code" ? "" : `${pad(lbIndex + 1, 3)} / ${pad(lbItems.length, 3)}`;
 }
 
 // pijltjes: eerst door de pagina's van een pdf, daarna naar het volgende item
@@ -694,14 +800,16 @@ function step(d) {
 function closeLightbox() {
   lb.classList.remove("show");
   lbVid.pause();
-  lbFrame.removeAttribute("src");
+  lbShowHtml("");
   document.body.style.overflow = "";
+  document.querySelectorAll(".cell-img > iframe").forEach(fr => tell(fr, { archief: "pauze", aan: false }));
+  if (lbBack && lbBack.isConnected) lbBack.focus({ preventScroll: true });
 }
 
 /* ---------- Alle beelden van de hele site op één pagina ---------- */
 function buildAlles() {
   const wrap = document.getElementById("archief");
-  const items = all.flatMap(c => c.images.map(f => ({ c, f })));
+  const items = all.filter(c => c.page !== "code").flatMap(c => c.images.map(f => ({ c, f })));
   const sec = document.createElement("section");
   sec.className = "theme";
   sec.id = "alles";
@@ -725,7 +833,7 @@ const HEAT_R = 36;        // px: straal van een warme vlek
 const HEAT_SCALE = 0.5;   // tekenresolutie; wazig is juist goed
 const heatPage = location.pathname.split("/").pop() || "index.html";
 const heatNames = { "index.html": "index", "themas.html": "thema's", "connectors.html": "overige connecties",
-  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden" };
+  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden", "code.html": "code tests" };
 
 let heatStore = {};
 try { heatStore = JSON.parse(sessionStorage.getItem(HEAT_KEY)) || {}; } catch { heatStore = {}; }

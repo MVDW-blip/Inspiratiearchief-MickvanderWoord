@@ -114,6 +114,7 @@ function subFor(c) {
 
 const snapshot = () => JSON.stringify({ cols, objs });
 function restoreSnapshot(json) {
+  clearSel();
   const o = JSON.parse(json);
   cols = o.cols;
   objs = o.objs;
@@ -127,6 +128,7 @@ function pushUndo() {
 }
 
 function change(fn) {
+  clearSel();
   pushUndo();
   fn();
   render();
@@ -230,11 +232,23 @@ async function refreshGit() {
       el.innerHTML = `<b>${s.changes}</b> ${s.changes === 1 ? "wijziging" : "wijzigingen"} nog niet online`;
       badge.textContent = s.changes;
       badge.hidden = false;
+    } else if (s.ahead) {
+      // wel bewaard in git, maar nooit aangekomen op GitHub
+      el.innerHTML = `<b>nog niet online</b> — klik op Publiceer om het opnieuw te proberen`;
+      badge.textContent = "!";
+      badge.hidden = false;
     } else {
       el.textContent = "alles staat online";
       badge.hidden = true;
     }
-    if (s.missing.length) el.innerHTML += `<br><span class="err">${s.missing.length} bestand(en) ontbreken</span>`;
+    if (s.behind) {
+      const b = document.createElement("button");
+      b.className = "get-latest";
+      b.textContent = "↓ nieuwe versie op GitHub: ophalen";
+      b.onclick = getLatest;
+      el.append(document.createElement("br"), b);
+    }
+    if (s.missing.length) el.insertAdjacentHTML("beforeend", `<br><span class="err">${s.missing.length} bestand(en) ontbreken</span>`);
   } catch { /* stil */ }
 }
 
@@ -246,6 +260,7 @@ function render() {
   renderPage();
   updateUndo();
   markCurrent();
+  paintSel();
 }
 
 function pageOrder() {
@@ -268,6 +283,8 @@ function renderNav() {
   const list = $("#navList");
   const scroll = list.scrollTop;
   list.innerHTML = "";
+  const q = $("#search").value.trim().toLowerCase();
+  if (q) return renderResults(list, q);
   pageOrder().forEach(p => {
     // een regel per pagina
     const line = document.createElement("div");
@@ -327,6 +344,7 @@ function renderNav() {
 
 function setPage(p) {
   if (p === page) return;
+  clearSel();
   page = p;
   localStorage.setItem("archief-page", p);
   window.scrollTo(0, 0);
@@ -512,8 +530,15 @@ function renderSection(c) {
       el.focus();
     }
     if (act === "html") {
-      const url = prompt("Pad naar het html-bestand (bijv. images/24days/dag2/iets.html):");
-      if (url && url.trim()) change(() => { const s = bySlug(c.slug); (s.embeds ||= []).push({ title: url.trim().split("/").pop(), url: url.trim() }); });
+      pickFiles(async files => {
+        for (const f of files) {
+          if (!isHtml(f.name)) { toast(`${f.name} is geen .html-bestand`, true); continue; }
+          try {
+            const r = await xhrUpload(new URLSearchParams({ folder: c.folder, sub: subFor(c), name: f.name }).toString(), f, () => {});
+            change(() => { const s = bySlug(c.slug); (s.embeds ||= []).push({ title: f.name.replace(/\.html?$/i, ""), url: r.path }); });
+          } catch (e2) { toast(`${f.name}: ${e2.message}`, true); }
+        }
+      });
     }
     if (act === "order") {
       localStorage.setItem("archief-newfirst:" + c.slug, newFirst(c) ? "0" : "1");
@@ -530,7 +555,7 @@ function renderSection(c) {
     const cell = cellFor(c, f, seen[f]);
     cell.dataset.idx = i;
     cell.querySelector("figcaption .nr").textContent = pad(i + 1, 3);
-    cell.classList.remove("dragging");
+    cell.classList.remove("dragging", "sel");
     grid.appendChild(cell);
   });
   busy.filter(b => b.slug === c.slug).forEach(b => grid.appendChild(busyCell(b)));
@@ -642,7 +667,7 @@ function makeCell(c, f) {
     <button class="cell-x" title="Uit het archief halen">×</button>
     <div class="cell-img">${media}</div>
     <figcaption><span class="nr"></span>${isPdf(f) ? " · pdf" : ""}<span class="fname">${esc(name)}</span></figcaption>`;
-  cell.title = `${name}\nSlepen om te verplaatsen (ook naar een andere sectie) · dubbelklik om te openen`;
+  cell.title = `${name}\nKlik om te selecteren (⇧ of ⌘ voor meer) · sleep om te verplaatsen · dubbelklik of spatie om groot te bekijken`;
 
   const m = cell.querySelector("img, video");
   if (m) {
@@ -655,9 +680,24 @@ function makeCell(c, f) {
     e.stopPropagation();
     removeImage(cell.closest(".theme").dataset.slug, +cell.dataset.idx);
   };
-  cell.ondblclick = () => window.open(location.origin + fileUrl(path), "_blank");
+  cell.addEventListener("click", e => {
+    if (e.target.closest(".cell-x")) return;
+    selectCell(cell.closest(".theme").dataset.slug, +cell.dataset.idx, e);
+  });
+  cell.ondblclick = e => { if (!e.target.closest(".cell-x")) openLook(cell.closest(".theme").dataset.slug, +cell.dataset.idx); };
   cell.addEventListener("dragstart", e => {
-    dragSrc = { kind: "image", slug: cell.closest(".theme").dataset.slug, idx: +cell.dataset.idx };
+    const slug = cell.closest(".theme").dataset.slug, i = +cell.dataset.idx;
+    // sleep je een geselecteerd beeld, dan gaat de hele selectie mee
+    if (!(sel.slug === slug && sel.idx.has(i))) clearSel();
+    dragSrc = { kind: "image", slug, idxs: sel.idx.size ? selected() : [i] };
+    if (dragSrc.idxs.length > 1) {
+      const badge = document.createElement("div");
+      badge.className = "drag-badge";
+      badge.textContent = `${dragSrc.idxs.length} beelden`;
+      document.body.appendChild(badge);
+      e.dataTransfer.setDragImage(badge, -8, -8);
+      setTimeout(() => badge.remove());
+    }
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", f);
     requestAnimationFrame(() => cell.classList.add("dragging"));
@@ -725,8 +765,8 @@ function bindGalleryDrop(grid, kind) {
     const src = dragSrc;
     dragSrc = null;
     if (src && src.kind === "image" && kind === "images") {
-      if (src.slug === slug) return moveWithin(slug, src.idx, at);
-      return moveImage(src.slug, src.idx, slug, at);
+      if (src.slug === slug) return moveWithin(slug, src.idxs, at);
+      return moveImages(src.slug, src.idxs, slug, at);
     }
     if (src && src.kind === "link" && kind === "links") {
       if (src.slug === slug) return moveLink(slug, src.idx, at);
@@ -768,13 +808,12 @@ function showCaret(el, after, horizontal) {
   c.hidden = false;
 }
 
-function moveWithin(slug, from, to) {
-  if (to === from || to === from + 1) return;
-  change(() => {
-    const c = bySlug(slug);
-    const [f] = c.images.splice(from, 1);
-    c.images.splice(to > from ? to - 1 : to, 0, f);
-  });
+// idxs: één of meer beelden (op volgorde); ze komen samen op plek "to"
+function moveWithin(slug, idxs, to) {
+  const old = bySlug(slug).images, go = new Set(idxs);
+  const next = [...old.filter((_, i) => i < to && !go.has(i)), ...idxs.map(i => old[i]), ...old.filter((_, i) => i >= to && !go.has(i))];
+  if (next.every((f, i) => f === old[i])) return;
+  change(() => { bySlug(slug).images = next; });
 }
 
 function moveLink(slug, from, to) {
@@ -793,43 +832,258 @@ function dropPages(c, f) {
   }
 }
 
-function removeImage(slug, idx) {
-  const f = bySlug(slug).images[idx];
+function removeImage(slug, idx) { removeImages(slug, [idx]); }
+
+function removeImages(slug, idxs) {
   change(() => {
-    const s = bySlug(slug);
-    s.images.splice(idx, 1);
-    dropPages(s, f);
+    const c = bySlug(slug);
+    [...idxs].sort((x, y) => y - x).forEach(i => {
+      const [f] = c.images.splice(i, 1);
+      dropPages(c, f);
+    });
   });
-  toast("Uit het archief gehaald — ⌘Z zet het terug. Bij publiceren gaat het bestand naar de prullenbak.");
+  toast(`${idxs.length === 1 ? "Beeld" : idxs.length + " beelden"} uit het archief gehaald. Bij publiceren gaat het bestand naar de prullenbak.`, false, true);
 }
 
-async function moveImage(fromSlug, idx, toSlug, at) {
+async function moveImages(fromSlug, idxs, toSlug, at) {
   const a = bySlug(fromSlug);
   const b = bySlug(toSlug);
   if (!a || !b || a === b) return;
-  const f = a.images[idx];
-  const pages = a.pages && a.pages[f];
-  let entry = f;
-  if (a.folder !== b.folder) {
-    // andere map: het bestand verhuist mee (of wordt gekopieerd als het nog ergens anders gebruikt wordt)
-    const elsewhere = cols.some(c => c.folder === a.folder && c.images.filter(x => x === f).length > (c === a ? 1 : 0));
-    try {
-      const r = await api("move", { fromFolder: a.folder, rel: f, toFolder: b.folder, toSub: subFor(b), pages: isPdf(f) ? (pages || 1) : 0, copy: elsewhere });
-      entry = r.entry;
-    } catch (e) {
-      return toast("Verplaatsen mislukt: " + e.message, true);
+  const moved = [];
+  for (const f of idxs.map(i => a.images[i])) {
+    const pages = a.pages && a.pages[f];
+    let entry = f;
+    if (a.folder !== b.folder) {
+      // andere map: daar komt een kopie. Het oude bestand blijft staan tot je publiceert, zodat ⌘Z altijd werkt.
+      try {
+        entry = (await api("move", { fromFolder: a.folder, rel: f, toFolder: b.folder, toSub: subFor(b), pages: isPdf(f) ? (pages || 1) : 0, copy: true })).entry;
+      } catch (e) {
+        toast(`${f.split("/").pop()}: verplaatsen mislukt (${e.message})`, true);
+        continue;
+      }
     }
+    moved.push({ f, entry, pages });
   }
+  if (!moved.length || !bySlug(fromSlug) || !bySlug(toSlug)) return;
   change(() => {
     const A = bySlug(fromSlug);
     const B = bySlug(toSlug);
-    A.images.splice(idx, 1);
-    dropPages(A, f);
-    const pos = at == null ? (newFirst(B) ? 0 : B.images.length) : at;
-    B.images.splice(pos, 0, entry);
-    if (pages) (B.pages ||= {})[entry] = pages;
+    moved.forEach(m => {
+      const i = A.images.indexOf(m.f);
+      if (i >= 0) A.images.splice(i, 1);
+      dropPages(A, m.f);
+    });
+    B.images.splice(at == null ? (newFirst(B) ? 0 : B.images.length) : Math.min(at, B.images.length), 0, ...moved.map(m => m.entry));
+    moved.forEach(m => { if (m.pages) (B.pages ||= {})[m.entry] = m.pages; });
   });
-  toast(`Verplaatst naar “${b.title}”`);
+  toast(`${moved.length === 1 ? "Verplaatst" : moved.length + " beelden verplaatst"} naar “${b.title}”`, false, true);
+}
+
+// ---------------------------------------------------------------- selecteren
+
+let sel = { slug: "", idx: new Set(), last: -1 }; // altijd binnen één sectie
+const selected = () => [...sel.idx].sort((a, b) => a - b);
+
+function clearSel() {
+  if (!sel.idx.size) return;
+  sel = { slug: "", idx: new Set(), last: -1 };
+  paintSel();
+}
+
+function selectCell(slug, i, e) {
+  if (sel.slug !== slug) sel = { slug, idx: new Set(), last: -1 };
+  if (e.shiftKey && sel.last >= 0) {
+    for (let k = Math.min(sel.last, i); k <= Math.max(sel.last, i); k++) sel.idx.add(k);
+  } else if (e.metaKey || e.ctrlKey) {
+    sel.idx.has(i) ? sel.idx.delete(i) : sel.idx.add(i);
+  } else {
+    sel.idx = new Set(sel.idx.size === 1 && sel.idx.has(i) ? [] : [i]);
+  }
+  sel.last = i;
+  paintSel();
+}
+
+function paintSel() {
+  document.querySelectorAll("#archief .cell.sel").forEach(el => el.classList.remove("sel"));
+  const n = sel.idx.size, bar = $("#selbar"), sec = n && document.getElementById("sec-" + sel.slug);
+  bar.hidden = !sec;
+  if (!sec) return;
+  sel.idx.forEach(i => {
+    const el = sec.querySelector(`.gallery[data-kind="images"] > .cell[data-idx="${i}"]`);
+    if (el) el.classList.add("sel");
+  });
+  $("#selCount").textContent = n === 1 ? "1 beeld" : n + " beelden";
+  // "verplaats naar": alle secties van alle pagina's
+  $("#selMove").innerHTML = `<option value="">verplaats naar…</option>` + pageOrder().filter(p => p !== "index").map(p => {
+    const list = cols.filter(c => pageOf(c) === p && c.slug !== sel.slug);
+    return list.length ? `<optgroup label="${esc(pageName(p))}">${list.map(c => `<option value="${esc(c.slug)}">${esc(c.title || c.slug)}</option>`).join("")}</optgroup>` : "";
+  }).join("");
+}
+
+// ---------------------------------------------------------------- groot bekijken (dubbelklik of spatie)
+
+let look = null; // { slug, i, p }
+
+function openLook(slug, i) {
+  look = { slug, i, p: 1 };
+  if (document.activeElement) document.activeElement.blur();
+  drawLook();
+}
+
+function closeLook() {
+  if (!look) return;
+  const { slug, i } = look;
+  look = null;
+  $("#look").hidden = true;
+  $("#lookIn").innerHTML = ""; // video en html stoppen
+  sel = { slug, idx: new Set([i]), last: i };
+  paintSel();
+  const el = document.querySelector("#archief .cell.sel");
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+
+function drawLook() {
+  const c = bySlug(look.slug), f = c && c.images[look.i];
+  if (!f) return closeLook();
+  const path = `${c.folder}/${f}`, url = fileUrl(path), n = (isPdf(f) && c.pages && c.pages[f]) || 1;
+  $("#lookIn").innerHTML = isHtml(f) ? `<iframe src="${url}"></iframe>`
+    : isVideo(f) ? `<video src="${url}" controls autoplay loop muted playsinline></video>`
+    : `<img alt="" src="${isPdf(f) ? fileUrl(`${c.folder}/pages/${f.replace(/\.(pdf|ai)$/i, "")}-${look.p}.jpg`) : url}">`;
+  $("#lookName").textContent = `${f.split("/").pop()}${n > 1 ? ` · pagina ${look.p} / ${n}` : ""}`;
+  $("#lookCount").textContent = `${c.title} · ${pad(look.i + 1, 3)} / ${pad(c.images.length, 3)}`;
+  $("#lookOpen").onclick = () => window.open(location.origin + url, "_blank");
+  $("#look").hidden = false;
+}
+
+function stepLook(d) {
+  const c = bySlug(look.slug), f = c.images[look.i], n = (isPdf(f) && c.pages && c.pages[f]) || 1;
+  if (look.p + d >= 1 && look.p + d <= n) look.p += d; // eerst door de pagina's van een pdf
+  else {
+    look.i = (look.i + d + c.images.length) % c.images.length;
+    look.p = 1;
+  }
+  drawLook();
+}
+
+// ---------------------------------------------------------------- zoeken
+
+function findAll(q) {
+  const out = [], hit = t => (t || "").toLowerCase().includes(q);
+  cols.forEach(c => {
+    if (hit(c.title) || hit(c.question) || hit(c.text)) out.push({ slug: c.slug, label: c.title || c.slug, sub: pageName(pageOf(c)) });
+    c.images.forEach((f, idx) => { if (hit(f.split("/").pop())) out.push({ slug: c.slug, kind: "images", idx, label: f.split("/").pop(), sub: c.title }); });
+    (c.links || []).forEach((l, idx) => { if (hit(l.title) || hit(l.url)) out.push({ slug: c.slug, kind: "links", idx, label: l.title, sub: c.title }); });
+  });
+  return out;
+}
+
+function goTo(r) {
+  const c = bySlug(r.slug);
+  if (!c) return;
+  if (page !== pageOf(c)) setPage(pageOf(c));
+  const sec = document.getElementById("sec-" + r.slug);
+  const el = sec && (r.kind ? sec.querySelector(`.gallery[data-kind="${r.kind}"] > .cell[data-idx="${r.idx}"]`) : sec.querySelector(".theme-title"));
+  if (!el) return;
+  el.scrollIntoView({ block: r.kind ? "center" : "start", behavior: "instant" });
+  el.classList.remove("flash");
+  el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1800);
+}
+
+function renderResults(list, q) {
+  const found = findAll(q);
+  found.slice(0, 60).forEach(r => {
+    const it = document.createElement("div");
+    it.className = "nav-item found";
+    it.innerHTML = `<span class="t">${esc(r.label)}</span><span class="n">${esc(r.sub)}</span>`;
+    it.title = `${r.label}\n${r.sub}`;
+    it.onclick = () => goTo(r);
+    list.appendChild(it);
+  });
+  if (found.length !== 0 && found.length <= 60) return;
+  const p = document.createElement("div");
+  p.className = "nav-item add";
+  p.textContent = found.length ? `en nog ${found.length - 60}…` : "niets gevonden";
+  list.appendChild(p);
+}
+
+// ---------------------------------------------------------------- plakken (⌘V): een beeld of een link in de sectie die in beeld is
+
+let mouseSec = "";
+function pasteTarget() {
+  if (page === "index") return "";
+  if (mouseSec && onPage().some(c => c.slug === mouseSec)) return mouseSec;
+  const cur = document.querySelector(".nav-item.on");
+  return cur && cur.dataset.slug || (onPage()[0] || {}).slug || "";
+}
+
+function onPaste(e) {
+  if (inField(e.target) || look || !$("#modal").hidden) return;
+  const slug = pasteTarget();
+  if (!slug) return;
+  const now = new Date(), stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+  const files = [...(e.clipboardData.files || [])].map((f, i) => /^image\.\w+$/.test(f.name)
+    ? new File([f], `geplakt ${stamp}${i ? " " + (i + 1) : ""}.${f.name.split(".").pop()}`, { type: f.type }) : f);
+  const urls = (e.clipboardData.getData("text/plain") || "").split(/\s+/).filter(u => /^https?:\/\/\S+$/i.test(u));
+  if (!files.length && !urls.length) return;
+  e.preventDefault();
+  toast(`Plakken in “${bySlug(slug).title}”…`);
+  if (files.length) return uploadFiles(slug, files, null);
+  (async () => { for (const u of urls) await (isImage(u.split(/[?#]/)[0]) ? fetchImage(slug, u, newFirst(bySlug(slug)) ? 0 : null) : addLink(slug, u)); })();
+}
+
+const inField = t => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+// ---------------------------------------------------------------- grootte van de tegels
+
+function setTile(v) {
+  const st = document.documentElement.style;
+  if (!v) {
+    ["--tile", "--gap-x", "--gap-y"].forEach(k => st.removeProperty(k));
+    localStorage.removeItem("archief-tile");
+    return;
+  }
+  st.setProperty("--tile", v + "px");
+  st.setProperty("--gap-x", Math.round(v * 0.17) + "px");
+  st.setProperty("--gap-y", Math.round(v * 0.2) + "px");
+  localStorage.setItem("archief-tile", v);
+}
+
+// ---------------------------------------------------------------- de nieuwste versie van GitHub ophalen
+
+async function getLatest() {
+  await window.flushSave();
+  if (conflict) return toast("Los eerst het probleem met data.js op (bovenaan).", true);
+  sheet(`<h2>Ophalen…</h2><p>De nieuwste versie van GitHub halen.</p>`, { closable: false });
+  try {
+    const r = await api("pull", {});
+    if (r.changed) await load();
+    const el = sheet(`<h2 class="ok"><span class="light"></span>${r.changed ? "Opgehaald" : "Je was al bij"}</h2>
+      <p>${r.changed ? `${r.files} ${r.files === 1 ? "bestand" : "bestanden"} bijgewerkt.` : "Er stond niets nieuws op GitHub."}${r.editor ? " <b>De editor zelf is ook vernieuwd:</b> sluit de app en open hem opnieuw." : ""}</p>
+      <div class="buttons"><button class="go" id="ok">Oké</button></div>`);
+    el.querySelector("#ok").onclick = closeSheet;
+  } catch (e) {
+    const el = sheet(`<h2 class="err"><span class="light red"></span>Niet gelukt</h2><pre>${esc(e.message)}</pre><div class="buttons"><button class="go" id="ok">Oké</button></div>`);
+    el.querySelector("#ok").onclick = closeSheet;
+  }
+  refreshGit();
+}
+
+// is data.js door het samenvoegen veranderd? Dan die versie laten zien.
+async function reloadIfChanged() {
+  try {
+    const d = await api("data");
+    if (!dirty && (d.mtime !== mtime || d.omtime !== omtime)) await load();
+  } catch { /* stil */ }
+}
+
+function showHelp() {
+  const rows = [["klik", "selecteer een beeld"], ["⇧ klik · ⌘ klik", "selecteer er meer"], ["⌘A", "alles in deze sectie"], ["slepen", "verplaats (de hele selectie gaat mee)"],
+    ["spatie · dubbelklik", "bekijk groot, ← → om te bladeren"], ["⌫", "haal de selectie uit het archief"], ["⌘V", "plak een beeld of link in de sectie onder je muis"],
+    ["⌘F", "zoek in alles"], ["⌘Z · ⇧⌘Z", "ongedaan maken · opnieuw"], ["⌘\\", "kolom verbergen"], ["esc", "selectie weg"]];
+  const el = sheet(`<h2>Toetsen</h2><dl class="keys">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="buttons"><button class="go" id="ok">Oké</button></div>`);
+  el.querySelector("#ok").onclick = closeSheet;
 }
 
 function pickFiles(then) {
@@ -1073,7 +1327,7 @@ function bindNavDrop(it, slug) {
         cols.splice(to, 0, moved);
       });
     }
-    if (src && src.kind === "image") return moveImage(src.slug, src.idx, slug, null);
+    if (src && src.kind === "image") return moveImages(src.slug, src.idxs, slug, null);
     const files = await filesFromDrop(e.dataTransfer);
     if (files.length) {
       scrollToSection(slug);
@@ -1151,7 +1405,7 @@ async function openPublish() {
   } catch (e) {
     return toast("Kan de status niet lezen: " + e.message, true);
   }
-  if (!s.changes) {
+  if (!s.changes && !s.ahead) {
     const el = sheet(`<h2 class="ok"><span class="light"></span>Alles staat al online</h2><p>Er is niets nieuws om te publiceren.</p>
       <div class="buttons">${s.live ? `<button id="live">Bekijk de site ↗</button>` : ""}<button class="go" id="ok">Oké</button></div>`);
     el.querySelector("#ok").onclick = closeSheet;
@@ -1165,7 +1419,7 @@ async function openPublish() {
   if (s.remove) parts.push(`${s.remove} bestand${s.remove === 1 ? "" : "en"} weg`);
   const el = sheet(`
     <h2>Publiceer</h2>
-    <p>${esc(parts.join(" · ") || s.changes + " wijzigingen")}. Het archief gaat via GitHub online (<b>${esc(s.branch)}</b>${s.branch !== "main" ? " en <b>main</b>" : ""}).</p>
+    <p>${esc(parts.join(" · ") || (s.changes ? s.changes + " wijzigingen" : "Een eerdere versie die nog niet online is gekomen"))}. Het archief gaat via GitHub online (<b>${esc(s.branch)}</b>${s.branch !== "main" ? " en <b>main</b>" : ""}).${s.behind ? " Op GitHub staat ook iets nieuws; dat wordt meteen samengevoegd." : ""}</p>
     ${s.missing.length ? `<p style="color:var(--red)">Deze bestanden ontbreken op je computer — haal ze eerst uit het archief:</p><pre>${esc(s.missing.join("\n"))}</pre>` : ""}
     <label>beschrijving van deze versie<textarea id="msg" rows="2">${esc(s.message)}</textarea></label>
     <div class="buttons"><button id="cancel">Annuleer</button><button class="go" id="go" ${s.missing.length ? "disabled" : ""}>Publiceer ↑</button></div>`);
@@ -1176,12 +1430,14 @@ async function openPublish() {
     sheet(`<h2>Bezig…</h2><p>Bestanden toevoegen en naar GitHub sturen. Met grote bestanden kan dit even duren.</p>`, { closable: false });
     try {
       const r = await api("publish", { message: msg });
+      if (r.merged) await reloadIfChanged();
       const done = sheet(`
         <h2 class="ok"><span class="light"></span>${r.nothing ? "Niets nieuws" : "Staat online"}</h2>
         <p>${r.nothing ? esc(r.log) : `GitHub bouwt de site nu opnieuw; over ongeveer een minuut is het te zien${r.live ? ` op <a href="${esc(r.live)}" target="_blank">${esc(r.live.replace(/^https:\/\//, ""))}</a>` : ""}.`}</p>
         <div class="buttons"><button class="go" id="ok">Oké</button></div>`);
       done.querySelector("#ok").onclick = closeSheet;
     } catch (e) {
+      await reloadIfChanged();
       const fail = sheet(`<h2 class="err"><span class="light red"></span>Niet gelukt</h2>
         <pre>${esc(e.message)}</pre>
         <p>${e.data && e.data.committed ? "Je wijzigingen zijn wel bewaard in git; probeer het later opnieuw." : "Er is niets verloren gegaan; je kunt het opnieuw proberen."}</p>
@@ -1196,13 +1452,19 @@ async function openPublish() {
 // ---------------------------------------------------------------- algemeen
 
 let toastTimer = 0;
-function toast(msg, err) {
+function toast(msg, err, undoable) {
   const t = $("#toast");
   t.textContent = msg;
+  if (undoable) {
+    const n = undoStack.length, b = document.createElement("button");
+    b.textContent = "zet terug";
+    b.onclick = () => { t.hidden = true; if (undoStack.length === n) undo(); };
+    t.append(" ", b);
+  }
   t.classList.toggle("err", !!err);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 7000 : 3500);
+  toastTimer = setTimeout(() => { t.hidden = true; }, err || undoable ? 7000 : 3500);
 }
 
 function setNav(open) {
@@ -1218,6 +1480,38 @@ function bindGlobal() {
   $("#publishBtn").onclick = openPublish;
   $("#addBtn").onclick = newSection;
   $("#hideBtn").onclick = () => setNav(false);
+  $("#helpBtn").onclick = showHelp;
+  // selectie
+  $("#selLook").onclick = () => sel.idx.size && openLook(sel.slug, selected()[0]);
+  $("#selDel").onclick = () => sel.idx.size && removeImages(sel.slug, selected());
+  $("#selNone").onclick = clearSel;
+  $("#selMove").onchange = e => { if (e.target.value && sel.idx.size) moveImages(sel.slug, selected(), e.target.value, null); };
+  document.addEventListener("click", e => { if (!e.target.closest(".cell, .selbar, .nav, .modal, .look, .toast")) clearSel(); });
+  // groot bekijken
+  $("#lookPrev").onclick = () => stepLook(-1);
+  $("#lookNext").onclick = () => stepLook(1);
+  $("#lookClose").onclick = closeLook;
+  $("#look").addEventListener("click", e => { if (e.target.id === "look" || e.target.id === "lookIn") closeLook(); });
+  // zoeken
+  $("#search").oninput = renderNav;
+  $("#search").addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.stopPropagation(); e.target.value = ""; e.target.blur(); renderNav(); markCurrent(); }
+    if (e.key === "Enter") { const q = e.target.value.trim().toLowerCase(), r = q && findAll(q)[0]; if (r) goTo(r); }
+  });
+  // plakken (beforepaste: anders zet Safari "Plak" uit zolang je niet in een tekstvak staat)
+  document.addEventListener("paste", onPaste);
+  document.addEventListener("beforepaste", e => { if (!inField(e.target)) e.preventDefault(); });
+  document.addEventListener("pointerover", e => { const t = e.target.closest && e.target.closest(".theme"); if (t) mouseSec = t.dataset.slug || ""; });
+  // grootte van de tegels
+  const size = $("#size"), saved = +localStorage.getItem("archief-tile");
+  if (saved) { size.value = saved; setTile(saved); }
+  size.oninput = () => setTile(+size.value);
+  size.ondblclick = () => { setTile(0); size.value = 220; };
+  // slepen langs de boven- of onderrand: de pagina schuift mee
+  document.addEventListener("dragover", e => {
+    const m = 90, y = e.clientY, d = y < m ? y - m : y > innerHeight - m ? y - innerHeight + m : 0;
+    if (d) window.scrollBy({ top: d * 0.25, behavior: "instant" });
+  });
   $("#showBtn").onclick = () => setNav(true);
   setNav(localStorage.getItem("archief-nav") !== "0");
   $("#viewBtn").onclick = () => {
@@ -1234,12 +1528,33 @@ function bindGlobal() {
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal" && $("#modal").dataset.closable) closeSheet(); });
 
   document.addEventListener("keydown", e => {
-    const inField = e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-    if (e.key === "Escape" && !$("#modal").hidden && $("#modal").dataset.closable) closeSheet();
-    if (!(e.metaKey || e.ctrlKey)) return;
-    const k = e.key.toLowerCase();
+    const typing = inField(e.target);
+    const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey;
+    if (look) { // groot beeld open
+      if (e.key === "Escape" || e.key === " ") { e.preventDefault(); closeLook(); }
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); stepLook(e.key === "ArrowRight" ? 1 : -1); }
+      return;
+    }
+    if (!$("#modal").hidden) {
+      if (e.key === "Escape" && $("#modal").dataset.closable) closeSheet();
+      if (cmd && "zfk".includes(k) && !typing) e.preventDefault();
+      return;
+    }
+    if (cmd && (k === "f" || k === "k")) { e.preventDefault(); setNav(true); $("#search").focus(); $("#search").select(); return; }
+    if (!typing && !cmd) {
+      if (e.key === "Escape") clearSel();
+      if (e.key === "?") showHelp();
+      if (sel.idx.size && (e.key === "Backspace" || e.key === "Delete")) { e.preventDefault(); removeImages(sel.slug, selected()); }
+      if (sel.idx.size && e.key === " ") { e.preventDefault(); openLook(sel.slug, sel.idx.has(sel.last) ? sel.last : selected()[0]); }
+    }
+    if (!cmd) return;
+    if (k === "a" && !typing && sel.slug && bySlug(sel.slug)) {
+      e.preventDefault();
+      sel.idx = new Set(bySlug(sel.slug).images.map((_, i) => i));
+      paintSel();
+    }
     if (k === "s") { e.preventDefault(); saveNow(); }
-    if (k === "z" && !inField) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    if (k === "z" && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     if (k === "\\") { e.preventDefault(); setNav($("#nav").hidden); }
   });
 
