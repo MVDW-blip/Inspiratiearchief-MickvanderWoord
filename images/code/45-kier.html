@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kier</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  nav { position: fixed; z-index: 4; left: 16px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 2px 14px; text-shadow: 0 0 6px #000, 0 0 14px #000, 0 0 2px #000; }
+  nav button { font: inherit; letter-spacing: inherit; background: none; border: 0; padding: 6px 0; color: #b4b4b4; text-shadow: inherit; cursor: pointer; }
+  nav button:hover, nav button.aan, nav button:focus-visible { color: #fff; outline: 0; }
+  article { position: fixed; z-index: 7; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 4vw; padding: 5vh 5vw; box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.88); opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0.5s; }
+  article.open { opacity: 1; visibility: visible; }
+  article img { max-width: 100%; max-height: 88vh; justify-self: end; display: block; }
+  article h1 { margin: 0 0 0.25em; font-size: clamp(44px, 8vw, 130px); line-height: 0.9; letter-spacing: -0.05em; font-weight: 600; color: #fff; }
+  article p { margin: 0 0 1.4em; max-width: 30em; font-size: 16px; line-height: 1.45; letter-spacing: 0; color: #d8d8d8; }
+  article a, article button { font: inherit; font-size: 13px; color: #fff; background: none; border: 0; padding: 8px 14px 8px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+  article a:focus-visible, article button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  article button:focus:not(:focus-visible) { outline: 0; }
+  article.open ~ .hint { opacity: 0; }
+  html.tegel nav, html.tegel article { display: none; }
+  @media (max-aspect-ratio: 1/1) { article { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: center; gap: 24px; } article img { justify-self: start; max-height: 56vh; } }
+</style>
+</head>
+<body>
+<nav aria-label="projecten"></nav>
+<article aria-live="polite"></article>
+<script>
+// Een opening voor een portfolio: een donkere gang, en achter elke deur een werk. De deur is een camera obscura:
+// door de kier valt het werk als licht op de vloer, en hoe smaller de kier, hoe scherper. De titels liggen op de vloer en zijn zonder licht onleesbaar.
+// Het licht is gerekend, niet geschilderd: elk stukje vloer kijkt langs de deur terug de kamer in.
+const P = WERK.projecten.slice(0, 12), N = P.length, S = 2, W = 0.98, smal = () => innerHeight > innerWidth;
+const { gl, c, program, draw } = Kit.webgl({ max: 1.5 });
+const nav = document.querySelector("nav"), blad = document.querySelector("article");
+const knoppen = P.map((w, i) => { const b = document.createElement("button"); b.textContent = w.titel; b.onclick = () => binnen(i); b.onfocus = () => b.matches(":focus-visible") && naar(i); b.onpointerenter = e => e.pointerType === "mouse" && naar(i); nav.append(b); return b; });
+const open = new Float32Array(N).fill(0.06);
+let x = 0, doel = 0, v = 0, in_ = 0, inDoel = -1, keuze = -1, aan = -1;
+
+/* ---------- beelden en titels als stapel ---------- */
+function stapel(bw, bh) {
+  const tex = gl.createTexture(), kind = gl.TEXTURE_2D_ARRAY, n = Math.floor(Math.log2(Math.max(bw, bh))) + 1, doek = document.createElement("canvas"), g = doek.getContext("2d");
+  doek.width = bw; doek.height = bh;
+  gl.bindTexture(kind, tex);
+  gl.texStorage3D(kind, n, gl.RGBA8, bw, bh, N);
+  gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(kind, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+  gl.texParameteri(kind, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const an = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (an) gl.texParameterf(kind, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  return { tex, kind, zet(i, f) {
+    g.setTransform(1, 0, 0, -1, 0, bh);
+    g.fillStyle = "#000"; g.fillRect(0, 0, bw, bh);
+    f(g);
+    gl.bindTexture(kind, tex);
+    try { gl.texSubImage3D(kind, 0, 0, 0, i, bw, bh, 1, gl.RGBA, gl.UNSIGNED_BYTE, doek); }
+    catch { g.fillStyle = `hsl(${i * 67} 75% 55%)`; doek.width = bw; g.fillStyle = `hsl(${i * 67} 75% 55%)`; g.fillRect(0, 0, bw, bh); gl.texSubImage3D(kind, 0, 0, 0, i, bw, bh, 1, gl.RGBA, gl.UNSIGNED_BYTE, doek); } // direct vanuit de map geopend: gekleurd licht
+    gl.generateMipmap(kind);
+  } };
+}
+const BW = Kit.tile ? 256 : 512, BH = BW * 1.25, werk = stapel(BW, BH), titel = stapel(512, 128);
+P.forEach((w, i) => {
+  titel.zet(i, g => { g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.min(112, 900 / w.titel.length)}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.fillText(w.titel, 256, 62, 500); });
+  Kit.image("werk/" + w.beeld).then(b => { const iw = b.naturalWidth || b.width, ih = b.naturalHeight || b.height, s = Math.max(BW / iw, BH / ih); werk.zet(i, g => g.drawImage(b, (BW - iw * s) / 2, (BH - ih * s) / 2, iw * s, ih * s)); Kit.kick(); });
+});
+
+const gang = program(`
+  uniform sampler2DArray werk, titel; uniform float open[${N}], asp, breed; uniform vec3 oog; uniform float kijk;
+  const float S = ${S}.0, W = ${W}, H = 2.15, D = 1.5; const vec2 B = vec2(2.0, 2.5); const int N = ${N};
+  int deur(float i) { return int(mod(i, float(N))); }
+  vec3 gem(int k) { return textureLod(werk, vec3(0.5, 0.5, k), 8.0).rgb; }
+  float kr(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
+  // het licht in de kamer: het werk als een groot lichtgevend vel tegen de achterwand
+  vec3 vel(vec2 q, int k, float lod) {
+    vec2 p = vec2(q.x / B.x + 0.5, (q.y + 0.1) / B.y), r = smoothstep(vec2(-1.3, 0.0), vec2(0.0, 0.02 + lod * 0.02), min(p, 1.0 - p)); // naast het werk gaat het gespiegeld door en dooft het uit
+    vec3 b = textureLod(werk, vec3(p, k), lod).rgb;
+    return b * b * (r.x * r.x * r.y) * 1.9 + gem(k) * 0.05;
+  }
+  vec3 kamer(vec3 o, vec3 d, float cx, int k) {
+    float t = (-D - o.z) / d.z; vec3 q = o + d * t;
+    if (q.y >= 0.0) return vel(vec2(q.x - cx, q.y), k, 0.0);
+    q.y = -q.y; return vel(vec2(q.x - cx, q.y), k, 2.5) * 0.35;                     // de vloer van de kamer spiegelt
+  }
+  vec3 sfeer(vec3 p) { vec3 s = vec3(0); float b = round(p.x / S);
+    for (float j = -1.0; j < 1.5; j++) { int k = deur(b + j); vec2 a = vec2(p.x - (b + j) * S, p.y * 0.7); s += gem(k) * open[k] * exp(-dot(a, a) * 0.55); } return s; }
+  vec3 muur(vec3 o, vec3 d) {
+    float b, t = -o.z / d.z; vec3 q = o + d * t; b = round(q.x / S);
+    int k = deur(b); float lx = q.x - b * S;
+    if (abs(lx) < W * 0.5 && q.y < H && q.y > 0.0) {
+      float a = open[k]; vec2 h = vec2(-W * 0.5, 0.0), L = vec2(cos(a), -sin(a)), p = vec2(lx, 0.0), r = d.xz;
+      float n = kr(r, L), s = kr(h - p, L) / n, u = kr(h - p, r) / n;
+      if (s > -0.001 && u >= 0.0 && u <= W) {                                        // de deur zelf
+        vec2 v = vec2(u / W, (q.y + s * d.y) / H); vec2 vk = abs(fract(vec2(v.x, v.y * 2.0)) - 0.5);
+        float lijst = smoothstep(0.36, 0.365, max(vk.x, vk.y * 0.9)) - smoothstep(0.375, 0.38, max(vk.x, vk.y * 0.9));
+        float kruk = smoothstep(0.022, 0.016, length((v - vec2(0.9, 0.47)) * vec2(W, H)));
+        return sfeer(vec3(q.x, q.y, 0.0)) * (0.035 + 0.05 * lijst + 0.5 * kruk) + gem(k) * smoothstep(0.975, 1.0, v.x) * 0.8 * smoothstep(0.0, 0.12, a);
+      }
+      return kamer(q, d, b * S, k);
+    }
+    float lijst = step(abs(lx), W * 0.5 + 0.07) * step(q.y, H + 0.07);
+    return sfeer(q) * (0.07 + 0.09 * lijst) * smoothstep(3.6, 1.0, q.y);
+  }
+  vec3 vloer(vec3 p) {
+    vec3 s = vec3(0); float b = round(p.x / S);
+    for (float j = -2.0; j < 2.5; j++) {
+      int k = deur(b + j); float cx = (b + j) * S, a = open[k], lx = p.x - cx;
+      // waar de punt van de deur, van hieruit gezien, de opening afsnijdt
+      vec2 punt = vec2(-W * 0.5 + W * cos(a), W * sin(a));
+      float x0 = clamp(lx + (punt.x - lx) * p.z / (p.z + punt.y), -W * 0.5, W * 0.5), x1 = W * 0.5, kier = x1 - x0;
+      if (kier < 0.0005) continue;
+      vec3 som = vec3(0); float lod = clamp(log2(kier * (p.z + D) / p.z * ${BW / 2}.0 / 9.0), 2.0, 6.0);
+      for (float i = 0.5; i < 9.0; i++) { float ax = mix(x0, x1, i / 9.0), px = ax + (ax - lx) * D / p.z; som += vel(vec2(px, 0.7 + 0.75 * p.z / (p.z + 1.5)), k, lod); }
+      float r2 = lx * lx + p.z * p.z + 0.15;
+      s += som / 9.0 * kier * (p.z + 0.25) / r2;
+    }
+    return s * 3.6;
+  }
+  void main() {
+    vec2 p = (uv * 2.0 - 1.0) * vec2(asp, 1.0) * breed;
+    vec3 d = normalize(vec3(p.x, p.y - kijk, -1.0)), k;
+    if (oog.z < 0.02) k = kamer(oog, d, round(oog.x / S) * S, deur(round(oog.x / S)));
+    else {
+      float tv = d.y < 0.0 ? -oog.y / d.y : 1e9, tm = -oog.z / d.z;
+      if (tm < tv) k = muur(oog, d);
+      else {
+        vec3 q = oog + d * tv; float b = round(q.x / S), lx = q.x - b * S;
+        vec2 t = vec2(lx / 1.75 + 0.5, 1.0 - (q.z - 0.62) / 0.44);
+        float letter = all(lessThan(abs(t - 0.5), vec2(0.5))) ? texture(titel, vec3(t, deur(b))).r : 0.0;
+        float korrel = ruis(q.xz * vec2(3.0, 40.0)) * 0.5 + ruis(q.xz * vec2(90.0, 120.0)) * 0.5;
+        vec3 licht = vloer(q);
+        k = licht * (0.2 + 0.1 * korrel + letter * 1.15);
+        vec3 r = vec3(d.x, -d.y, d.z); r.x += (ruis(q.xz * vec2(9.0, 22.0)) - 0.5) * 0.03; float f = 0.05 + 0.5 * pow(1.0 - max(-d.y, 0.0), 4.0);
+        k = k * (1.0 - f * 0.6) + muur(q, normalize(r)) * f * (1.0 - letter * 0.7);
+      }
+    }
+    k = 1.0 - exp(-k * 1.55);
+    k = pow(k, vec3(1.0 / 2.0)) + (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- lopen en naar binnen gaan ---------- */
+const mod = i => ((i % N) + N) % N, dichtbij = i => { const h = Math.round(doel / S); return (h + ((mod(i - h) + N / 2) % N) - N / 2) * S; };
+let gekozen = -1, gekozenTot = 0;
+function naar(i) { if (inDoel >= 0) return; gekozen = i; gekozenTot = performance.now() + 4000; doel = dichtbij(i); Kit.kick(); }
+function binnen(i) {
+  naar(i);
+  inDoel = i;
+  const w = P[i], el = (t, txt) => { const e = document.createElement(t); e.textContent = txt; return e; };
+  const im = new Image(); im.src = "assets/werk/" + w.beeld; im.alt = w.titel;
+  const tekst = document.createElement("div"), terug = el("button", "← terug naar de gang");
+  terug.onclick = buiten;
+  tekst.append(el("h1", w.titel), el("p", w.zin));
+  if (w.url) { const a = el("a", "bekijk het project"); a.href = w.url; a.target = "_top"; tekst.append(a); }
+  tekst.append(terug);
+  blad.replaceChildren(im, tekst);
+  blad.terug = terug;
+}
+function buiten() { if (inDoel < 0) return; const b = knoppen[inDoel]; inDoel = -1; blad.classList.remove("open"); b.focus({ preventScroll: true }); b.blur(); gekozen = -1; Kit.kick(); }
+blad.onclick = e => { if (e.target === blad || e.target.tagName === "IMG") buiten(); };
+addEventListener("keydown", e => {
+  if (e.key === "Escape") buiten();
+  if (Kit.embedded && e.key.startsWith("Arrow")) return; // in het archief bladeren de pijltjes naar de volgende test
+  if (inDoel < 0 && e.key === "ArrowRight") naar(mod(Math.round(doel / S) + 1));
+  if (inDoel < 0 && e.key === "ArrowLeft") naar(mod(Math.round(doel / S) - 1));
+  if (inDoel < 0 && e.key === "Enter" && !e.target.closest("button")) binnen(mod(Math.round(doel / S)));
+});
+addEventListener("wheel", e => { if (inDoel < 0) { doel += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.0035; gekozen = -1; Kit.kick(); } }, { passive: true });
+const onder = e => e.target.closest && e.target.closest("article, nav");
+let sleep = null;
+addEventListener("pointerdown", e => { if (!onder(e)) sleep = { x: e.clientX, d: doel, ver: 0 }; });
+addEventListener("pointermove", e => { if (sleep && inDoel < 0) { const s = (sleep.x - e.clientX) / innerHeight * 5; sleep.ver = Math.max(sleep.ver, Math.abs(s)); if (sleep.ver > 0.08) { doel = sleep.d + s; gekozen = -1; } } });
+addEventListener("pointerup", e => {
+  if (sleep && sleep.ver < 0.08 && inDoel < 0 && !Kit.tile) binnen(mod(Math.round(wereld(e.clientX / innerWidth) / S)));
+  sleep = null;
+});
+addEventListener("pointercancel", () => (sleep = null));
+const ver = () => (smal() ? 5.4 : 4.6), BREED = 0.55, wereld = px => x + (px * 2 - 1) * innerWidth / innerHeight * BREED * ver();
+Kit.hint("beweeg langs de deuren — sleep om te lopen — klik om naar binnen te gaan");
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 4);
+  if (inDoel < 0 && !p.real && performance.now() > gekozenTot) { gekozen = -1; if (!Kit.calm) doel += dt * 0.16; }
+  x += (doel - x) * k;
+  const plek = inDoel >= 0 ? doel : gekozen >= 0 && performance.now() < gekozenTot ? doel : smal() && Kit.touch ? x : wereld(p.x), nu = mod(Math.round(plek / S));
+  for (let i = 0; i < N; i++) {
+    let d = ((i * S - plek) % (N * S) + N * S * 1.5) % (N * S) - N * S / 2;
+    const wil = inDoel === i ? 1.45 : inDoel >= 0 ? 0.02 : 0.07 + 1.08 * Math.exp(-d * d / 1.1);
+    open[i] += (wil - open[i]) * (1 - Math.exp(-dt * (inDoel === i ? 5 : 3)));
+  }
+  if (nu !== aan) { aan = nu; knoppen.forEach((b, i) => b.classList.toggle("aan", i === nu)); }
+  in_ += ((inDoel >= 0 ? 1 : 0) - in_) * (1 - Math.exp(-dt * (Kit.calm ? 30 : 1.9)));
+  if (inDoel >= 0 && in_ > 0.93 && !blad.classList.contains("open")) { blad.classList.add("open"); setTimeout(() => blad.terug.focus({ preventScroll: true }), 60); }
+  const e = in_ * in_ * (3 - 2 * in_), mix = (a, b) => a + (b - a) * e;
+  draw(gang, { werk, titel, open, asp: c.w / c.h, breed: BREED, oog: [x + (inDoel >= 0 ? 0 : (p.x - 0.5) * 0.25 * (1 - e)), mix(smal() ? 2.1 : 1.95, 1.2), mix(ver(), -0.35)], kijk: mix(0.3, 0) });
+});
+</script>
+</body>
+</html>

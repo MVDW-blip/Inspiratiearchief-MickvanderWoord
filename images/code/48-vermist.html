@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vermist</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .doek:active { cursor: grabbing; }
+  #bordje { position: fixed; z-index: 4; box-sizing: border-box; width: 190px; padding: 13px 14px 14px; background: #f7f5f0; color: #16150f; font-size: 11px; line-height: 1.4; letter-spacing: 0; box-shadow: 0 1px 0 #fff inset, 0 2px 3px rgba(0, 0, 0, 0.35); pointer-events: none; }
+  #bordje h1 { margin: 0 0 2px; font-size: 14px; line-height: 1.2; letter-spacing: -0.01em; }
+  #bordje p { margin: 0 0 8px; color: #55524a; }
+  #bordje a { color: inherit; pointer-events: auto; text-underline-offset: 3px; }
+  html.tegel #bordje { display: none; }
+</style>
+</head>
+<body>
+<div id="bordje"><h1></h1><p></p><a target="_top">terug naar het begin</a></div>
+<script>
+// Een pagina die niet bestaat is een werk dat er niet meer hangt: een bleke plek op de muur, een spijker en een bordje.
+// De zon is je muis, dus de spijker is een zonnewijzer. Klik en er komt ander werk te hangen; scheef, want dat hangt het altijd.
+// En zodra je het recht hebt gehangen rijdt er een tram voorbij.
+const P = WERK.projecten, c = Kit.canvas({ max: 2, onresize: () => bouw() }), g = c.el.getContext("2d"), bord = document.getElementById("bordje"), [bk, bp, ba] = bord.children;
+ba.href = WERK.thuis;
+let beelden = [], werk = null, i = -1, hoek = 0, v = 0, rusthoek = 0, y = 0, vy = 0, tril = 0, tram = 9, sleep = null, zx = 0.3, zy = 0.25, muur = null, recht = 0, weg = null, wacht = 0, kader = null, ooit = false;
+P.forEach((w, k) => Kit.image("werk/" + w.beeld).then(im => (beelden[k] = im)));
+
+/* ---------- de muur ---------- */
+function bouw() {
+  const w = c.w, h = c.h, staand = h > w, m = document.createElement("canvas");
+  m.width = w; m.height = h;
+  const q = m.getContext("2d"), H = h * (Kit.tile ? 0.6 : staand ? 0.46 : 0.6), B = Math.min(H * 0.76, w * 0.74);
+  kader = { b: B, h: B / 0.76, x: w / 2, spijker: h / 2 - (B / 0.76) * 0.5 - h * (staand && !Kit.tile ? 0.12 : 0.02) };
+  kader.y = kader.spijker + kader.h * 0.06; // bovenkant van de lijst
+  q.fillStyle = "#b9a58c"; q.fillRect(0, 0, w, h); // in jaren verkleurd
+  let l = q.createLinearGradient(0, 0, 0, h); l.addColorStop(0, "rgba(90,60,30,0.30)"); l.addColorStop(0.4, "rgba(90,60,30,0)"); l.addColorStop(1, "rgba(60,40,20,0.22)"); q.fillStyle = l; q.fillRect(0, 0, w, h);
+  for (let k = 0; k < 900; k++) { const x = Math.random() * w, yy = Math.random() * h, r = (0.01 + Math.random() ** 3 * 0.1) * h, d = q.createRadialGradient(x, yy, 0, x, yy, r), z = Math.random() < 0.5 ? "255,245,225" : "70,45,20"; d.addColorStop(0, `rgba(${z},0.028)`); d.addColorStop(1, `rgba(${z},0)`); q.fillStyle = d; q.fillRect(x - r, yy - r, 2 * r, 2 * r); }
+  // waar het hing is de muur nog schoon, met een randje stof erboven
+  const X = kader.x - kader.b / 2, Y = kader.y;
+  q.save(); q.shadowColor = "rgba(60,35,10,0.55)"; q.shadowBlur = h * 0.012; q.shadowOffsetY = -h * 0.003; q.fillStyle = "#e3d9c8"; q.fillRect(X, Y, kader.b, kader.h); q.restore();
+  q.fillStyle = "#e6ddcd"; q.fillRect(X + 2, Y + 2, kader.b - 4, kader.h - 4);
+  for (let k = 0; k < 160; k++) { const x = X + Math.random() * kader.b, r = Math.random() * h * 0.09, d = q.createLinearGradient(0, Y, 0, Y + r); d.addColorStop(0, "rgba(80,50,20,0.06)"); d.addColorStop(1, "rgba(80,50,20,0)"); q.fillStyle = d; q.fillRect(x, Y, kader.b * 0.06 * Math.random(), r); }
+  const korrel = document.createElement("canvas"); korrel.width = korrel.height = 256;
+  const kg = korrel.getContext("2d"), kd = kg.createImageData(256, 256);
+  for (let k = 0; k < 65536; k++) { const z = Math.random(); kd.data.set([z > 0.5 ? 255 : 30, z > 0.5 ? 250 : 20, z > 0.5 ? 235 : 10, Math.abs(z - 0.5) * 34], k * 4); }
+  kg.putImageData(kd, 0, 0); q.fillStyle = q.createPattern(korrel, "repeat"); q.fillRect(0, 0, w, h);
+  muur = m;
+  bord.style.left = Math.min(innerWidth - 206, (kader.x + kader.b / 2) / c.dpr + (staand ? -190 : 34)) + "px";
+  bord.style.top = (kader.y + kader.h) / c.dpr + (staand ? 22 : -124) + "px";
+}
+function bordje() {
+  bk.textContent = werk ? P[i].titel : "Titel onbekend";
+  bp.textContent = werk ? (recht ? "Hangt recht. Voor nu." : "Hangt hier tijdelijk, en scheef.") : "Pagina 404. Deze pagina hing hier, maar is vermist.";
+}
+bouw();
+bordje();
+function hang() {
+  if (werk) { weg = { im: werk, y: 0, vy: 0, hoek, v: (Math.random() - 0.5) * 3 }; }
+  do { i = (i + 1) % P.length; } while (!beelden[i] && beelden.some(Boolean));
+  werk = beelden[i]; if (!werk) return;
+  ooit = true;
+  y = -c.h * 0.9; vy = 0; v = 0; hoek = 0;
+  rusthoek = (Math.random() < 0.5 ? -1 : 1) * (0.05 + Math.random() * 0.06);
+  recht = 0; tram = 8; wacht = 0;
+  bordje();
+}
+/* ---------- vastpakken en rechthangen ---------- */
+const hk = p => Math.atan2(p.x * c.w - kader.x, p.y * c.h - kader.spijker);
+addEventListener("pointerdown", e => {
+  if (e.target.closest("a, .knoppen")) return;
+  const p = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }, op = werk && y > -5 && Math.abs(p.x * c.w - kader.x) < kader.b * 0.62 && p.y * c.h > kader.spijker && p.y * c.h < kader.y + kader.h * 1.08;
+  if (op) sleep = { a: hk(p), h: hoek, ver: 0, t: performance.now() };
+});
+addEventListener("pointermove", e => { if (!sleep) return; let d = -(hk({ x: e.clientX / innerWidth, y: e.clientY / innerHeight }) - sleep.a); d = Math.atan2(Math.sin(d), Math.cos(d)); sleep.ver = Math.max(sleep.ver, Math.abs(d)); hoek = Math.max(-0.7, Math.min(0.7, sleep.h + d)); rusthoek = hoek; v = 0; });
+function los() { if (!sleep) return; const s = sleep; sleep = null; rusthoek = Math.abs(hoek) < 0.35 ? hoek : Math.sign(hoek) * 0.16; const r = Math.abs(hoek) < 0.012; if (r !== !!recht) { recht = r ? 1 : 0; if (r) { rusthoek = 0; tram = Math.min(tram, 2.6); } bordje(); } return s; }
+["pointerup", "pointercancel"].forEach(n => addEventListener(n, los));
+Kit.onTap(() => Kit.tile || hang());
+addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) hang();
+  if (werk && !Kit.embedded && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { rusthoek = Math.max(-0.4, Math.min(0.4, rusthoek + (e.key === "ArrowLeft" ? 0.01 : -0.01))); recht = Math.abs(rusthoek) < 0.006 ? 1 : 0; if (recht) { rusthoek = 0; tram = Math.min(tram, 2.6); } bordje(); Kit.kick(); }
+});
+Kit.hint("de zon volgt je muis — klik om er iets op te hangen — sleep om het recht te hangen");
+
+/* ---------- licht ---------- */
+const laag = document.createElement("canvas"), lg = laag.getContext("2d");
+function zon() { // een raam van vier ruiten, als licht op de muur; klein getekend en groot gezet, dat maakt het zacht
+  const K = 10, w = laag.width = Math.ceil(c.w / K), h = laag.height = Math.ceil(c.h / K);
+  lg.fillStyle = "#4b4650"; lg.fillRect(0, 0, w, h);
+  const s = Math.max(h, w * 0.8), x = w * 0.5 + (0.5 - zx) * w * 0.55, yy = h * 0.46 + (0.5 - zy) * h * 0.5, sk = (0.5 - zx) * 0.9;
+  lg.setTransform(1, 0.1 - zy * 0.25, sk, 1, x, yy);
+  const b = s * 0.31, hh = s * 0.4, gat = s * 0.026;
+  for (let r = 3; r >= 0; r--) { // rand in vier stapjes
+    lg.fillStyle = ["#fff3d8", "#d6c7ab", "#9d9189", "#6d656b"][r];
+    const o = r * 0.75;
+    for (const [a, d] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) lg.fillRect((a < 0 ? -b - gat : gat) - o, (d < 0 ? -hh - gat : gat) - o, b + 2 * o, hh + 2 * o);
+  }
+  lg.setTransform(1, 0, 0, 1, 0, 0);
+}
+const lijst = (im, hk, yy, sx, sy) => { // een werk aan de spijker
+  const b = kader.b, h = kader.h, r = b * 0.035, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+  const s = Math.max((b - 2 * r) / iw, (h - 2 * r) / ih), bw = (b - 2 * r) / s, bh = (h - 2 * r) / s, top = kader.h * 0.06;
+  g.save(); // schaduw op de muur
+  g.translate(kader.x + sx, kader.spijker + yy + sy); g.rotate(hk);
+  for (let k = 0; k < 5; k++) { g.fillStyle = "rgba(30,14,0,0.13)"; g.fillRect(-b / 2 - k * 2.2 * c.dpr + 2, top - k * 2.2 * c.dpr + 2, b + k * 4.4 * c.dpr - 4, h + k * 4.4 * c.dpr - 4); }
+  g.restore();
+  g.save();
+  g.translate(kader.x, kader.spijker + yy); g.rotate(hk);
+  g.strokeStyle = "#54493b"; g.lineWidth = Math.max(1, c.h * 0.0016); g.beginPath(); g.moveTo(-b * 0.2, top); g.lineTo(0, 0); g.lineTo(b * 0.2, top); g.stroke();
+  g.fillStyle = "#17120d"; g.fillRect(-b / 2, top, b, h);
+  g.fillStyle = "#2c241b"; g.fillRect(-b / 2, top, b, r * 0.35); g.fillRect(-b / 2, top, r * 0.35, h);
+  g.drawImage(im, (iw - bw) / 2, (ih - bh) / 2, bw, bh, -b / 2 + r, top + r, b - 2 * r, h - 2 * r);
+  g.restore();
+};
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3.5);
+  if (!sleep) { zx += (p.x - zx) * k; zy += (p.y - zy) * k; }
+  // vanzelf: na een tijdje wordt er iets opgehangen
+  wacht += dt;
+  if ((Kit.tile || !ooit) && !p.down && wacht > (Kit.tile ? (werk ? 7 : Kit.calm ? 0.7 : 1.6) : 9) && (!p.real || Kit.tile)) { wacht = 0; hang(); }
+  if (werk) {
+    if (y < 0) { vy += c.h * 4.5 * dt; y += vy * dt; if (Kit.calm) y = 0; if (y >= 0) { y = 0; v += (Math.random() < 0.5 ? -1 : 1) * 1.5 * (Kit.calm ? 0 : 1); } }
+    else if (!sleep) {
+      if (Kit.calm) { hoek = rusthoek; v = 0; }
+      else { v += ((rusthoek - hoek) * 60 - v * 2.6) * dt; hoek += v * dt; }
+      if (recht) { tram -= dt; if (tram < 0) { tril = 1.8; tram = 9; } }
+    }
+  }
+  if (tril > 0) { // de tram
+    tril -= dt;
+    if (!Kit.calm) v += (Math.random() - 0.5) * 60 * dt;
+    if (tril <= 0) { rusthoek = (Math.random() < 0.5 ? -1 : 1) * (0.03 + Math.random() * 0.05); recht = 0; bordje(); }
+  }
+  const sch = tril > 0 && !Kit.calm ? Math.sin(Math.min(1, tril) * Math.PI * 0.5) * 0.0016 * c.h : 0;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.drawImage(muur, 0, 0);
+  const D = c.h * 0.05, sx = (0.5 - zx) * D * 2.6, sy = (0.62 - zy) * D * 2.2;
+  g.setTransform(1, 0, 0, 1, sch * Math.sin(t * 50), sch * Math.cos(t * 43));
+  if (werk) lijst(werk, hoek, y, sx, sy);
+  if (weg) { weg.vy += c.h * 5 * dt; weg.y += weg.vy * dt; weg.hoek += weg.v * dt; lijst(weg.im, weg.hoek, weg.y, sx, sy); if (weg.y > c.h * 1.4) weg = null; }
+  // de spijker, met zijn lange schaduw
+  if (!werk || y < -c.h * 0.02) { g.lineCap = "round"; g.strokeStyle = "rgba(40,20,0,0.5)"; g.lineWidth = c.h * 0.005; g.beginPath(); g.moveTo(kader.x, kader.spijker); g.lineTo(kader.x + sx * 2.6, kader.spijker + sy * 2.6); g.stroke(); }
+  const r = c.h * 0.0075, d = g.createRadialGradient(kader.x - (0.5 - zx) * r, kader.spijker - (0.6 - zy) * r, 0, kader.x, kader.spijker, r); d.addColorStop(0, "#fff"); d.addColorStop(0.5, "#8d867c"); d.addColorStop(1, "#2d2924"); g.fillStyle = d; g.beginPath(); g.arc(kader.x, kader.spijker, r, 0, 7); g.fill();
+  // en het zonlicht eroverheen
+  zon();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.imageSmoothingQuality = "high";
+  g.globalCompositeOperation = "multiply";
+  g.drawImage(laag, 0, 0, c.w, c.h);
+  g.globalCompositeOperation = "source-over";
+  bord.style.filter = "brightness(0.72)";
+});
+</script>
+</body>
+</html>

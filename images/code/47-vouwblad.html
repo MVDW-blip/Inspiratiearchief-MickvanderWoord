@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vouwblad</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  #toneel { position: fixed; inset: 0; perspective: 2200px; overflow: hidden; cursor: pointer; }
+  #blad { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+  #blad > div { position: absolute; transform-style: preserve-3d; }
+  #blad canvas { position: absolute; display: block; width: 100%; height: 100%; }
+  #flap canvas { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .tekst { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<div id="toneel"><div id="blad"><div id="onder"><canvas></canvas></div><div id="flap"><canvas></canvas><canvas></canvas></div></div></div>
+<article class="tekst" aria-live="polite"></article>
+<script>
+// Een projectpagina die in je broekzak past. Elke vouw verdubbelt het papier: van visitekaartje tot poster, en bij elke stap zie je meer.
+// De bezoeker bepaalt dus zelf hoe diep het gaat. Papier van de A-reeks houdt bij elke vouw dezelfde verhouding (1 : √2); daarom klopt het altijd.
+const P = WERK.projecten, R = Math.SQRT2, $ = s => document.querySelector(s), blad = $("#blad"), onder = $("#onder"), flap = $("#flap"), tekst = $(".tekst");
+const [cOnder] = onder.children, [cVoor, cAchter] = flap.children;
+const INKT = ["#ff4b1f", "#1b3cff", "#0a8f4d", "#e6007e", "#111111", "#ff9d00"], PAPIER = "#f4f1ea";
+let n = 0, stand = 0, doel = 0, M = 5, vel = [], getekend = -2, beelden = {}, rust = 0, wissel = 0;
+
+/* ---------- drukwerk: wat er op elk formaat staat ---------- */
+const doek = (w, h) => { const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); return c; };
+function regels(g, t, b) { const uit = []; let r = ""; t.split(" ").forEach(w => { if (r && g.measureText(r + " " + w).width > b) { uit.push(r); r = w; } else r = r ? r + " " + w : w; }); return [...uit, r]; }
+function passend(g, t, b, h, vet = 600) { // de grootste letter waarmee de tekst past
+  let lo = 4, hi = h;
+  for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; g.font = `${vet} ${m}px "Helvetica Neue", Helvetica, Arial, sans-serif`; const r = regels(g, t, b); r.length * m * 1.02 <= h && r.every(x => g.measureText(x).width <= b) ? (lo = m) : (hi = m); }
+  g.font = `${vet} ${lo}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  return [lo, regels(g, t, b)];
+}
+function vul(g, im, x, y, w, h, zx = 0.5, zy = 0.5, zoom = 1) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(w / iw, h / ih) * zoom, bw = w / s, bh = h / s; g.drawImage(im, (iw - bw) * zx, (ih - bh) * zy, bw, bh, x, y, w, h); }
+// een foto als raster van stippen, gedrukt in één kleur inkt
+function raster(g, im, x, y, w, h, inkt, aantal, zoom) {
+  const kx = aantal, ky = Math.round(aantal * h / w), k = doek(kx, ky), q = k.getContext("2d", { willReadFrequently: true });
+  vul(q, im, 0, 0, kx, ky, 0.5, 0.45, zoom);
+  let d; try { d = q.getImageData(0, 0, kx, ky).data; } catch { vul(g, im, x, y, w, h, 0.5, 0.45, zoom); return; } // direct vanuit de map geopend
+  const L = new Float32Array(kx * ky);
+  for (let i = 0; i < L.length; i++) { L[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11; }
+  // genoeg licht, ook bij een donkere foto: de middelste grijstint wordt ongeveer half gevuld
+  const z = Float32Array.from(L).sort(), lo = z[Math.floor(z.length * 0.03)], hi = z[Math.floor(z.length * 0.97)] + 1, gam = Math.max(0.35, Math.min(1.6, Math.log(0.5) / Math.log(Math.max(0.04, Math.min(0.9, (z[z.length >> 1] - lo) / (hi - lo))))));
+  const s = w / kx;
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = inkt; g.beginPath();
+  for (let j = 0; j < ky; j++) for (let i = 0; i < kx; i++) { const r = Math.sqrt(1 - Math.max(0, Math.min(1, (L[j * kx + i] - lo) / (hi - lo))) ** gam) * s * 0.72; if (r > s * 0.08) { const cx = x + (i + (j % 2 ? 0.75 : 0.25)) * s, cy = y + (j + 0.5) * s; g.moveTo(cx + r, cy); g.arc(cx, cy, r, 0, 7); } }
+  g.fill(); g.restore();
+}
+function druk(k, w, h) {
+  const c = doek(w, h), g = c.getContext("2d"), p = P[n], im = beelden[n], inkt = INKT[n % INKT.length], m = Math.min(w, h) * 0.07;
+  g.fillStyle = PAPIER; g.fillRect(0, 0, w, h);
+  g.textBaseline = "alphabetic";
+  const f = M - k; // hoeveel vouwen nog te gaan
+  if (k === 0) { // het kaartje
+    g.fillStyle = inkt; g.fillRect(0, 0, w, h); g.fillStyle = PAPIER;
+    const [s] = passend(g, p.titel, w - 2 * m, h * 0.4); g.fillText(p.titel, m, h - m * 1.2);
+    g.font = `500 ${w * 0.062}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.fillText(WERK.naam, m, m + w * 0.06);
+  } else if (f === 0) { // de poster
+    g.fillStyle = "#111"; g.fillRect(0, 0, w, h);
+    if (im) vul(g, im, 0, 0, w, h);
+    g.fillStyle = "#fff"; g.globalCompositeOperation = "difference";
+    g.font = `600 100px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    const s = Math.min(100 * (w - m) / g.measureText(p.titel).width, h * 0.34); g.font = `600 ${s}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textAlign = "center"; g.fillText(p.titel, w / 2, h - m * 0.9 - s * 0.16); g.textAlign = "left";
+    g.globalCompositeOperation = "source-over";
+  } else if (k === 1) { // één zin
+    g.fillStyle = "#111"; const [s, r] = passend(g, p.zin, w - 2 * m, h - 2 * m); r.forEach((x, i) => g.fillText(x, m, m + s * (0.82 + i * 1.02)));
+  } else if (k === 2) { // een detail, veel te dichtbij
+    if (im) raster(g, im, 0, 0, w, h, inkt, 46, 2.1);
+  } else if (f === 1) { // het hele beeld, in stippen, met de titel eroverheen
+    g.fillStyle = inkt; g.fillRect(0, 0, w, h); if (im) raster(g, im, 0, 0, w, h, "#111", 120, 1);
+  } else { // een contactvel: de rest van het werk
+    const A = P.length, kol = w > h ? 4 : 3, rij = A / kol, gat = m * 0.4, bw = (w - 2 * m - gat * (kol - 1)) / kol, bh = (h - 2 * m - gat * (rij - 1)) / rij;
+    P.forEach((q, i) => { const x = m + (i % kol) * (bw + gat), y = m + Math.floor(i / kol) * (bh + gat); g.fillStyle = INKT[i % INKT.length]; if (i === n) { g.fillRect(x, y, bw, bh); g.fillStyle = PAPIER; passend(g, "dit", bw * 0.8, bh * 0.4); g.fillText("dit", x + bw * 0.1, y + bh * 0.9); } else if (beelden[i]) vul(g, beelden[i], x, y, bw, bh); else g.fillRect(x, y, bw, bh); });
+  }
+  // de vouwen: elk vak vangt het licht net anders, met een knik ertussen
+  const B = Math.max(1, formaat(k).bw), H = Math.max(1, formaat(k).bh), vw = w / B, vh = h / H;
+  for (let j = 0; j < H; j++) for (let i = 0; i < B; i++) {
+    const op = (i + j) % 2, l = g.createLinearGradient(i * vw, 0, (i + 1) * vw, vh * 0.4);
+    l.addColorStop(0, `rgba(0,0,0,${op ? 0.13 : 0.0})`); l.addColorStop(0.5, "rgba(0,0,0,0.03)"); l.addColorStop(1, `rgba(0,0,0,${op ? 0.0 : 0.1})`);
+    g.fillStyle = l; g.fillRect(i * vw, j * vh, vw, vh);
+  }
+  g.lineWidth = Math.max(1, Math.min(w, h) / 700);
+  for (let i = 1; i < B; i++) { g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(i * vw, 0, g.lineWidth, h); g.fillStyle = "rgba(0,0,0,0.28)"; g.fillRect(i * vw - g.lineWidth, 0, g.lineWidth, h); }
+  for (let j = 1; j < H; j++) { g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(0, j * vh, w, g.lineWidth); g.fillStyle = "rgba(0,0,0,0.28)"; g.fillRect(0, j * vh - g.lineWidth, w, g.lineWidth); }
+  return c;
+}
+/* ---------- het papier ---------- */
+// formaat k: afwisselend naar rechts en naar beneden openen. bw × bh = aantal vakken
+function formaat(k) { const bw = 2 ** Math.ceil(k / 2), bh = 2 ** Math.floor(k / 2); return { bw, bh, w: bw, h: bh * R }; }
+let E = 100;
+function pas() {
+  M = Kit.tile ? 4 : innerHeight > innerWidth ? 4 : 5;
+  const f = formaat(M), mw = innerWidth * (Kit.tile ? 0.96 : 0.94), mh = innerHeight * (Kit.tile ? 0.96 : 0.92);
+  E = Math.min(mw / f.w, mh / f.h); // één vak in pixels
+  vel = []; getekend = -2; doel = Math.min(doel, M); stand = Math.min(stand, M);
+}
+const dpr = () => Math.min(devicePixelRatio || 1, Kit.tile ? 1 : 2);
+function geef(k) { if (!vel[k]) { const f = formaat(k), s = E * dpr() * Math.max(1, Math.min(2.6, 1400 / (f.w * E * dpr() + 1) * 0.5)); vel[k] = druk(k, f.w * s, f.h * s); } return vel[k]; }
+function zet(cv, bron, x, y, w, h) { cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h)); cv.getContext("2d").drawImage(bron, x, y, w, h, 0, 0, cv.width, cv.height); }
+const plaats = (el, x, y, w, h) => Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+function teken(k) { // klaarzetten voor de overgang van formaat k naar k + 1
+  if (getekend === k) return;
+  getekend = k;
+  const v = geef(Math.min(k + 1, M)), opzij = k % 2 === 0, a = formaat(k);
+  zet(cOnder, v, 0, 0, v.width, v.height);
+  if (k < M) {
+    const o = geef(k), hw = opzij ? v.width / 2 : v.width, hh = opzij ? v.height : v.height / 2;
+    zet(cVoor, o, 0, 0, o.width, o.height);
+    zet(cAchter, v, 0, 0, hw, hh);
+    cAchter.style.transform = opzij ? "rotateY(180deg)" : "rotateX(180deg)";
+    flap.style.transformOrigin = opzij ? "0 50%" : "50% 0";
+    flap.style.display = "block";
+    plaats(flap, 0, 0, a.w * E, a.h * E);
+  } else flap.style.display = "none";
+}
+const zacht = u => u * u * (3 - 2 * u);
+function toon(s) {
+  const k = Math.min(M, Math.floor(s)), u = k === M ? 0 : s - k, opzij = k % 2 === 0, a = formaat(k), b = formaat(Math.min(M, k + 1)), e = zacht(u);
+  teken(k);
+  // het punt (0, 0) is de vouw: het onderste vel ligt rechts (of onder) daarvan, de flap draait eroverheen open
+  if (k === M) { plaats(onder, -a.w * E / 2, -a.h * E / 2, a.w * E, a.h * E); onder.style.clipPath = "none"; }
+  else {
+    plaats(onder, opzij ? -a.w * E : 0, opzij ? 0 : -a.h * E, b.w * E, b.h * E);
+    onder.style.clipPath = opzij ? "inset(0 0 0 50%)" : "inset(50% 0 0 0)"; // de andere helft zit op de achterkant van de flap
+    flap.style.transform = `translateZ(0.5px) ${opzij ? "rotateY" : "rotateX"}(${(opzij ? -180 : 180) * e}deg)`;
+    const hoek = Math.sin(e * Math.PI);
+    cVoor.style.filter = `brightness(${(1 - hoek * 0.45).toFixed(3)})`;
+    cAchter.style.filter = `brightness(${(1 - hoek * 0.3).toFixed(3)})`;
+    onder.style.filter = `brightness(${(0.55 + 0.45 * e).toFixed(3)})`;
+  }
+  if (k === M) onder.style.filter = "none";
+  // altijd in het midden, en klein formaat iets dichterbij
+  const mx = k === M ? 0 : opzij ? -a.w * E / 2 * (1 - e) : -a.w * E / 2, my = k === M ? 0 : opzij ? -a.h * E / 2 : -a.h * E / 2 * (1 - e);
+  const groot = 1 + 0.9 * (1 - s / M) ** 3, p = Kit.pointer, kx = Kit.calm ? 0 : (p.x - 0.5) * 14 * (1 - s / M * 0.75), ky = Kit.calm ? 0 : (p.y - 0.5) * -12 * (1 - s / M * 0.75);
+  blad.style.transform = `rotateX(${(ky + Math.sin(e * Math.PI) * 14).toFixed(2)}deg) rotateY(${kx.toFixed(2)}deg) scale(${groot.toFixed(4)}) translate(${mx.toFixed(2)}px, ${my.toFixed(2)}px)`;
+}
+/* ---------- bedienen ---------- */
+function kies(i) { n = (i + P.length) % P.length; vel = []; getekend = -2; tekst.textContent = ""; const h = document.createElement("h1"), q = document.createElement("p"); h.textContent = P[n].titel; q.textContent = P[n].zin; tekst.append(h, q); }
+function stap(d) { rust = 0; if (wissel) return; const nu = Math.round(doel); if (d > 0 && nu >= M) { wissel = 1; doel = 0; } else doel = Math.max(0, Math.min(M, nu + d)); Kit.kick(); }
+$("#toneel").onclick = () => { if (!Kit.tile && !gesleept) stap(1); };
+let wiel = 0, sy = null, gesleept = false;
+addEventListener("wheel", e => { rust = 0; if (wissel) return; doel = Math.max(0, Math.min(M, doel + e.deltaY * 0.0022)); wiel = performance.now(); Kit.kick(); }, { passive: true });
+addEventListener("pointerdown", e => { sy = e.pointerType === "mouse" ? null : { y: e.clientY, d: doel }; gesleept = false; });
+addEventListener("pointermove", e => { if (sy && Math.abs(sy.y - e.clientY) > 10) { gesleept = true; rust = 0; doel = Math.max(0, Math.min(M, sy.d + (sy.y - e.clientY) / innerHeight * 5)); wiel = performance.now(); } });
+["pointerup", "pointercancel"].forEach(x => addEventListener(x, () => (sy = null)));
+addEventListener("keydown", e => {
+  if (Kit.embedded && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return; // in het archief bladeren die naar de volgende test
+  if (["ArrowRight", "ArrowDown", " ", "Enter"].includes(e.key) && !e.target.closest("button")) { stap(1); e.preventDefault(); }
+  if (["ArrowLeft", "ArrowUp"].includes(e.key)) stap(-1);
+  if (e.key === "Escape") { doel = 0; rust = 0; }
+});
+Kit.hint("klik om verder open te vouwen — scroll om heen en terug te vouwen");
+Kit.knop("volgend werk", () => { rust = 0; wissel = 1; doel = 0; });
+addEventListener("resize", pas);
+pas();
+kies(0);
+if (Kit.calm && Kit.tile) doel = stand = M; // een rustige tegel: meteen de poster
+const haal = i => Kit.image("werk/" + P[i].beeld).then(im => { beelden[i] = im; vel = []; getekend = -2; Kit.kick(); });
+Promise.all(P.map((_, i) => i).slice(0, 1).map(haal)).then(() => P.forEach((_, i) => i && Kit.image("werk/" + P[i].beeld).then(im => { beelden[i] = im; if (Object.keys(beelden).length === P.length) { vel = []; getekend = -2; Kit.kick(); } })));
+
+let vorig = 0;
+Kit.loop((t, dt) => {
+  rust += dt;
+  if (!Kit.calm && rust > (Kit.tile ? 1.6 : 6) && !wissel) { rust = Kit.tile ? 0 : 4.2; if (!Kit.pointer.real || Kit.tile) { const nu = Math.round(doel); if (nu >= M) { wissel = 1; doel = 0; } else doel = nu + 1; } }
+  if (performance.now() - wiel > 260) doel = Math.round(doel); // netjes op een vouw eindigen
+  const snel = wissel ? 5.5 : Kit.calm ? 60 : 2.1, d = doel - stand;
+  stand = Kit.calm ? doel : Math.abs(d) < snel * dt ? doel : stand + Math.sign(d) * Math.min(Math.abs(d) * 6, snel) * dt;
+  if (Math.abs(doel - stand) < 0.002) stand = doel;
+  if (wissel && stand === 0) { if (wissel === 1) { kies(n + 1); wissel = 2; vorig = t; } else if (t - vorig > 0.35) { wissel = 0; rust = 0; doel = 1; } }
+  toon(stand);
+});
+</script>
+</body>
+</html>

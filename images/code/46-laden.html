@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>laden</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  #toneel { position: fixed; inset: 0; perspective: 1900px; perspective-origin: 50% 38%; overflow: hidden; }
+  #kast { position: absolute; left: 50%; top: 50%; width: var(--b); height: var(--hg); transform-style: preserve-3d; pointer-events: none; }
+  #kast > * { position: absolute; pointer-events: auto; }
+  .dak { left: 0; top: 0; width: var(--b); height: var(--d); transform-origin: 50% 0; transform: rotateX(-90deg); background: linear-gradient(#8b8984, #c9c6bf); }
+  .dak, .wang, .wand { backface-visibility: visible; }
+  .wang { top: 0; height: var(--hg); width: var(--d); transform-origin: 0 0; background: linear-gradient(90deg, #8f8c86, #55534f); }
+  .lade { left: 0; width: var(--b); height: var(--l); transform-style: preserve-3d; transform: translateZ(var(--uit, 0px)); }
+  #kast > .lade { pointer-events: none; }
+  .lade > * { position: absolute; pointer-events: auto; }
+  .front { inset: 0; border: 0; padding: 0; margin: 0; font: inherit; color: #000; background: linear-gradient(#e9e6df, #d6d2ca); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.7); cursor: pointer; display: block; width: 100%; height: 100%; transform: translateZ(1px); }
+  .front:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+  .kaartje { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 26%; height: 62%; padding: 0 1.2em; box-sizing: border-box; background: #fffdf7; box-shadow: 0 0 0 2px #7d7a74, 0 2px 4px rgba(0, 0, 0, 0.4); display: grid; place-items: center; font-size: calc(var(--l) * 0.36); letter-spacing: -0.02em; font-weight: 600; white-space: nowrap; }
+  .greep { position: absolute; top: 36%; width: 9%; height: 22%; background: linear-gradient(#f5f3ee, #77746e 55%, #3b3936); border-radius: 2px; box-shadow: 0 3px 4px rgba(0, 0, 0, 0.35); }
+  .bodem { cursor: pointer; left: 0; bottom: 0; width: 100%; height: var(--d); transform-origin: 50% 100%; transform: translateY(-2px) rotateX(90deg); background: #2b2a28; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2%; padding: 2%; box-sizing: border-box; visibility: hidden; }
+  .open .bodem, .open .wand { visibility: visible; }
+  .bodem i { display: block; background: #444 center/cover no-repeat; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+  .bodem i:first-child { grid-column: 1 / span 2; }
+  .bodem i:last-child { background-size: 260%; }
+  .wand { top: 0; width: var(--d); height: 100%; background: linear-gradient(90deg, #55534f, #a6a39c); visibility: hidden; transform-origin: 0 0; }
+  #teller { position: fixed; z-index: 4; left: 16px; bottom: 16px; max-width: 34em; font-size: 12px; line-height: 1.45; letter-spacing: 0; color: #a0a0a0; pointer-events: none; transition: opacity 0.8s; }
+  #teller b { color: #fff; font-weight: 600; }
+  #vel { position: fixed; z-index: 7; inset: 0; display: grid; grid-template-columns: auto minmax(200px, 24em); justify-content: center; align-items: end; gap: 28px; padding: 5vh 5vw; box-sizing: border-box; visibility: hidden; pointer-events: none; }
+  #vel img { display: block; max-height: 88vh; max-width: 52vw; box-shadow: 0 30px 80px #000; transform-origin: 50% 100%; transform: translateY(70vh) perspective(1200px) rotateX(80deg) scale(0.5); opacity: 0; transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; }
+  #vel div { opacity: 0; transition: opacity 0.4s 0.3s; color: #fff; }
+  #vel h1 { margin: 0 0 0.2em; font-size: clamp(40px, 5.4vw, 90px); line-height: 0.95; letter-spacing: -0.05em; font-weight: 600; }
+  #vel p { margin: 0 0 1.2em; font-size: 15px; letter-spacing: 0; color: #d6d6d6; }
+  #vel button, #vel a { font: inherit; font-size: 13px; color: #fff; background: none; border: 0; padding: 8px 14px 8px 0; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+  body.vel #vel { visibility: visible; pointer-events: auto; }
+  body.vel #vel img { transform: none; opacity: 1; }
+  body.vel #vel div { opacity: 1; }
+  #toneel { transition: opacity 0.5s; }
+  body.vel #toneel { opacity: 0.16; }
+  body.vel #teller, body.vel .hint { opacity: 0; }
+  #vel button:focus-visible, #vel a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #vel button:focus:not(:focus-visible) { outline: 0; }
+  html.tegel #teller, html.tegel #vel { display: none; }
+  @media (max-aspect-ratio: 1/1) { #vel { grid-template-columns: 1fr; align-content: center; gap: 20px; } #vel img { max-width: 100%; max-height: 58vh; } }
+  @media (prefers-reduced-motion: reduce) { #vel img { transition: none; } }
+</style>
+</head>
+<body>
+<div id="toneel"><nav id="kast" aria-label="projecten"></nav></div>
+<div id="teller" role="status"></div>
+<section id="vel" aria-live="polite"></section>
+<script>
+// Laden: 1. binnenhalen van een bestand. 2. meervoud van lade. Dit laadscherm is dus een ladekast, en daarna is het het menu.
+// Elke lade is één project en gaat pas open als het beeld echt binnen is: geen nepbalkje, dit is hoe ver de pagina is.
+const P = WERK.projecten, N = P.length, kast = document.getElementById("kast"), teller = document.getElementById("teller"), vel = document.getElementById("vel");
+const maak = (tag, klas, ouder) => { const e = document.createElement(tag); if (klas) e.className = klas; if (ouder) ouder.append(e); return e; };
+let B = 900, L = 46, D = 620, hg = 0, over = -1, gekozen = -1, klaar = false, t0 = 0, muis = -1, draai = 0, kantel = 0;
+const dak = maak("div", "dak", kast), wl = maak("div", "wang", kast), wr = maak("div", "wang", kast);
+const laden = P.map((w, i) => {
+  const el = maak("div", "lade", kast), front = maak("button", "front", el), k = maak("span", "kaartje", front);
+  k.textContent = w.titel;
+  [12, 79].forEach(x => (maak("span", "greep", front).style.left = x + "%"));
+  const bodem = maak("div", "bodem", el), a = maak("i", "", bodem), b = maak("i", "", bodem), links = maak("div", "wand", el), rechts = maak("div", "wand", el);
+  const l = { el, front, bodem, links, rechts, uit: 0, v: 0, geladen: 0, i };
+  Kit.image("werk/" + w.beeld).then(im => {
+    if (im.src) a.style.backgroundImage = b.style.backgroundImage = `url("${im.src}")`; else a.style.background = b.style.background = `hsl(${i * 67} 60% 55%)`;
+    l.geladen = performance.now();
+    Kit.kick();
+  });
+  front.onfocus = () => { if (front.matches(":focus-visible")) { over = i; Kit.kick(); } };
+  return l;
+});
+function pas() { // alles op maat van het venster
+  const w = innerWidth, h = innerHeight, staand = h > w * 1.05;
+  B = Kit.tile ? w * 0.6 : staand ? w * 0.8 : Math.min(w * 0.5, h * 0.92);
+  L = Math.min(h * (staand ? 0.5 : 0.62) / N, B * 0.09);
+  D = B * 0.7;
+  hg = L * N;
+  const s = kast.style;
+  [["--b", B], ["--l", L], ["--d", D], ["--hg", hg]].forEach(([k, v]) => s.setProperty(k, v + "px"));
+  wl.style.transform = "rotateY(90deg)";
+  wr.style.transform = `translateX(${B}px) rotateY(90deg)`;
+  laden.forEach((l, i) => {
+    l.el.style.top = i * L + "px";
+    l.links.style.transform = "translateX(4px) translateZ(-2px) rotateY(90deg)"; // iets smaller dan de kast, anders vechten de wanden om wie voor staat
+    l.rechts.style.transform = `translateX(${B - 4}px) translateZ(-2px) rotateY(90deg)`;
+  });
+}
+addEventListener("resize", pas);
+pas();
+function pak(i) {
+  if (Kit.tile) return;
+  gekozen = over = i;
+  const w = P[i], el = (tag, t) => { const e = document.createElement(tag); e.textContent = t; return e; }, im = new Image(), d = document.createElement("div"), terug = el("button", "← terug in de la");
+  im.src = "assets/werk/" + w.beeld;
+  im.alt = w.titel;
+  d.append(el("h1", w.titel), el("p", w.zin));
+  if (w.url) { const a = el("a", "bekijk het project"); a.href = w.url; a.target = "_top"; d.append(a); }
+  terug.onclick = leg;
+  d.append(terug);
+  vel.replaceChildren(im, d);
+  vel.offsetWidth; // eerst liggend neerzetten, dan pas omhoog
+  setTimeout(() => { if (gekozen === i) { document.body.classList.add("vel"); terug.focus({ preventScroll: true }); } }, Kit.calm ? 0 : 420);
+  Kit.kick();
+}
+function leg() { if (gekozen < 0) return; document.body.classList.remove("vel"); laden[gekozen].front.focus({ preventScroll: true }); gekozen = -1; Kit.kick(); }
+// klik op een la, of ergens op de kast: dan pak je uit de la die het verst openstaat
+document.getElementById("toneel").onclick = e => {
+  const el = e.target.closest(".lade");
+  if (el) return pak(laden.findIndex(l => l.el === el));
+  if (e.target.closest("#kast")) pak(laden.reduce((a, l, i) => (l.uit > laden[a].uit ? i : a), 0));
+};
+vel.onclick = e => { if (e.target === vel || e.target.tagName === "IMG") leg(); };
+addEventListener("keydown", e => {
+  if (e.key === "Escape") leg();
+  if (gekozen < 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) { over = Math.max(0, Math.min(N - 1, (over < 0 ? -1 : over) + (e.key === "ArrowDown" ? 1 : -1))); laden[over].front.focus({ preventScroll: true, focusVisible: true }); e.preventDefault(); }
+});
+addEventListener("pointermove", () => { if (!document.activeElement.matches(".front:focus-visible")) over = -1; });
+const uitleg = "<b>laden</b> (werkw.) het binnenhalen van een bestand<br><b>laden</b> (zn., mv.) uitschuifbare bakken in een kast";
+teller.innerHTML = uitleg;
+Kit.hint("ga langs de laden — klik om er een werk uit te halen");
+
+let binnen = 0, weg = 1;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, nu = performance.now();
+  if (!klaar) {
+    // één voor één open, in de volgorde waarin ze binnenkomen
+    while (binnen < N && t > 0.25 + binnen * (Kit.calm ? 0 : 0.11) && laden.some(l => l.geladen && !l.mag)) { const l = laden.filter(l => l.geladen && !l.mag).sort((a, b) => b.i - a.i)[0]; l.mag = t; binnen++; }
+    if (binnen === N && !t0) t0 = t;
+    if (t0 && t > t0 + 1.3) klaar = true;
+  }
+  // welke hoogte wijst de muis aan? Alleen de laden rond die hoogte gaan open: een trap die met je meeloopt
+  const vak = over >= 0 ? over + 0.5 : (p.y - 0.2) / 0.6 * N;
+  muis += (Math.max(0, Math.min(N, vak)) - muis) * (1 - Math.exp(-dt * 9));
+  laden.forEach((l, i) => {
+    let wil;
+    if (!klaar) wil = l.mag ? (i + 1) / N * 0.86 : 0;                                         // laden: samen een trap
+    else if (gekozen >= 0) wil = i === gekozen ? 1 : 0;
+    else { const d = i + 0.5 - muis; wil = Math.max(0, 0.95 + (d < 0 ? d * 0.75 : -Math.max(0, d - 0.4) * 0.27)); }
+    if (Kit.calm) { l.uit = wil; l.v = 0; }
+    else { l.v += ((wil - l.uit) * 130 - l.v * 17) * dt; l.uit += l.v * dt; if (l.uit < 0) { l.uit = 0; l.v *= -0.2; } }   // een la die dichtvalt veert even na
+    l.el.style.setProperty("--uit", (l.uit * D * 0.94).toFixed(1) + "px");
+    l.el.classList.toggle("open", l.uit > 0.01);
+  });
+  const k = 1 - Math.exp(-dt * 3), staand = innerHeight > innerWidth * 1.05;
+  draai += ((staand ? -17 : -30) + (p.x - 0.5) * (staand ? 12 : 26) - draai) * k;
+  kantel += (-30 - (p.y - 0.5) * 8 - kantel) * k;
+  weg += ((klaar ? 0 : 1) - weg) * k; // tijdens het laden staat de kast iets verder weg
+  kast.style.transform = `translate(-50%, -50%) translateY(${hg * (Kit.tile ? -0.02 : 0.02)}px) translate(${(B * (Kit.tile ? 0 : staand ? 0.06 : -0.1)).toFixed(0)}px, 0) translateZ(${(-D * (0.5 + weg * 0.9)).toFixed(1)}px) rotateX(${kantel.toFixed(2)}deg) rotateY(${draai.toFixed(2)}deg) translateZ(${(D * 0.12).toFixed(0)}px)`;
+  teller.style.opacity = klaar && t > t0 + 9 ? 0 : 1;
+});
+</script>
+</body>
+</html>

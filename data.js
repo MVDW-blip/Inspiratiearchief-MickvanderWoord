@@ -1173,9 +1173,13 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Vierenveertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Achtenveertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
+      "45-kier.html",
+      "46-laden.html",
+      "47-vouwblad.html",
+      "48-vermist.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",
@@ -1421,6 +1425,46 @@ window.COLLECTIONS = [
         "title": "BioMotionLab → sterrenbeeld",
         "url": "https://www.biomotionlab.ca/html5-bml-walker/",
         "image": "images/links/bmlwalker.jpg"
+      },
+      {
+        "title": "The Royal Studio → kier",
+        "url": "https://theroyalstudio.com/",
+        "image": "images/links/royalstudio.jpg"
+      },
+      {
+        "title": "Abelardo Morell → kier",
+        "url": "https://www.abelardomorell.net/camera-obscura",
+        "image": "images/links/morell.jpg"
+      },
+      {
+        "title": "FreelingWaters → laden",
+        "url": "https://freelingwaters.com/?tag=cabinets",
+        "image": "images/links/freelingwaters.jpg"
+      },
+      {
+        "title": "Geokash → laden",
+        "url": "https://geokash.com/",
+        "image": "images/links/geokash.jpg"
+      },
+      {
+        "title": "100 Beste Plakate → vouwblad",
+        "url": "https://100-beste-plakate.de/plakate/",
+        "image": "images/links/beste-plakate.jpg"
+      },
+      {
+        "title": "MacGuffin → vouwblad",
+        "url": "https://www.macguffinmagazine.com/",
+        "image": "images/links/macguffin.jpg"
+      },
+      {
+        "title": "Gardner Museum, de lege lijsten → vermist",
+        "url": "https://en.wikipedia.org/wiki/Isabella_Stewart_Gardner_Museum_theft",
+        "image": "images/links/gardner.jpg"
+      },
+      {
+        "title": "27b, 404 → vermist",
+        "url": "https://27-b.com/projects/404",
+        "image": "images/links/27b-404.jpg"
       }
     ]
   }

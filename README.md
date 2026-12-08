@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: vierenveertig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: achtenveertig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -46,6 +46,9 @@ Elke test is één los bestand in `images/code/` en staat als tegel in `data.js`
 ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
 
 - **Meenemen naar je portfolio:** kopieer het `.html`-bestand, `kit.js` en de map `assets/`. Klaar.
+- **Voor je portfolio gemaakt:** *kier* (opening), *laden* (laadscherm en menu), *vouwblad* (projectpagina) en *vermist* (404-pagina).
+  Ze lezen allemaal `werk.js`: je naam, en per project een titel, beeld, zin en link. Pas dat ene bestand aan (beelden in `assets/werk/`)
+  en alle stukken veranderen mee. Nodig: het `.html`-bestand, `kit.js`, `werk.js` en `assets/werk/`.
 - **Als blok in een andere pagina:** `<iframe src="04-glasblazer.html"></iframe>`. Met `#tegel` achter het adres
   verdwijnen de tekst en de knoppen.
 - **Andere beelden:** vervang de foto's in `images/code/assets/` (zelfde naam), of pas bovenin de test de lijst `beelden` aan.
