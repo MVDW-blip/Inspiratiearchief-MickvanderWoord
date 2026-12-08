@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>bon</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<p class="alleen" aria-live="polite" id="zeg"></p>
+<script>
+// Je betaalt met aandacht. De kassa print het portfolio uit, werk voor werk, en houdt bij hoe lang je naar elk werk keek.
+// Aan het eind staat onderaan wat het je gekost heeft. Dan mag je de bon afscheuren. (De tijd blijft in dit venster; er wordt niets bewaard.)
+const P = WERK.projecten, N = P.length, B = 384, c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), zeg = document.getElementById("zeg");
+const MAX = 12000, rol = document.createElement("canvas"), rg = rol.getContext("2d", { willReadFrequently: true }); rol.width = B; rol.height = MAX;
+let beelden = [], wacht = [], gedrukt = 0, rest = 0, nr = -1, sinds = 0, aandacht = [], klaar = false, terug = 0, tdoel = 0, wiebel = 0, wv = 0, val = null, rust = 0, kop = 0, begonnen = false;
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; Kit.kick(); }));
+/* ---------- wat er op de bon komt: alles in zwart of wit, 384 puntjes breed ---------- */
+const vel = h => { const k = document.createElement("canvas"); k.width = B; k.height = Math.max(1, Math.ceil(h)); const q = k.getContext("2d", { willReadFrequently: true }); q.fillStyle = "#fff"; q.fillRect(0, 0, B, k.height); q.fillStyle = "#000"; q.textBaseline = "alphabetic"; return [k, q]; };
+function hard(k) { try { const q = k.getContext("2d"), d = q.getImageData(0, 0, k.width, k.height); for (let i = 0; i < d.data.length; i += 4) { const v = d.data[i] > 135 ? 255 : 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; } q.putImageData(d, 0, 0); } catch {} return k; }
+const MONO = `"Menlo", "SF Mono", "Courier New", monospace`, sec = s => (Math.round(s * 10) / 10).toFixed(1).replace(".", ",") + " s";
+function tekst(t, px = 20, { vet = 400, uit = "left", font = MONO, boven = 6 } = {}) {
+  const [, m] = vel(1); m.font = `${vet} ${px}px ${font}`; const regels = []; let r = "";
+  t.split(" ").forEach(w => { if (r && m.measureText(r + " " + w).width > B - 24) { regels.push(r); r = w; } else r = r ? r + " " + w : w; }); regels.push(r);
+  const [k, q] = vel(boven + regels.length * px * 1.28 + 4); q.font = m.font; q.textAlign = uit; const x = uit === "center" ? B / 2 : uit === "right" ? B - 12 : 12; regels.forEach((a, i) => q.fillText(a, x, boven + px * (0.95 + i * 1.28))); return hard(k);
+}
+function paar(a, b, px = 20, vet = 400) { const [k, q] = vel(px * 1.5); q.font = `${vet} ${px}px ${MONO}`; q.fillText(a, 12, px * 1.1); q.textAlign = "right"; q.fillText(b, B - 12, px * 1.1); q.textAlign = "left"; const x0 = 12 + q.measureText(a + " ").width, x1 = B - 12 - q.measureText(" " + b).width, w = q.measureText(".").width; for (let x = x0; x + w < x1; x += w) q.fillText(".", x, px * 1.1); return hard(k); }
+function groot(t) { const [, m] = vel(1), F = `"Helvetica Neue", Helvetica, Arial, sans-serif`; m.font = `700 100px ${F}`; const px = Math.min(150, 100 * (B - 20) / m.measureText(t).width), [k, q] = vel(px * 1.12); q.font = `700 ${px}px ${F}`; q.fillText(t, 8, px * 0.86); return hard(k); }
+const lijn = () => { const [k, q] = vel(22); for (let x = 12; x < B - 12; x += 14) q.fillRect(x, 10, 8, 2); return k; }, wit = h => vel(h)[0];
+function streep() { const [k, q] = vel(84); let x = 60, s = 11; while (x < B - 60) { s = (s * 131 + 17) % 997; const b = 2 + s % 4 * 2; q.fillRect(x, 8, b, 68); x += b + 2 + (s >> 4) % 3 * 2; } return k; }
+function foto(i) { // Atkinson: elke fout wordt doorgeschoven naar de buren
+  const im = beelden[i]; if (!im) return tekst("[ beeld komt later ]");
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, h = Math.min(460, Math.round((B - 24) * ih / iw)), w = Math.round(h * iw / ih), [k, q] = vel(h + 14), x0 = Math.round((B - w) / 2);
+  try {
+    const t = document.createElement("canvas"); t.width = w; t.height = h; const tq = t.getContext("2d", { willReadFrequently: true }); tq.drawImage(im, 0, 0, w, h); const d = tq.getImageData(0, 0, w, h), L = new Float32Array(w * h); for (let j = 0; j < L.length; j++) L[j] = d.data[j * 4] * 0.3 + d.data[j * 4 + 1] * 0.59 + d.data[j * 4 + 2] * 0.11;
+    const s = Float32Array.from(L).sort(), lo = s[Math.floor(L.length * 0.03)], hi = s[Math.floor(L.length * 0.97)] + 1, mid = (s[L.length >> 1] - lo) / (hi - lo), gm = Math.max(0.45, Math.min(1.4, Math.log(0.55) / Math.log(Math.max(0.05, Math.min(0.92, mid)))));
+    for (let j = 0; j < L.length; j++) L[j] = Math.max(0, Math.min(1, (L[j] - lo) / (hi - lo))) ** gm * 255;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = y * w + x, v = L[j] > 128 ? 255 : 0, f = (L[j] - v) / 8; if (x + 1 < w) L[j + 1] += f; if (x + 2 < w) L[j + 2] += f; if (y + 1 < h) { if (x) L[j + w - 1] += f; L[j + w] += f; if (x + 1 < w) L[j + w + 1] += f; } if (y + 2 < h) L[j + 2 * w] += f; d.data[j * 4] = d.data[j * 4 + 1] = d.data[j * 4 + 2] = v; d.data[j * 4 + 3] = 255; }
+    tq.putImageData(d, 0, 0); q.drawImage(t, x0, 4);
+  } catch { q.drawImage(im, x0, 4, w, h); } // direct vanuit de map geopend
+  return k;
+}
+const zet = (...k) => wacht.push(...k);
+function begin() {
+  rg.fillStyle = "#fff"; rg.fillRect(0, 0, B, MAX); wacht = []; gedrukt = 0; rest = 0; nr = -1; aandacht = []; klaar = false; terug = tdoel = 0; begonnen = true; kop = 0;
+  const d = new Date();
+  zet(wit(60), groot("bon"), tekst(WERK.naam, 22, { vet: 700 }), paar(d.toLocaleDateString("nl-NL"), d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })), tekst("Alles hier is gratis. U betaalt met aandacht.", 20), lijn());
+}
+function volgende() {
+  rust = 0; tdoel = 0;
+  if (val) return; if (wacht.length) { rest += 260; return; } // ongeduldig: hij print wat sneller
+  if (klaar) return scheur();
+  if (nr >= 0) { aandacht.push(sinds); zet(paar("uw aandacht", sec(sinds), 20, 700), lijn()); }
+  sinds = 0; nr++;
+  if (nr < N) { const w = P[nr]; zet(wit(10), groot(w.titel), foto(nr), tekst(w.zin, 20), wit(8)); zeg.textContent = w.titel + ". " + w.zin; return; }
+  const t = aandacht.reduce((a, b) => a + b, 0), m = aandacht.indexOf(Math.max(...aandacht));
+  zet(wit(10), ...aandacht.map((a, i) => paar(P[i].titel, sec(a))), lijn(), paar("TOTAAL", sec(t), 30, 700), wit(12), tekst("U keek het langst naar " + P[m].titel + ".", 20), tekst("Dit krijgt u niet terug.", 20), wit(10), streep(), tekst("bedankt voor uw aandacht", 20, { uit: "center" }), wit(70));
+  zeg.textContent = "Totaal: " + sec(t) + " aandacht. Bedankt."; klaar = true;
+}
+function scheur() { val = { t: 0, l: gedrukt, v: 0 }; }
+Kit.onTap(() => Kit.tile || volgende());
+addEventListener("wheel", e => { rust = 0; tdoel = Math.max(0, Math.min(gedrukt * 0.9, tdoel - e.deltaY * 1.1)); if (e.deltaY > 0 && tdoel === 0 && terug < 3) duw += e.deltaY; if (duw > 160) { duw = 0; volgende(); } Kit.kick(); }, { passive: true });
+let duw = 0, sl = null;
+addEventListener("pointerdown", e => { sl = { y: e.clientY, t: tdoel }; });
+addEventListener("pointermove", e => { if (sl && Math.abs(e.clientY - sl.y) > 8) { tdoel = Math.max(0, Math.min(gedrukt * 0.9, sl.t + (e.clientY - sl.y) * c.dpr / schaal())); rust = 0; } });
+["pointerup", "pointercancel"].forEach(n => addEventListener(n, () => (sl = null)));
+addEventListener("keydown", e => { if (["Enter", " ", "ArrowDown"].includes(e.key)) { volgende(); e.preventDefault(); } if (e.key === "ArrowUp") { tdoel = Math.min(gedrukt * 0.9, tdoel + 200); rust = 0; } });
+Kit.hint("klik voor het volgende werk — scroll om terug te kijken");
+const schaal = () => Math.min(c.w * (Kit.tile ? 0.74 : 0.82), c.h * (Kit.tile ? 0.74 : 0.56)) / B;
+
+/* ---------- papier ---------- */
+function papier(len, mond, dx, hoek) { // van de mond omhoog; bovenaan krult het naar voren
+  const k = schaal(), x0 = (c.w - B * k) / 2 + dx, recht = mond * 0.84, R = mond * 0.1, STAP = 3; // in puntjes
+  for (let s = 0; s < len; s += STAP) {
+    const a = s * k, src = len - s - STAP; if (src + STAP < 0) break;
+    let y, w = 1, l = 1, rug = false, h = STAP * k;
+    if (a < recht) { y = mond - a; l = 0.97 + 0.03 * Math.sin(a / mond * 5); w = 1 + a / mond * 0.015; }
+    else { const u = (a - recht) / R; if (u > 2.7) break; y = mond - recht - Math.sin(u) * R; w = 1.015 + (1 - Math.cos(u)) * 0.045; h = Math.max(0.6, Math.abs(Math.cos(u)) * STAP * k); rug = u > Math.PI / 2; l = rug ? 0.8 + 0.12 * Math.sin(u) : 0.98 - 0.24 * Math.sin(u) ** 3; }
+    const buig = hoek * (a / mond) ** 2 * c.w * 0.1, xx = x0 + buig - B * k * (w - 1) / 2, bb = B * k * w;
+    if (rug) { g.fillStyle = `rgb(${236 * l},${234 * l},${228 * l})`; g.fillRect(xx, y - 0.5, bb, h + 1.2); }
+    else { g.drawImage(rol, 0, Math.max(0, src), B, STAP, xx, y - h, bb, h + 0.7); if (l < 0.995) { g.fillStyle = `rgba(30,28,20,${(1 - l).toFixed(3)})`; g.fillRect(xx, y - h, bb, h + 0.7); } }
+  }
+}
+function printer(mond, bezig, t) {
+  const k = schaal(), b = B * k * 1.24, x = (c.w - b) / 2, h = c.h - mond + 20; let l = g.createLinearGradient(0, mond, 0, c.h);
+  l.addColorStop(0, "#3b3b3d"); l.addColorStop(0.12, "#232325"); l.addColorStop(1, "#0d0d0e"); g.fillStyle = l; g.beginPath(); g.roundRect(x, mond - h * 0.06, b, h * 1.3, h * 0.16); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.13)"; g.lineWidth = c.dpr; g.stroke();
+  g.fillStyle = "#000"; g.beginPath(); g.roundRect((c.w - B * k * 1.06) / 2, mond - h * 0.02, B * k * 1.06, h * 0.07, h * 0.03); g.fill();
+  g.fillStyle = bezig ? "#52ff7a" : klaar ? "#ff5040" : "#1f7a38"; g.beginPath(); g.arc(x + b * 0.93, mond + h * 0.25, h * 0.03, 0, 7); g.fill();
+}
+Kit.loop((t, dt) => {
+  if (!begonnen) { if (beelden.filter(Boolean).length > 1 || t > 2) { begin(); } else { g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h); return; } }
+  if (Kit.calm && Kit.tile && nr >= 0 && !wacht.length && rust > 1) return;
+  rust += dt; if (nr >= 0 && !klaar && !val) sinds += dt;
+  const bezig = wacht.length > 0;
+  // printen: rij voor rij
+  rest += dt * (Kit.calm ? 99999 : 330 + (wacht.length > 6 ? 250 : 0));
+  while (rest >= 1 && wacht.length) {
+    const k = wacht[0], n = Math.min(Math.floor(rest), k.height - kop);
+    if (gedrukt + n > MAX) { wacht = []; klaar = true; break; }
+    rg.drawImage(k, 0, kop, B, n, 0, gedrukt, B, n); gedrukt += n; kop += n; rest -= n; if (kop >= k.height) { wacht.shift(); kop = 0; }
+  }
+  if (!wacht.length) rest = 0;
+  if (!bezig && !val && nr < 0) volgende();
+  const geduld = Kit.tile ? 1.2 : klaar ? 12 : 5.5;
+  if (!bezig && !val && rust > geduld && !Kit.calm && (!Kit.pointer.real || Kit.tile)) { duw = 0; volgende(); }
+  if (bezig) rust = Math.min(rust, 0.2);
+  duw *= Math.exp(-dt * 2);
+  terug += (tdoel - terug) * (1 - Math.exp(-dt * 10));
+  wv += ((Kit.pointer.x - 0.5) * 0.9 - wiebel) * 14 * dt - wv * 2.4 * dt + (bezig ? Math.sin(t * 50) * 0.16 : 0) * dt; wiebel += wv * dt;
+  const mond = c.h * (Kit.tile ? 0.9 : 0.88);
+  let afscheuren = false;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h); g.imageSmoothingEnabled = true;
+  if (val) { // afgescheurd: hij dwarrelt naar beneden
+    val.t += dt; val.v += c.h * 2.2 * dt; const y = val.v * val.t * 0.5 - Math.sin(Math.min(1, val.t * 5) * Math.PI) * c.h * 0.03;
+    g.save(); g.translate(c.w / 2, mond + y); g.rotate(Math.sin(val.t * 3.4) * 0.12 * val.t); g.translate(-c.w / 2 + Math.sin(val.t * 4) * c.w * 0.02, -mond); papier(val.l, mond, 0, wiebel); g.restore();
+    if (val.t > 1.5 || Kit.calm) { val = null; begin(); }
+  } else {
+    papier(Math.max(0, gedrukt - terug), mond, bezig && !Kit.calm ? Math.sin(t * 60) * c.dpr * 0.35 : 0, wiebel);
+    if (klaar && !bezig && !Kit.tile) { afscheuren = true; }
+  }
+  printer(mond, bezig, t);
+  if (afscheuren) { g.font = `${13 * c.dpr}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textAlign = "center"; g.fillText(Kit.touch ? "tik om af te scheuren" : "klik om af te scheuren", c.w / 2, mond + (c.h - mond) * 0.6); }
+});
+</script>
+</body>
+</html>

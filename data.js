@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Tweeënvijftig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Zesenvijftig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "45-kier.html",
@@ -1184,6 +1184,10 @@ window.COLLECTIONS = [
       "50-kortom.html",
       "51-bel.html",
       "52-kookwekker.html",
+      "53-vacuum.html",
+      "54-lichtbak.html",
+      "55-bon.html",
+      "56-stekker.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",
@@ -1509,6 +1513,46 @@ window.COLLECTIONS = [
         "title": "Slow Research Lab → kookwekker",
         "url": "https://slowlab.net/ENCOUNTER/VISION",
         "image": "images/links/slowlab.jpg"
+      },
+      {
+        "title": "Photographer Hal → vacuüm",
+        "url": "https://photographerhal.com/",
+        "image": "images/links/photographer-hal.jpg"
+      },
+      {
+        "title": "Vacuüm verpakken → vacuüm",
+        "url": "https://en.wikipedia.org/wiki/Vacuum_packing",
+        "image": "images/links/vacuum-packing.jpg"
+      },
+      {
+        "title": "De dia → lichtbak",
+        "url": "https://en.wikipedia.org/wiki/Reversal_film",
+        "image": "images/links/reversal-film.jpg"
+      },
+      {
+        "title": "Kodak Carousel → lichtbak",
+        "url": "https://en.wikipedia.org/wiki/Carousel_slide_projector",
+        "image": "images/links/carousel-projector.jpg"
+      },
+      {
+        "title": "Ben Grosser → bon",
+        "url": "https://bengrosser.com/projects/",
+        "image": "images/links/ben-grosser.jpg"
+      },
+      {
+        "title": "Ditherpunk → bon",
+        "url": "https://surma.dev/things/ditherpunk/",
+        "image": "images/links/ditherpunk.jpg"
+      },
+      {
+        "title": "Museum of Plugs and Sockets → stekker",
+        "url": "https://www.plugsocketmuseum.nl/",
+        "image": "images/links/plug-museum.jpg"
+      },
+      {
+        "title": "De telefooncentrale → stekker",
+        "url": "https://en.wikipedia.org/wiki/Telephone_switchboard",
+        "image": "images/links/switchboard.jpg"
       }
     ]
   }

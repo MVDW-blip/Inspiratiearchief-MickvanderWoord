@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lichtbak</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: none; }
+  body.dia .doek { cursor: pointer; }
+  #lijst { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bij { position: fixed; z-index: 4; left: 0; right: 0; bottom: 22px; text-align: center; font-size: 14px; letter-spacing: 0; color: #ddd; padding: 0 60px; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+  #bij a { color: #fff; margin-left: 10px; text-underline-offset: 3px; pointer-events: auto; }
+  body.dia #bij { opacity: 1; }
+  body.dia .hint { opacity: 0; }
+  html.tegel #bij { display: none; }
+</style>
+</head>
+<body>
+<nav id="lijst" aria-label="projecten"></nav>
+<div id="bij" aria-live="polite"></div>
+<script>
+// Een overzicht zoals een fotograaf het maakte: dia's op een lichtbak, met een loep erbij. Schuif ze opzij, leg ze op volgorde.
+// Klik er een aan en het licht gaat uit: dan wordt hij geprojecteerd, en moet er eerst nog even scherpgesteld worden.
+const P = WERK.projecten, N = P.length, c = Kit.canvas({ max: 2, onresize: () => leg() }), g = c.el.getContext("2d"), lijst = document.getElementById("lijst"), bij = document.getElementById("bij");
+let dias = [], bak = null, M = 100, licht = 0, lx = 0, ly = 0, lr = 100, pak = null, toon = -1, vorige = -1, scherp = 0, wissel = 1, ver = 0, rust = 0, projectie = 0;
+let z = 5; const toeval = () => (z = (z * 16807) % 2147483647) / 2147483647; // elke keer dezelfde rommel
+P.forEach((w, i) => {
+  dias.push({ i, x: 0, y: 0, a: 0, vx: 0, vy: 0, va: 0, h: i, im: null, sp: null });
+  Kit.image("werk/" + w.beeld).then(im => { dias[i].im = im; dias[i].sp = null; Kit.kick(); });
+  const b = document.createElement("button"); b.textContent = w.titel; b.onclick = () => project(i); lijst.append(b);
+});
+function leg() { // op de bak, ongeveer netjes
+  z = 5;
+  const staand = c.h > c.w * 1.05, rand = Math.min(c.w, c.h) * (Kit.tile ? 0.03 : 0.045);
+  bak = { x: rand, y: rand, w: c.w - 2 * rand, h: c.h - 2 * rand, r: rand * 0.5 };
+  const kol = Kit.tile ? 3 : staand ? (c.w / c.dpr < 600 ? 2 : 3) : 4, n = Kit.tile ? 9 : N, rij = Math.ceil(n / kol);
+  M = Math.min(bak.w / (kol + 0.5), bak.h / (rij + 0.35)) * (Kit.tile ? 0.86 : 0.94);
+  dias.forEach((d, k) => { const x = k % kol, y = Math.floor(k / kol); d.x = bak.x + bak.w * (x + 0.5 + (toeval() - 0.5) * 0.28) / kol; d.y = bak.y + bak.h * (y + 0.5 + (toeval() - 0.5) * 0.14) / rij; d.a = (toeval() - 0.5) * 0.34; d.vx = d.vy = d.va = 0; d.sp = null; d.weg = k >= n; });
+  lr = Math.min(c.w, c.h) * (Kit.tile ? 0.2 : staand ? 0.23 : 0.17);
+  if (!lx) { lx = c.w * 0.6; ly = c.h * 0.5; }
+}
+function sprite(d) { // het raampje van karton, met de film erin; groot genoeg voor onder de loep
+  if (d.sp) return d.sp;
+  const S = Math.round(Math.min(900, M * 2.4)), k = document.createElement("canvas"), q = k.getContext("2d"), im = d.im; k.width = k.height = S;
+  const r = S * 0.045; let l = q.createLinearGradient(0, 0, S, S); l.addColorStop(0, "#cfcac0"); l.addColorStop(1, "#aea99e"); q.fillStyle = l; q.beginPath(); q.roundRect(S * 0.01, S * 0.01, S * 0.98, S * 0.98, r); q.fill();
+  q.strokeStyle = "rgba(255,255,255,0.5)"; q.lineWidth = S * 0.006; q.stroke();
+  const ligt = im && (im.naturalWidth || im.width) > (im.naturalHeight || im.height), w = S * (ligt ? 0.76 : 0.52), h = S * (ligt ? 0.52 : 0.76), x = (S - w) / 2, y = (S - h) / 2 - (ligt ? 0 : S * 0.015);
+  q.fillStyle = "#8d887d"; q.beginPath(); q.roundRect(x - S * 0.012, y - S * 0.012, w + S * 0.024, h + S * 0.024, S * 0.03); q.fill();
+  q.save(); q.beginPath(); q.roundRect(x, y, w, h, S * 0.022); q.clip(); q.fillStyle = "#fff"; q.fillRect(x, y, w, h);
+  if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(w / iw, h / ih); q.drawImage(im, x + (w - iw * s) / 2, y + (h - ih * s) / 2, iw * s, ih * s); q.globalCompositeOperation = "soft-light"; q.fillStyle = "rgba(255,255,255,0.35)"; q.fillRect(x, y, w, h); q.globalCompositeOperation = "source-over"; }
+  q.restore();
+  q.fillStyle = "#2a2620"; q.textAlign = "center"; q.textBaseline = "middle"; q.font = `${S * 0.075}px "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive`;
+  if (ligt) q.fillText(P[d.i].titel, S / 2, S * 0.875); else q.fillText(P[d.i].titel, S / 2, S * 0.945);
+  q.fillStyle = "#c3392b"; q.beginPath(); q.arc(S * 0.085, S * 0.915, S * 0.022, 0, 7); q.fill(); // de rode stip: zo hoort hij in de projector
+  return im ? (d.sp = k) : k;
+}
+function tafel(k) { // k = vergroting
+  const { x, y, w, h, r } = bak; let l = g.createLinearGradient(x, y, x, y + h);
+  l.addColorStop(0, "#f3f6f2"); l.addColorStop(0.5, "#ffffff"); l.addColorStop(1, "#eef2ee"); g.fillStyle = l; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill();
+  [...dias].sort((a, b) => a.h - b.h).forEach(d => { if (d.weg) return; g.save(); g.translate(d.x, d.y); const o = d === pak?.d ? M * 0.03 : M * 0.012; g.save(); g.rotate(d.a); g.fillStyle = d === pak?.d ? "rgba(40,40,30,0.16)" : "rgba(40,40,30,0.12)"; for (let j = 1; j < 4; j++) { g.beginPath(); g.roundRect(-M / 2 - o * j * 0.5 + o, -M / 2 - o * j * 0.5 + o * 1.4, M + o * j, M + o * j, M * 0.06); g.fill(); } g.restore(); g.rotate(d.a); if (d === pak?.d) g.scale(1.04, 1.04); g.drawImage(sprite(d), -M / 2, -M / 2, M, M); g.restore(); });
+}
+function loep() {
+  const r = lr, V = 2.3;
+  g.save(); g.fillStyle = "rgba(20,20,15,0.10)"; for (let j = 0; j < 5; j++) { g.beginPath(); g.arc(lx + r * 0.05, ly + r * 0.09, r * (1.14 + j * 0.025), 0, 7); g.fill(); } g.restore();
+  g.save(); g.beginPath(); g.arc(lx, ly, r, 0, 7); g.clip();
+  g.fillStyle = "#000"; g.fillRect(lx - r, ly - r, 2 * r, 2 * r);
+  g.translate(lx, ly); g.scale(V, V); g.translate(-lx, -ly); tafel(V); g.restore();
+  // glas
+  g.save(); g.beginPath(); g.arc(lx, ly, r, 0, 7); g.clip();
+  let l = g.createRadialGradient(lx, ly, r * 0.6, lx, ly, r); l.addColorStop(0, "rgba(0,0,0,0)"); l.addColorStop(0.85, "rgba(10,20,30,0.18)"); l.addColorStop(1, "rgba(0,0,0,0.75)"); g.fillStyle = l; g.fillRect(lx - r, ly - r, 2 * r, 2 * r);
+  l = g.createLinearGradient(lx - r, ly - r, lx + r * 0.3, ly + r * 0.3); l.addColorStop(0, "rgba(255,255,255,0.5)"); l.addColorStop(0.42, "rgba(255,255,255,0.0)"); g.fillStyle = l; g.beginPath(); g.ellipse(lx - r * 0.34, ly - r * 0.42, r * 0.5, r * 0.3, -0.75, 0, 7); g.fill(); g.restore();
+  g.lineWidth = r * 0.13; l = g.createLinearGradient(lx - r, ly - r, lx + r, ly + r); l.addColorStop(0, "#4a4a4a"); l.addColorStop(0.35, "#141414"); l.addColorStop(0.7, "#050505"); l.addColorStop(1, "#333"); g.strokeStyle = l; g.beginPath(); g.arc(lx, ly, r * 1.06, 0, 7); g.stroke();
+  g.lineWidth = r * 0.012; g.strokeStyle = "rgba(255,255,255,0.28)"; g.beginPath(); g.arc(lx, ly, r * 1.12, 2.6, 5.2); g.stroke();
+}
+/* ---------- projector ---------- */
+const klein = document.createElement("canvas"), kg = klein.getContext("2d");
+let stof = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), v: 0.2 + Math.random(), s: Math.random() }));
+function doek(i, f, dy, a) { // f: 0 = wazig, 1 = scherp
+  const im = dias[i].im; if (!im || a <= 0) return;
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.min(c.w * 0.86 / iw, c.h * 0.78 / ih), w = iw * s, h = ih * s, x = (c.w - w) / 2, y = (c.h - h) / 2 - c.h * 0.02 + dy;
+  const k = Math.max(0.008, f ** 2.4), pw = Math.max(10, Math.round(w * k)), ph = Math.max(10, Math.round(h * k)), m = Math.max(1, Math.round(pw * 0.08 * (1 - f)));
+  g.save(); g.globalAlpha = a; g.imageSmoothingQuality = "high";
+  if (f > 0.97) { g.beginPath(); g.roundRect(x, y, w, h, w * 0.018); g.clip(); g.drawImage(im, x, y, w, h); }
+  else { klein.width = pw + 2 * m; klein.height = ph + 2 * m; kg.drawImage(im, m, m, pw, ph); const u = w / pw; for (let j = 0; j < 9; j++) { const b = j * 2.4, o = j ? u * (0.35 + j * 0.09) : 0; g.globalAlpha = a / (j + 1); g.drawImage(klein, x - m * u + Math.cos(b) * o, y - m * u + Math.sin(b) * o, klein.width * u, klein.height * u); } g.globalAlpha = a; }
+  g.globalCompositeOperation = "multiply"; let l = g.createRadialGradient(c.w / 2, c.h / 2 + dy, Math.min(w, h) * 0.2, c.w / 2, c.h / 2 + dy, Math.max(w, h) * 0.62); l.addColorStop(0, "#fff6e4"); l.addColorStop(1, "#8d7a5e"); g.fillStyle = l; g.fillRect(x - w * 0.1, y - h * 0.1, w * 1.2, h * 1.2);
+  g.restore();
+  g.save(); g.globalCompositeOperation = "lighter"; l = g.createRadialGradient(c.w / 2, c.h / 2, 0, c.w / 2, c.h / 2, Math.max(c.w, c.h) * 0.6); l.addColorStop(0, `rgba(255,230,180,${0.05 * a})`); l.addColorStop(1, "rgba(255,230,180,0)"); g.fillStyle = l; g.fillRect(0, 0, c.w, c.h); g.restore();
+}
+function project(i) { if (Kit.tile) return; vorige = toon; toon = i; scherp = Kit.calm ? 1 : 0; wissel = Kit.calm || vorige < 0 ? 1 : 0; rust = 0; document.body.classList.add("dia"); const w = P[i]; bij.textContent = w.titel + " — " + w.zin; if (w.url) { const a = document.createElement("a"); a.href = w.url; a.target = "_top"; a.textContent = "bekijk het project"; bij.append(a); } Kit.kick(); }
+function terug() { toon = vorige = -1; document.body.classList.remove("dia"); rust = 0; Kit.kick(); }
+/* ---------- schuiven ---------- */
+const raak = (x, y) => [...dias].sort((a, b) => b.h - a.h).find(d => { if (d.weg) return false; const dx = x - d.x, dy = y - d.y, k = Math.cos(-d.a), s = Math.sin(-d.a); return Math.abs(dx * k - dy * s) < M / 2 && Math.abs(dx * s + dy * k) < M / 2; });
+addEventListener("pointerdown", e => { if (e.target.closest("a, .knoppen, nav")) return; rust = 0; ver = 0; start = { x: e.clientX, y: e.clientY }; if (toon >= 0) return; const x = e.clientX * c.dpr, y = e.clientY * c.dpr, d = raak(x, y); if (d) { d.h = Math.max(...dias.map(q => q.h)) + 1; pak = { d, dx: x - d.x, dy: y - d.y, px: x, py: y }; } });
+let start = null;
+addEventListener("pointermove", e => { if (start) ver = Math.max(ver, Math.hypot(e.clientX - start.x, e.clientY - start.y)); if (!pak || ver < 6) return; const x = e.clientX * c.dpr, y = e.clientY * c.dpr, d = pak.d; const vx = x - pak.px, vy = y - pak.py; d.x = x - pak.dx; d.y = y - pak.dy; d.vx = vx * 30; d.vy = vy * 30; d.va = (vx * -pak.dy + vy * pak.dx) / (M * M) * 3; pak.px = x; pak.py = y; rust = 0; });
+addEventListener("pointerup", e => {
+  const p = pak; pak = null; const s = start; start = null; if (!s) return;
+  if (ver < 6 && !Kit.tile) { if (toon >= 0) { const l = e.clientX / innerWidth; if (l < 0.15) project((toon + N - 1) % N); else if (l > 0.85) project((toon + 1) % N); else terug(); } else if (p) project(p.d.i); }
+});
+addEventListener("pointercancel", () => { pak = start = null; });
+addEventListener("keydown", e => { if (e.key === "Escape") terug(); if (toon >= 0 && !Kit.embedded && e.key === "ArrowRight") project((toon + 1) % N); if (toon >= 0 && !Kit.embedded && e.key === "ArrowLeft") project((toon + N - 1) % N); if (toon < 0 && (e.key === "Enter" || e.key === " ") && !e.target.closest("button, a")) { const d = raak(lx, ly) || dias[0]; project(d.i); } });
+Kit.hint("bekijk de dia's met de loep — sleep om te schuiven — klik om te projecteren").style.cssText = "top:auto;bottom:16px";
+leg();
+let auto = 0;
+Kit.loop((t, dt) => {
+  rust += dt;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 14), wil = toon >= 0 ? 0 : 1;
+  licht += (wil - licht) * (Kit.calm ? 1 : 1 - Math.exp(-dt * (wil ? 2.2 : 5)));
+  projectie += ((toon >= 0 ? 1 : 0) - projectie) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 5));
+  if (!p.real) { // de loep gaat zelf de dia's langs
+    const n = dias.filter(d => !d.weg).length, d = dias[Math.floor(t / 2.4) % n], q = 1 - Math.exp(-dt * 2.4); lx += (d.x + Math.sin(t * 1.7) * M * 0.12 - lx) * q; ly += (d.y + Math.cos(t * 1.3) * M * 0.12 - ly) * q;
+  } else { lx += (p.x * c.w - lx) * k; ly += (p.y * c.h - (Kit.touch && !Kit.tile ? lr * 1.25 : 0) - ly) * k; }
+  dias.forEach(d => { if (d === pak?.d) return; const f = Math.exp(-dt * 6); d.x += d.vx * dt; d.y += d.vy * dt; d.a += d.va * dt * 10; d.vx *= f; d.vy *= f; d.va *= f; d.x = Math.max(bak.x + M * 0.2, Math.min(bak.x + bak.w - M * 0.2, d.x)); d.y = Math.max(bak.y + M * 0.2, Math.min(bak.y + bak.h - M * 0.2, d.y)); });
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h);
+  if (licht > 0.01) {
+    tafel(1);
+    if (!pak || ver < 6) loep();
+    if (licht < 0.99) { g.fillStyle = `rgba(0,0,0,${(1 - licht).toFixed(3)})`; g.fillRect(0, 0, c.w, c.h); }
+  }
+  if (toon >= 0 && licht < 0.5) {
+    // klak: de oude dia omlaag, de nieuwe omhoog, en dan scherpstellen
+    wissel = Math.min(1, wissel + dt * 2.6); if (wissel > 0.6) scherp = Math.min(1, scherp + dt * 0.55);
+    const s = Kit.calm ? 1 : Math.min(1, 0.25 + scherp * 1.15 - Math.sin(scherp * Math.PI) ** 2 * 0.2 + 0), a = projectie;
+    if (wissel < 0.5 && vorige >= 0) doek(vorige, 1, wissel * 2 * c.h, a); else doek(toon, Math.max(0.02, s), vorige >= 0 ? -(1 - Math.min(1, (wissel - 0.5) * 2)) * c.h : 0, a);
+    g.globalCompositeOperation = "lighter"; stof.forEach(q => { if (Kit.calm) return; q.x = (q.x + Math.sin(t * q.v + q.s * 9) * 0.0004 + 1) % 1; q.y = (q.y + dt * 0.01 * q.v) % 1; g.fillStyle = `rgba(255,240,210,${0.12 * q.s * a})`; g.beginPath(); g.arc(q.x * c.w, q.y * c.h, (0.6 + q.s) * c.dpr, 0, 7); g.fill(); }); g.globalCompositeOperation = "source-over";
+    if (!Kit.touch) { g.fillStyle = "#777"; g.font = `${18 * c.dpr}px sans-serif`; g.textAlign = "center"; g.fillText("←", 28 * c.dpr, c.h / 2); g.fillText("→", c.w - 28 * c.dpr, c.h / 2); }
+  }
+});
+</script>
+</body>
+</html>

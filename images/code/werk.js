@@ -3,6 +3,7 @@
 //   beeld  een bestand in assets/werk/ (ongeveer 1100 pixels, staand of liggend)
 //   zin    één of twee zinnen
 //   url    mag leeg blijven; anders komt er een knop naar de projectpagina
+//   model  mag ontbreken: een 3D-model uit assets/modellen/ (voor vacuüm)
 // over     de tekst van kortom: [kort|lang] is een woord dat bij een klik langer wordt (dat mag in elkaar), {benen.jpg} is een beeld in de regel
 // contact  de deurbellen van bel. Dit zijn voorbeelden: vul je eigen tekst en url in (bijvoorbeeld "mailto:…")
 window.WERK = {
@@ -20,13 +21,13 @@ window.WERK = {
     { titel: "gezicht", beeld: "gezicht.jpg", zin: "Een gezicht van oranje filament. Het bestaat pas als het licht aangaat.", url: "" },
     { titel: "raam", beeld: "raam.jpg", zin: "Een geprint raam dat het licht van het scherm erachter breekt.", url: "" },
     { titel: "hand", beeld: "hand.jpg", zin: "Een hand, verpakt als fruit.", url: "" },
-    { titel: "kasteel", beeld: "kasteel.jpg", zin: "Een eerste test met doorzichtig filament, in het hoge gras.", url: "" },
+    { titel: "kasteel", beeld: "kasteel.jpg", model: "kasteel", zin: "Een eerste test met doorzichtig filament, in het hoge gras.", url: "" },
     { titel: "masker", beeld: "masker.jpg", zin: "Een geprint gezicht. Wat zit erachter?", url: "" },
     { titel: "tv", beeld: "tv.jpg", zin: "Breinweefsel als opslag, op een oude beeldbuis.", url: "" },
     { titel: "kaart", beeld: "kaart.jpg", zin: "Een speelkaart uit een spel dat niet bestaat.", url: "" },
-    { titel: "verbinding", beeld: "verbinding.jpg", zin: "Verbindingsstukken die in één hand passen.", url: "" },
+    { titel: "verbinding", beeld: "verbinding.jpg", model: "verbinding", zin: "Verbindingsstukken die in één hand passen.", url: "" },
     { titel: "asbak", beeld: "asbak.jpg", zin: "Een geprinte asbak.", url: "" },
-    { titel: "container", beeld: "container.jpg", zin: "Een zeecontainer waar je doorheen kijkt.", url: "" },
+    { titel: "container", beeld: "container.jpg", model: "container", zin: "Een zeecontainer waar je doorheen kijkt.", url: "" },
     { titel: "schedel", beeld: "schedel.jpg", zin: "Een gedownload artefact. Wat blijft er over van de waarde?", url: "" }
   ]
 };

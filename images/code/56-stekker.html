@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>stekker</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; }
+  nav button { position: fixed; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; border-radius: 12px; -webkit-tap-highlight-color: transparent; touch-action: none; }
+  nav button:focus { outline: none; } nav button:focus-visible { outline: 2px solid #ff4a1c; outline-offset: 4px; }
+  .werk { position: fixed; left: 0; bottom: 0; padding: 28px; max-width: min(560px, 100vw); box-sizing: border-box; font: 17px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; pointer-events: none; }
+  .werk.aan { opacity: 1; visibility: visible; transition-delay: 0.45s; }
+  .werk h2 { font-size: clamp(40px, 7vw, 92px); line-height: 0.95; letter-spacing: -0.035em; font-weight: 500; margin: 0 0 12px; } .werk p { margin: 0 0 10px; }
+  .werk a { color: inherit; pointer-events: auto; text-underline-offset: 3px; }
+  .tegel nav, .tegel .werk { display: none; }
+  @media (max-width: 600px) { .werk { padding: 20px; font-size: 15px; } }
+</style>
+</head>
+<body>
+<nav aria-label="werk"></nav>
+<section class="werk" aria-live="polite"><h2></h2><p></p><a>bekijk</a></section>
+<script>
+// Een muur vol stopcontacten en één stekker. Steek hem ergens in en dat werk krijgt stroom.
+// Trek hem eruit en het is weer donker: je kunt maar met één ding tegelijk verbonden zijn.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const P = Kit.tile ? WERK.projecten.slice(0, 6) : WERK.projecten, N = P.length, nav = document.querySelector("nav"), doos = document.querySelector(".werk"), beelden = [], KLEUR = [255, 74, 28];
+let st = [], maat = 100, anker = { x: 0, y: 0 }, knoppen = [];
+const c = Kit.canvas({ max: 2, onresize: () => c_ && leg() }); let c_ = c; const g = c.el.getContext("2d");
+P.forEach((w, i) => {
+  Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; Kit.kick(); });
+  const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", w.titel); b.setAttribute("aria-pressed", "false");
+  b.onclick = () => { if (Date.now() - losgelaten < 350) return; rust = -6; zelf = false; st_in === i || doel === i ? eruit() : vlieg(i); }; nav.append(b); knoppen.push(b);
+});
+
+/* ---------- de muur ---------- */
+let plaat = null;
+function leg() {
+  const kol = Kit.tile ? 3 : c.w / c.h > 1.1 ? 4 : 3, rij = Math.ceil(N / kol), boven = c.h * (Kit.tile ? 0.04 : 0.09), cw = c.w / kol, ch = (c.h * 0.97 - boven) / rij;
+  maat = Math.min(cw, ch) * 0.6; anker = { x: kol === 4 ? c.w / 2 : c.w / kol * 2, y: -c.h * 0.02 };
+  st = P.map((_, i) => ({ x: (i % kol + 0.5) * cw, y: boven + (Math.floor(i / kol) + 0.46) * ch }));
+  knoppen.forEach((b, i) => { const m = maat / c.dpr; b.style.cssText = `left:${st[i].x / c.dpr - m / 2}px;top:${st[i].y / c.dpr - m / 2}px;width:${m}px;height:${m}px`; });
+  const M = Math.ceil(maat), p = M * 0.1; plaat = document.createElement("canvas"); plaat.width = plaat.height = M + 2 * p; const q = plaat.getContext("2d"); q.translate(p, p);
+  const G = (x0, y0, x1, y1, ...k) => { const l = q.createLinearGradient(x0, y0, x1, y1); k.forEach((v, i) => l.addColorStop(i / (k.length - 1), v)); return l; };
+  q.fillStyle = G(0, 0, 0, M, "#f7f6f2", "#dcdad3"); q.beginPath(); q.roundRect(0, 0, M, M, M * 0.1); q.fill();
+  q.strokeStyle = G(0, 0, 0, M, "#fff", "#a9a69c"); q.lineWidth = M * 0.012; q.beginPath(); q.roundRect(M * 0.06, M * 0.06, M * 0.88, M * 0.88, M * 0.06); q.stroke();
+  q.fillStyle = G(0, M * 0.15, 0, M * 0.85, "#8f8c84", "#cfccc4", "#f4f2ec"); q.beginPath(); q.arc(M / 2, M / 2, M * 0.355, 0, 7); q.fill();
+  q.fillStyle = G(0, M * 0.18, 0, M * 0.82, "#b8b5ac", "#dedbd3"); q.beginPath(); q.arc(M / 2, M / 2, M * 0.325, 0, 7); q.fill();
+  for (const d of [-1, 1]) { q.fillStyle = "#15130f"; q.beginPath(); q.arc(M / 2 + d * M * 0.13, M / 2, M * 0.042, 0, 7); q.fill(); q.fillStyle = G(0, 0, M * 0.1, 0, "#8f8a7c", "#eee8d6", "#8f8a7c"); q.fillRect(M * 0.47, M / 2 + d * M * 0.29 - M * 0.045, M * 0.06, M * 0.09); }
+  reset_touw();
+}
+
+/* ---------- het snoer ---------- */
+const K = 44; let pt = [], lang = 0, d = { x: 0, y: 1 }, kantel = 0;
+let st_in = -1, doel = -1, vl = 0, van = null, sleep = null, losgelaten = 0, sinds = 9, rust = 0, zelf = true, licht = [], laatst = -1;
+function reset_touw() { if (pt.length) { if (st_in >= 0) return; } lang = c.h * 0.46; pt = Array.from({ length: K + 1 }, (_, i) => { const x = anker.x + Math.sin(i / K * 2) * c.w * 0.06, y = anker.y + i / K * lang; return { x, y, px: x, py: y }; }); }
+const eind = () => pt[K];
+function vlieg(i) { if (st_in >= 0) eruit(true); doel = i; vl = 0; van = { x: eind().x, y: eind().y }; Kit.kick(); }
+function steek(i) { const e = eind(); st_in = laatst = i; doel = -1; sleep = null; sinds = 0; e.x = e.px = st[i].x; e.y = e.py = st[i].y; licht = licht.filter(l => l.i !== i); licht.push({ i, p: 0, aan: true });
+  knoppen.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i))); const w = P[i]; doos.children[0].textContent = w.titel; doos.children[1].textContent = w.zin; doos.children[2].hidden = !w.url; if (w.url) doos.children[2].href = w.url; doos.children[2].target = "_blank"; doos.children[2].rel = "noopener"; doos.classList.add("aan"); }
+function eruit(snel) { doel = -1; if (st_in < 0) return; licht.forEach(l => (l.aan = false)); if (!snel) { eind().py = eind().y - c.h * 0.012; eind().px = eind().x + (Math.random() - 0.5) * c.w * 0.012; } st_in = -1; knoppen.forEach(b => b.setAttribute("aria-pressed", "false")); doos.classList.remove("aan"); }
+const muis = e => ({ x: e.clientX * c.dpr, y: e.clientY * c.dpr });
+const grijp = m => { const e = eind(), L = maat * 0.55 * Math.cos(kantel * 1.57); return Math.hypot(m.x - e.x - d.x * L / 2, m.y - e.y - d.y * L / 2) < Math.max(maat * 0.34, 26 * c.dpr); };
+if (!Kit.tile) {
+  addEventListener("pointerdown", e => { if (e.target.closest?.("a")) return; const m = muis(e); rust = -6; zelf = false; if (grijp(m)) { sleep = { ...m, x0: m.x, y0: m.y, los: st_in < 0, beweeg: false }; doel = -1; } });
+  addEventListener("pointermove", e => { const m = muis(e); if (sleep) { sleep.x = m.x; sleep.y = m.y; rust = -6; if (Math.hypot(m.x - sleep.x0, m.y - sleep.y0) > 8 * c.dpr) sleep.beweeg = true; if (!sleep.los && Math.hypot(m.x - sleep.x0, m.y - sleep.y0) > maat * 0.45) { sleep.los = true; eruit(true); } } const op = sleep || grijp(m); document.documentElement.style.cursor = op ? (sleep ? "grabbing" : "grab") : ""; knoppen.forEach(b => (b.style.cursor = op ? "inherit" : "")); });
+  addEventListener("pointerup", () => { if (!sleep) return; const s = sleep; sleep = null; if (!s.beweeg) return; losgelaten = Date.now(); if (!s.los) return; let b = -1, bd = maat * 0.62; st.forEach((q, i) => { const a = Math.hypot(q.x - s.x, q.y - s.y); if (a < bd) { bd = a; b = i; } }); if (b >= 0) vlieg(b); });
+  addEventListener("pointercancel", () => (sleep = null));
+  addEventListener("keydown", e => { if (e.key === "Escape" && st_in >= 0) eruit(); rust = -6; });
+}
+Kit.hint("steek de stekker in een stopcontact");
+
+function natuur(dt) {
+  const e = eind(); let vast = null;
+  if (st_in >= 0) vast = st[st_in];
+  else if (doel >= 0) { vl = Math.min(1, vl + dt / 0.62); const u = vl < 0.5 ? 4 * vl ** 3 : 1 - (2 - 2 * vl) ** 3 / 2, q = st[doel], w = Math.sin(u * Math.PI) * maat * 0.35; vast = { x: van.x + (q.x - van.x) * u, y: van.y + (q.y - van.y) * u + w }; if (vl >= 1) { steek(doel); } }
+  else if (sleep && sleep.los) vast = sleep;
+  // het snoer wordt uit het plafond getrokken voor zover dat nodig is
+  const wil = vast ? Math.hypot(vast.x - anker.x, vast.y - anker.y) * 1.14 + c.h * 0.03 : c.h * 0.46; lang += (wil - lang) * (1 - Math.exp(-dt * (vast ? 14 : 3.5)));
+  const h = dt / 3, seg = lang / K, gr = c.h * 2.6;
+  for (let s = 0; s < 3; s++) {
+    for (let i = 1; i <= K; i++) { const p = pt[i], vx = (p.x - p.px) * 0.993, vy = (p.y - p.py) * 0.993; p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + gr * h * h; }
+    for (let n = 0; n < 16; n++) {
+      pt[0].x = anker.x; pt[0].y = anker.y; if (vast) { e.x = vast.x; e.y = vast.y; }
+      for (let i = 0; i < K; i++) { const a = pt[i], b = pt[i + 1], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, f = (l - seg) / l, wa = i === 0 ? 0 : i === K - 1 ? 0.85 : 0.5, wb = i === 0 ? 1 : 1 - wa; a.x += dx * f * wa; a.y += dy * f * wa; b.x -= dx * f * wb; b.y -= dy * f * wb; }
+    }
+    if (vast) { e.x = e.px = vast.x; e.y = e.py = vast.y; }
+  }
+  const a = pt[K - 5]; let dx = e.x - a.x, dy = e.y - a.y, l = Math.hypot(dx, dy) || 1, f = 1 - Math.exp(-dt * 14); d.x += (dx / l - d.x) * f; d.y += (dy / l - d.y) * f; l = Math.hypot(d.x, d.y) || 1; d.x /= l; d.y /= l;
+  let k = 0; if (st_in >= 0) k = 1; else if (doel >= 0) k = Math.max(0, vl * 1.6 - 0.6); else if (sleep) st.forEach(q => (k = Math.max(k, 0.75 * Math.max(0, 1 - Math.hypot(q.x - sleep.x, q.y - sleep.y) / maat))));
+  kantel += (k - kantel) * (1 - Math.exp(-dt * (st_in >= 0 ? 26 : 12)));
+}
+/* ---------- tekenen ---------- */
+const rgb = (l, a = 1) => `rgba(${KLEUR.map(v => Math.round(Math.max(0, Math.min(255, l > 1 ? v + (255 - v) * (l - 1) : v * l)))).join(",")},${a})`;
+function lijnpad() { g.beginPath(); g.moveTo(pt[0].x, pt[0].y); for (let i = 1; i < K; i++) g.quadraticCurveTo(pt[i].x, pt[i].y, (pt[i].x + pt[i + 1].x) / 2, (pt[i].y + pt[i + 1].y) / 2); g.lineTo(pt[K].x, pt[K].y); }
+function stekker() { // schijfjes achter elkaar: van opzij een stekker, van achteren een rondje
+  const e = eind(), phi = kantel * Math.PI / 2, cs = Math.cos(phi), sn = Math.max(0.07, Math.sin(phi)), L = maat * 0.5 * cs, R = maat * 0.27;
+  const straal = q => q > 0.42 ? R * (q > 0.94 ? 0.97 : 1) : q > 0.3 ? R * (0.5 + (q - 0.3) / 0.12 * 0.5) : R * (0.27 + q * 0.5);
+  g.save(); g.translate(e.x, e.y); g.rotate(Math.atan2(d.y, d.x) - Math.PI / 2);
+  if (kantel > 0.02) { g.fillStyle = `rgba(0,0,0,${0.3 * kantel})`; g.beginPath(); g.ellipse(maat * 0.015, L + maat * 0.03, R * 1.08, R * 1.08 * sn, 0, 0, 7); g.fill(); }
+  for (const s of [-1, 1]) { const x = s * R * 0.48, b = R * 0.2, l = g.createLinearGradient(x - b / 2, 0, x + b / 2, 0); l.addColorStop(0, "#6d6d70"); l.addColorStop(0.4, "#f4f4f4"); l.addColorStop(1, "#77777a"); g.fillStyle = l; g.beginPath(); g.roundRect(x - b / 2, L * 0.98, b, maat * 0.2 * cs + 0.1, b / 2); g.fill(); }
+  for (let j = 0; j <= 40; j++) { const q = 1 - j / 40, r = straal(q), l = g.createLinearGradient(-r, 0, r, 0), v = 0.72 + 0.28 * (1 - q) + (Math.abs(q - 0.62) < 0.02 || Math.abs(q - 0.72) < 0.02 || Math.abs(q - 0.82) < 0.02 ? -0.16 : 0); l.addColorStop(0, rgb(v * 0.5)); l.addColorStop(0.32, rgb(v * 1.12)); l.addColorStop(0.6, rgb(v * 0.92)); l.addColorStop(1, rgb(v * 0.36)); g.fillStyle = l; g.beginPath(); g.ellipse(0, q * L, r, r * sn + L / 70, 0, 0, 7); g.fill(); }
+  g.restore();
+}
+function beeld(l) {
+  const im = beelden[l.i]; if (!im || l.p <= 0) return; const q = st[l.i], ver = Math.hypot(Math.max(q.x, c.w - q.x), Math.max(q.y, c.h - q.y)), r = ver * (l.p < 1 ? l.p * l.p * (3 - 2 * l.p) : 1.01), iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(c.w / iw, c.h / ih) * (1.06 - 0.06 * l.p);
+  g.save(); g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.clip(); g.drawImage(im, (c.w - iw * s) / 2, (c.h - ih * s) / 2, iw * s, ih * s); g.restore();
+}
+Kit.loop((t, dt) => {
+  if (!plaat) leg();
+  if (Kit.calm && Kit.tile && t > 1.5 && st_in < 0 && beelden[0]) { steek(0); licht[0].p = 1; for (let i = 0; i < 90; i++) natuur(1 / 60); }
+  if (!(Kit.calm && Kit.tile)) natuur(Math.min(dt, 0.033)); else if (t > 4) return;
+  rust += dt; sinds += dt;
+  if (!Kit.calm && !sleep && rust > (st_in >= 0 ? 4.2 : 1.6) && doel < 0 && (zelf || Kit.tile || rust > 20) && beelden.some(Boolean)) { rust = 0; let i; do i = Math.floor(Math.random() * N); while (i === laatst || !beelden[i]); vlieg(i); }
+  licht.forEach(l => { if (Kit.calm) l.p = l.aan ? 1 : 0; else l.p += l.aan ? (sinds > 0.16 ? dt / 0.75 : 0) : -dt / 0.42; l.p = Math.min(1, l.p); }); licht = licht.filter(l => l.p > 0 || l.aan);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h);
+  const vol = licht.reduce((a, l) => Math.max(a, l.p), 0), pad = plaat.width / 2;
+  const platen = (alfa, knip) => st.forEach((q, i) => { g.globalAlpha = alfa; g.drawImage(plaat, q.x - pad, q.y - pad); if (!Kit.tile) { g.font = `${Math.round(Math.max(12 * c.dpr, maat * 0.1))}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textAlign = "center"; g.fillStyle = "#bbb"; g.fillText(P[i].titel, q.x, q.y + maat * 0.5 + Math.max(19 * c.dpr, maat * 0.15)); } });
+  platen(1);
+  licht.filter(l => !l.aan).forEach(beeld); licht.filter(l => l.aan).forEach(beeld); g.globalAlpha = 1;
+  if (vol > 0) { // de andere stopcontacten blijven als schim staan
+    if (!Kit.tile) { const l = g.createLinearGradient(0, c.h * 0.55, 0, c.h); l.addColorStop(0, "rgba(0,0,0,0)"); l.addColorStop(1, `rgba(0,0,0,${0.72 * vol})`); g.fillStyle = l; g.fillRect(0, c.h * 0.55, c.w, c.h); }
+    st.forEach((q, i) => { g.globalAlpha = i === st_in || licht.some(l => l.i === i) ? 1 : 0.0; if (g.globalAlpha) g.drawImage(plaat, q.x - pad, q.y - pad); else { g.globalAlpha = 0.5 * vol; g.strokeStyle = "#fff"; g.lineWidth = c.dpr; g.beginPath(); for (const s of [-1, 1]) { g.moveTo(q.x + s * maat * 0.07 + maat * 0.022, q.y); g.arc(q.x + s * maat * 0.07, q.y, maat * 0.022, 0, 7); } g.stroke(); } }); g.globalAlpha = 1;
+  }
+  const dik = Math.max(3 * c.dpr, maat * 0.07); g.lineCap = g.lineJoin = "round";
+  lijnpad(); g.strokeStyle = "rgba(0,0,0,0.35)"; g.lineWidth = dik * 1.5; g.stroke(); g.strokeStyle = rgb(0.72); g.lineWidth = dik; g.stroke(); g.save(); g.translate(-dik * 0.12, -dik * 0.08); lijnpad(); g.strokeStyle = rgb(1.06); g.lineWidth = dik * 0.5; g.stroke(); g.restore();
+  if (sinds < 0.6 && st_in >= 0 && !Kit.calm) { const k = sinds / 0.5, a = K * (1 - k); g.beginPath(); let eerste = true; for (let i = Math.max(0, Math.floor(a)); i <= Math.min(K, a + 9); i++) { eerste ? g.moveTo(pt[i].x, pt[i].y) : g.lineTo(pt[i].x, pt[i].y); eerste = false; } g.strokeStyle = "rgba(255,240,220,0.35)"; g.lineWidth = dik * 2.4; g.stroke(); g.strokeStyle = "#fffaf0"; g.lineWidth = dik * 0.8; g.stroke(); }
+  stekker();
+});
+</script>
+</body>
+</html>
