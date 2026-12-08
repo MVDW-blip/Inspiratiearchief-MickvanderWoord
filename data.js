@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Zesendertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Vierenveertig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "01-grijze-massa.html",
@@ -1211,7 +1211,15 @@ window.COLLECTIONS = [
       "33-rgb.html",
       "34-tegels.html",
       "35-leesgrens.html",
-      "36-kaart.html"
+      "36-kaart.html",
+      "37-draad.html",
+      "39-rondweg.html",
+      "43-akkoord.html",
+      "38-gemeente.html",
+      "40-maquette.html",
+      "41-onbewaarbaar.html",
+      "44-huid.html",
+      "42-sterrenbeeld.html"
     ],
     "links": [
       {
@@ -1373,6 +1381,46 @@ window.COLLECTIONS = [
         "title": "Clement Valla → kaart",
         "url": "https://www.postcards-from-google-earth.com/",
         "image": "images/links/google-earth.jpg"
+      },
+      {
+        "title": "Chiharu Shiota → draad",
+        "url": "https://www.chiharu-shiota.com/",
+        "image": "images/links/chiharu-shiota.jpg"
+      },
+      {
+        "title": "BERG, Here & There → rondweg",
+        "url": "http://berglondon.com/products/hat/",
+        "image": "images/links/berg.jpg"
+      },
+      {
+        "title": "Dima Yarovinsky, I Agree → akkoord",
+        "url": "https://blog.mozilla.org/en/firefox/agreeing-to-the-terms-on-your-own-terms/",
+        "image": "images/links/i-agree.jpg"
+      },
+      {
+        "title": "Mole & Thomas → gemeente",
+        "url": "https://publicdomainreview.org/collection/the-living-photographs-of-mole-and-thomas/",
+        "image": "images/links/mole-thomas.jpg"
+      },
+      {
+        "title": "Maquette → maquette",
+        "url": "https://blog.playstation.com/2020/07/01/the-recursive-world-simulation-puzzle-making-process-in-maquette",
+        "image": "images/links/maquette.jpg"
+      },
+      {
+        "title": "Filip Ilic → onbewaarbaar",
+        "url": "https://f-ilic.github.io/analoguegif",
+        "image": "images/links/analogue-gif.jpg"
+      },
+      {
+        "title": "Ariana Page Russell → huid",
+        "url": "https://www.featureshoot.com/2014/05/artist-explores-unusual-skin-condition-visceral-photographs",
+        "image": "images/links/page-russell.jpg"
+      },
+      {
+        "title": "BioMotionLab → sterrenbeeld",
+        "url": "https://www.biomotionlab.ca/html5-bml-walker/",
+        "image": "images/links/bmlwalker.jpg"
       }
     ]
   }

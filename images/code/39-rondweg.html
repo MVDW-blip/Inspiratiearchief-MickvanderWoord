@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rondweg</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+</head>
+<body>
+<script>
+// Een gewone straat, tot hij omhoog krult en zich boven je hoofd sluit. De huizen zijn het archief; waar je ook heen loopt, je komt er weer uit.
+// De straat is een strook van 188 meter. Elk punt krijgt een hoek in plaats van een afstand, en dan is eindeloos gewoon rond. Recht boven je loopt iemand: dat ben jij.
+const c = Kit.canvas({ max: Kit.touch ? 1.6 : 1.5 }), g = c.el.getContext("2d", { alpha: false });
+const A = window.ATLAS || { n: 196, cols: 14 }, R = 30, L = Math.PI * 2 * R, N = 32, W = L / N, OOG = 1.9, NAB = 0.25;
+const h = (a, b) => { let x = Math.imul(a + 11, 374761393) ^ Math.imul(b + 5, 668265263); x = Math.imul(x ^ x >>> 13, 1274126177); x = Math.imul(x ^ x >>> 16, 0x85EBCA6B); return ((x ^ x >>> 13) >>> 0) / 4294967296; };
+const klem = (x, a, b) => Math.max(a, Math.min(b, x)), mod = (a, n) => (a % n + n) % n, glad = x => { x = klem(x, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
+// beelden waar je een muur van kunt maken (dus zonder wit randje)
+const MUUR = [4, 9, 10, 11, 12, 13, 19, 21, 23, 25, 27, 29, 32, 33, 41, 43, 45, 46, 48, 53, 62, 71, 86, 87, 99, 103, 104, 113, 115, 120, 126, 127, 128, 129, 145, 155, 159, 162, 163, 167, 170, 171, 172, 175, 177, 186, 195];
+const LICHT = [0, 0.12, 0.28, 0.42], gevels = [], daken = [];
+let atlas = null, Z = 128, lui = [];
+const doek = (w, hh) => { const e = document.createElement("canvas"); e.width = Math.max(1, Math.round(w)); e.height = Math.max(1, Math.round(hh)); return e; };
+const plaat = (q, b, x, y, w, hh) => q.drawImage(atlas, b % A.cols * Z + 1, Math.floor(b / A.cols) * Z + 1, Z - 2, Z - 2, x, y, w, hh);
+// van elk plaatje een paar steeds donkerder: dat is de avond in de verte
+const donkerder = e => LICHT.map(d => { if (!d) return e; const n = doek(e.width, e.height), q = n.getContext("2d"); q.drawImage(e, 0, 0); q.globalCompositeOperation = "source-atop"; q.fillStyle = `rgba(4,4,10,${d})`; q.fillRect(0, 0, n.width, n.height); return n; });
+function maakGevel(s) { // 6 meter breed, 10 hoog
+  const px = Kit.tile ? 84 : 250, e = doek(px, px * 10 / 6), q = e.getContext("2d"), r = k => h(s, k), vul = (k, x, y, w, hh) => { q.fillStyle = k; q.fillRect(x, y, w, hh); };
+  q.scale(px / 6, px / 6);
+  const b = MUUR[s % MUUR.length], b2 = MUUR[Math.floor(r(2) * MUUR.length)], n = [1, 2, 2, 3][Math.floor(r(1) * 4)], w = 6 / n;
+  if (n === 1) plaat(q, b, -2, 0, 10, 10);
+  else for (let i = 0; i < n; i++) for (let j = 0; j <= 10 / w; j++) { q.save(); q.translate((i + 0.5) * w, 10 - (j + 0.5) * w); q.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1); plaat(q, b, -w / 2 - 0.02, -w / 2 - 0.02, w + 0.04, w + 0.04); q.restore(); }
+  const raam = (x, y, ww, hh, aan) => { vul("rgba(0,0,0,.4)", x - 0.12, y - 0.04, ww + 0.28, hh + 0.24); vul("#efece4", x - 0.09, y - 0.09, ww + 0.18, hh + 0.18); vul("#12161c", x, y, ww, hh); if (aan === 1) { const l = q.createLinearGradient(0, y, 0, y + hh); l.addColorStop(0, "#ffe9b0"); l.addColorStop(1, "#d98f3c"); q.fillStyle = l; q.fillRect(x, y, ww, hh); } if (aan === 2) { q.save(); q.beginPath(); q.rect(x, y, ww, hh); q.clip(); plaat(q, b2, x + ww / 2 - hh / 2, y, hh, hh); q.restore(); } else if (!aan) { q.fillStyle = "rgba(150,180,210,.35)"; q.beginPath(); q.moveTo(x, y + hh * 0.7); q.lineTo(x + ww, y + hh * 0.1); q.lineTo(x + ww, y + hh * 0.4); q.lineTo(x, y + hh); q.fill(); } vul("#efece4", x + ww / 2 - 0.035, y, 0.07, hh); vul("#efece4", x, y + hh * 0.45, ww, 0.07); };
+  const kol = r(3) < 0.5 ? 3 : 2, rw = kol === 3 ? 0.95 : 1.15;
+  for (let j = 0; j < 2; j++) for (let i = 0; i < kol; i++) { const v = h(s * 9 + j * 3, i + 40); raam((i + 0.5) * 6 / kol - rw / 2, 1.5 + j * 2.75, rw, 1.6, v < 0.12 ? 1 : v < 0.5 ? 2 : 0); }
+  vul("#efece4", 0, 6.75, 6, 0.16);
+  vul("rgba(0,0,0,.6)", 0, 9.55, 6, 0.45);
+  const om = r(5) < 0.5 ? 0.45 : 4.1;
+  vul("#efece4", om, 7.1, 1.45, 2.9);
+  vul(["#12402a", "#1b1b1d", "#6a1515", "#142c5c"][Math.floor(r(6) * 4)], om + 0.14, 7.7, 1.17, 2.3);
+  vul("#ffdc8c", om + 0.14, 7.24, 1.17, 0.36);
+  raam(om < 2 ? 2.4 : 0.6, 7.3, 3, 1.9, r(7) < 0.85 ? 2 : 1);
+  vul("#e9e6de", 0, 0, 6, 0.4);
+  vul("rgba(0,0,0,.4)", 0, 0.4, 6, 0.2);
+  vul("rgba(0,0,0,.5)", 0, 0, 0.06, 10);
+  return e;
+}
+function maakDak(b) { const e = doek(96, 96), q = e.getContext("2d"); plaat(q, b, 0, 0, 96, 96); q.strokeStyle = "rgba(235,232,224,.9)"; q.lineWidth = 5; q.strokeRect(1, 1, 94, 94); q.fillStyle = "rgba(0,0,0,.6)"; q.fillRect(66, 20, 14, 14); q.fillStyle = "#b9563b"; q.fillRect(63, 17, 12, 12); return e; }
+// de mensen hebben een beeld aan, en bij iedereen is het gezicht weggehaald
+function maakMens(i, kleur) {
+  const e = doek(100, 200), q = e.getContext("2d");
+  q.translate(50, 0);
+  q.fillStyle = kleur || ["#23242a", "#39414f", "#4a3b30"][i % 3];
+  [-1, 1].forEach(k => { q.beginPath(); q.moveTo(k * 2, 108); q.lineTo(k * 20, 108); q.lineTo(k * (16 + i % 3 * 3), 198); q.lineTo(k * 6, 198); q.fill(); });
+  q.save();
+  q.beginPath();
+  q.moveTo(-12, 40); q.bezierCurveTo(-34, 44, -34, 70, -38, 116); q.lineTo(-26, 118); q.lineTo(-22, 78); q.lineTo(-25, 134); q.lineTo(25, 134); q.lineTo(22, 78); q.lineTo(26, 118); q.lineTo(38, 116); q.bezierCurveTo(34, 70, 34, 44, 12, 40);
+  q.clip();
+  if (kleur) { q.fillStyle = kleur; q.fillRect(-50, 0, 100, 200); } else plaat(q, MUUR[(i * 7 + 3) % MUUR.length], -52, 36, 104, 104);
+  q.fillStyle = "rgba(0,0,0,.25)";
+  q.fillRect(8, 36, 50, 104);
+  q.restore();
+  if (kleur) { q.fillStyle = kleur; q.beginPath(); q.arc(0, 20, 19, 0, 7); q.fill(); return e; }
+  const kop = doek(48, 48), k = kop.getContext("2d"), m = k.createRadialGradient(24, 24, 8, 24, 24, 24);
+  plaat(k, (157 + i % 5) % A.n, 0, -2, 48, 52);
+  k.globalCompositeOperation = "destination-in";
+  m.addColorStop(0, "#000"); m.addColorStop(0.6, "rgba(0,0,0,.92)"); m.addColorStop(1, "rgba(0,0,0,0)");
+  k.fillStyle = m;
+  k.fillRect(0, 0, 48, 48);
+  q.drawImage(kop, -27, -4, 54, 56);
+  return e;
+}
+/* ---------- de stad ---------- */
+const RIJ = (Kit.tile ? [[5, 12, 1], [12, 19, 0]] : [[5, 12, 1], [12, 19, 0], [29, 36, 1], [36, 43, 0]]).flatMap(([a, b, v]) => [[a, b, v], [-a, -b, v]]);
+const huizen = [], volk = [], gat = i => mod(i, 8) === 0;
+RIJ.forEach(([a, b, voor], r) => { for (let i = 0; i < N; i++) if (!gat(i)) huizen.push({ r, i, s: (i + 0.5) * W, a, b, voor, H: 7.4 + h(i, r + 60) * 3.4, f: Math.floor(h(i, r + 70) * 1e4) }); });
+huizen.forEach(o => { const buur = k => { const b = huizen.find(q => q.r === o.r && q.i === mod(o.i + k, N)); return !b || b.H < o.H - 0.4; }; o.l = buur(-1); o.q = buur(1); });
+for (let i = 0; i < (Kit.tile ? 10 : 26); i++) { const ver = i > 16, x = (h(i, 90) < 0.5 ? -1 : 1) * (3.3 + h(i, 91) * 1.2); volk.push({ s: h(i, 92) * L, x: ver ? x + (h(i, 93) < 0.5 ? -24 : 24) : x, v: (h(i, 94) - 0.5) * 1.6, e: Math.floor(h(i, 97) * 8), t: 1.75 }); }
+const ik = { s: 0, x: 0, v: 0, e: 8, t: 3.4 };
+Kit.image(Kit.atlasBeeld).then(i => {
+  atlas = i;
+  Z = i.width / A.cols;
+  for (let k = 0; k < (Kit.tile ? 16 : 30); k++) gevels.push(donkerder(maakGevel(k)));
+  for (let k = 0; k < 24; k++) daken.push(donkerder(maakDak(MUUR[(k * 5 + 1) % MUUR.length])));
+  for (let k = 0; k < 8; k++) lui.push(maakMens(k));
+  lui.push(maakMens(0, "#ffb300"));
+  Kit.kick();
+});
+/* ---------- kromme ruimte ---------- */
+let krul = 0, s0 = 12, gier = 0, knik = 0, F = 500, cg = 1, sg = 0, ck = 1, sk = 0;
+// (meters vooruit, meters opzij, meters omhoog) → scherm
+function punt(d, x, hh, o = [0, 0, 0]) {
+  let y = hh, z = d;
+  if (krul > 0.0005) { const a = d * krul / R, p = R / krul, q = p - hh; y = p - q * Math.cos(a); z = q * Math.sin(a); }
+  y -= OOG;
+  const X = x * cg - z * sg, z1 = x * sg + z * cg, Y = y * ck - z1 * sk, D = y * sk + z1 * ck;
+  o[2] = D;
+  o[3] = X;
+  o[4] = Y;
+  const k = F / Math.max(D, NAB);
+  o[0] = c.w / 2 + X * k;
+  o[1] = c.h / 2 - Y * k;
+  return o;
+}
+// een plaatje op een scheef vlak: in stukjes knippen tot elk stukje bijna recht is
+const SAFARI = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+let tegoed = 0, fijn = 7, stuk = new Map(), aantal = 0;
+function vlak(b, d, x, y, ud, ux, uy, vd, vx, vy, diep = 0, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
+  if (tegoed <= 0) return;
+  const p = (u, v) => punt(d + ud * u + vd * v, x + ux * u + vx * v, y + uy * u + vy * v), a = p(u0, v0), e = p(u1, v0), f = p(u0, v1), q = p(u1, v1), achter = (a[2] < NAB) + (e[2] < NAB) + (f[2] < NAB) + (q[2] < NAB);
+  if (achter === 4) return;
+  if (!achter && (Math.max(a[0], e[0], f[0], q[0]) < 0 || Math.min(a[0], e[0], f[0], q[0]) > c.w || Math.max(a[1], e[1], f[1], q[1]) < 0 || Math.min(a[1], e[1], f[1], q[1]) > c.h)) return;
+  const fout = achter ? 99 : Math.abs(a[0] + q[0] - e[0] - f[0]) + Math.abs(a[1] + q[1] - e[1] - f[1]);
+  if (fout > fijn * c.dpr && diep < 4) { const um = (u0 + u1) / 2, vm = (v0 + v1) / 2; for (const [i, j, k, l] of [[u0, v0, um, vm], [um, v0, u1, vm], [u0, vm, um, v1], [um, vm, u1, v1]]) vlak(b, d, x, y, ud, ux, uy, vd, vx, vy, diep + 1, i, j, k, l); return; }
+  if (achter) return;
+  tegoed--;
+  const ex = (e[0] - a[0] + q[0] - f[0]) / 2, ey = (e[1] - a[1] + q[1] - f[1]) / 2, fx = (f[0] - a[0] + q[0] - e[0]) / 2, fy = (f[1] - a[1] + q[1] - e[1]) / 2, mx = (a[0] + e[0] + f[0] + q[0]) / 4, my = (a[1] + e[1] + f[1] + q[1]) / 4, sw = (u1 - u0) * b.width, sh = (v1 - v0) * b.height, k = 1 + 2.4 / Math.max(6, Math.hypot(ex, ey)), l = 1 + 2.4 / Math.max(6, Math.hypot(fx, fy));
+  g.setTransform(ex * k / sw, ey * k / sw, fx * l / sh, fy * l / sh, mx - (ex * k + fx * l) / 2, my - (ey * k + fy * l) / 2);
+  if (!diep) return g.drawImage(b, 0, 0);
+  if (!SAFARI) return g.drawImage(b, u0 * b.width, v0 * b.height, sw, sh, 0, 0, sw, sh);
+  // een stukje uit een groot plaatje knippen is in Safari heel traag: elk stukje wordt dus maar één keer uitgeknipt, en bewaard
+  if (aantal > 4000) { aantal = 0; stuk = new Map(); }
+  const n = 1 << diep, i = Math.floor(u0 * n + 1e-6), j = Math.floor(v0 * n + 1e-6), nr = diep << 8 | i << 4 | j, w = b.width / n, hh = b.height / n;
+  let st = stuk.get(b);
+  if (!st) stuk.set(b, st = []);
+  let s = st[nr];
+  if (!s) { aantal++; s = st[nr] = doek(Math.ceil(w), Math.ceil(hh)); s.getContext("2d").drawImage(b, i * w, j * hh, w, hh, 0, 0, s.width, s.height); }
+  g.drawImage(s, 0, 0, sw, sh);
+}
+// een effen stuk grond; wat achter je ligt wordt er netjes afgeknipt
+function grond(d0, d1, x0, x1, kleur) {
+  const p = [punt(d0, x0, 0), punt(d0, x1, 0), punt(d1, x1, 0), punt(d1, x0, 0)], o = [];
+  for (let i = 0; i < 4; i++) {
+    const a = p[i], b = p[(i + 1) % 4];
+    if (a[2] > NAB) o.push(a[0], a[1]);
+    if (a[2] > NAB !== b[2] > NAB) { const u = (NAB - a[2]) / (b[2] - a[2]), k = F / NAB; o.push(c.w / 2 + (a[3] + (b[3] - a[3]) * u) * k, c.h / 2 - (a[4] + (b[4] - a[4]) * u) * k); }
+  }
+  if (o.length < 6) return;
+  g.fillStyle = kleur;
+  g.beginPath();
+  for (let i = 0; i < o.length; i += 2) g[i ? "lineTo" : "moveTo"](o[i], o[i + 1]);
+  g.fill();
+}
+const rond = s => mod(s - s0 + L / 2, L) - L / 2, afst = (d, x, y) => { if (krul < 0.0005) return Math.hypot(d, x, y - OOG); const a = d * krul / R, p = R / krul, q = p - y; return Math.hypot(x, p - q * Math.cos(a) - OOG, q * Math.sin(a)); };
+const avond = d => d < 20 ? 0 : d < 38 ? 1 : d < 56 ? 2 : 3, grijs = (v, k) => { v = Math.round(v * k); return `rgb(${v},${v},${Math.round(v * 1.06)})`; };
+/* ---------- tekenen ---------- */
+function straten(t) {
+  const n = Kit.tile ? 64 : 128, st = L / n, begin = Math.floor((s0 - L / 2) / st);
+  const randen = Kit.tile ? [0] : [0, -24, 24];
+  for (let i = begin + n - 1; i >= begin; i--) {
+    const a = rond((mod(i, n) + 0.5) * st) - st / 2, b = a + st + 0.2, k = 1 - 0.5 * klem(afst(a, 0, 0) / 64, 0, 1), slot = mod(Math.floor((mod(i, n) + 0.5) * st / W), N), kruis = gat(slot);
+    randen.forEach(m => {
+      grond(a, b, m - 5, m + 5, grijs(150, k));
+      grond(a, b, m - 2.7, m + 2.7, grijs(48, k));
+      if (kruis) { grond(a, b, m - 5, m + 5, grijs(48, k)); }
+      else if (mod(i, 4) < 2) grond(a, b, m - 0.1, m + 0.1, grijs(225, k));
+    });
+    if (kruis) { const M = Kit.tile ? 19 : 43; grond(a, b, -M, M, grijs(48, k)); if (mod(i, 2)) for (const m of randen) for (let x = -2.2; x < 2.4; x += 1.1) grond(a, b, m + x, m + x + 0.55, grijs(225, k)); }
+  }
+}
+function mens(v, t) {
+  const d = v === ik ? (v.d = L / 2 - 0.01) : rond(v.s), a = afst(d, v.x, 1), b = lui[v.e], loopt = Math.abs(Math.sin(t * 6 + v.s)) * 0.07 * Math.min(1, Math.abs(v.v) + (v === ik ? vaart / 3 : 0));
+  if (a < 1.4) return;
+  const p = punt(d, v.x, loopt), q = punt(d, v.x, loopt + v.t);
+  if (p[2] < NAB || q[2] < NAB) return;
+  // van onderen gezien ligt iemand plat; een kaartje draait altijd naar je toe
+  let ux = q[0] - p[0], uy = q[1] - p[1];
+  const br = v.t * 0.5 * F / p[2], vol = v.t * F / p[2], l = Math.hypot(ux, uy) || 1, lang = Math.max(l, vol * 0.8);
+  ux *= lang / l; uy *= lang / l;
+  const rx = -uy / lang * br, ry = ux / lang * br;
+  g.setTransform(rx / b.width, ry / b.width, -ux / b.height, -uy / b.height, p[0] + ux - rx / 2, p[1] + uy - ry / 2);
+  g.globalAlpha = klem((a - 1.4) / 1.6, 0, 1);
+  g.drawImage(b, 0, 0);
+  g.globalAlpha = 1;
+}
+function stad(t) {
+  const lijst = [];
+  for (const o of huizen) { o.d = rond(o.s); o.af = afst(o.d, (o.a + o.b) / 2, 3); lijst.push(o); }
+  for (const v of volk) lijst.push({ v, af: afst(rond(v.s), v.x, 1) });
+  lijst.push({ v: ik, af: afst(L / 2 - 0.01, 0, 1) });
+  lijst.sort((a, b) => b.af - a.af);
+  for (const o of lijst) {
+    if (o.v) { mens(o.v, t); continue; }
+    const li = avond(o.af), gv = gevels[o.f % gevels.length], dak = daken[o.f % daken.length], d = o.d - W / 2, br = W, H = o.H, di = o.b - o.a;
+    // het dak: alleen als je er vanaf hier bovenop kijkt
+    const hoog = krul < 0.0005 ? OOG : R / krul - (R / krul - OOG) * Math.cos(o.d * krul / R);
+    if (hoog > H - 0.5) vlak(dak[li], d, o.a, H, br, 0, 0, 0, di, 0);
+    if (o.d > 0 ? o.l : o.q) vlak(gevels[(o.f + 7) % gevels.length][Math.min(3, li + 1)], o.d > 0 ? d : d + br, o.a, H, 0, di, 0, 0, 0, -H);
+    if (o.voor) { if (o.a > 0) vlak(gv[li], d + br, o.a, H, -br, 0, 0, 0, 0, -H); else vlak(gv[Math.min(3, li)], d, o.a, H, br, 0, 0, 0, 0, -H); }
+  }
+}
+// de pijl op de grond
+function pijl(k, t) {
+  const b = (t * 0.5) % 1, u = (d, x) => punt(k * (4.6 + d + b * 0.25), x, 0.02);
+  const p = [u(0.9, 0), u(0, -0.95), u(-0.45, -0.95), u(0.45, 0), u(-0.45, 0.95), u(0, 0.95)];
+  if (p.some(q => q[2] < NAB)) return;
+  g.fillStyle = "rgba(255,255,255,.9)";
+  g.beginPath();
+  p.forEach((q, i) => g[i ? "lineTo" : "moveTo"](q[0], q[1]));
+  g.fill();
+}
+/* ---------- lopen en rollen ---------- */
+let gem = 0.017, vaart = 0, duw = 0, houd = 0, klok = 0, doelKrul = 0;
+Kit.onTap(() => { duw += Math.cos(gier) < 0 ? -14 : 14; });
+Kit.hint("beweeg om rond te kijken, kijk vooral omhoog — klik om te rennen — houd ingedrukt en de wereld wordt weer plat");
+addEventListener("keydown", e => { if (e.key === "ArrowUp") duw += 10; if (e.key === "ArrowDown") duw -= 10; Kit.kick(); });
+if (!Kit.tile) addEventListener("wheel", e => { e.preventDefault(); duw = klem(duw - e.deltaY * 0.03, -30, 30); Kit.kick(); }, { passive: false });
+Kit.loop((t, dt) => {
+  if (!lui.length) return;
+  // te traag? dan grover knippen
+  gem += (dt - gem) * 0.04;
+  if (gem > 0.021 && fijn < 24 && krul > 0.3) { fijn *= 1.25; gem = 0.017; }
+  const p = Kit.pointer, zacht = k => 1 - Math.exp(-dt * k);
+  houd = p.down ? houd + dt : 0;
+  klok += dt;
+  // plat, oprollen, en af en toe (als niemand kijkt) nog een keer
+  const c0 = Kit.calm ? 1 : glad((klok - (Kit.tile ? 0.2 : 0.8)) / (Kit.tile ? 3.2 : 4));
+  if (!p.real && !Kit.calm && klok > 24) klok = -3.4;
+  if (klok < 0) doelKrul = glad(-klok / 3.4); else doelKrul = houd > 0.3 ? 0 : c0;
+  krul += (doelKrul - krul) * zacht(houd > 0.3 || p.real ? 2.2 : 8);
+  if (krul > 0.9995) krul = 1;
+  duw *= Math.exp(-dt * 1.1);
+  const loop = (Kit.calm ? 0 : 2.6) + duw;
+  vaart += (loop - vaart) * zacht(4);
+  s0 = mod(s0 + vaart * dt, L);
+  volk.forEach(v => (v.s = mod(v.s + v.v * dt * (Kit.calm ? 0 : 1), L)));
+  const g1 = p.real ? (p.x - 0.5) * (Kit.touch ? 1.6 : 2.4) : Math.sin(t * 0.27) * 0.3, k1 = p.real ? -0.1 + (1 - p.y) * 1.62 * (0.25 + 0.75 * krul) : krul * (0.62 + 0.4 * Math.sin(t * 0.33 - 0.8)) + 0.05;
+  gier += (g1 - gier) * zacht(3);
+  knik += (k1 - knik) * zacht(3);
+  cg = Math.cos(gier); sg = Math.sin(gier); ck = Math.cos(knik); sk = Math.sin(knik);
+  F = Math.max(c.w * 0.46, c.h * 0.5);
+  tegoed = Kit.tile ? 1600 : 4200;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1;
+  g.fillStyle = "#05050a";
+  g.fillRect(0, 0, c.w, c.h);
+  straten(t);
+  if (!Kit.calm) pijl(1, t);
+  stad(t);
+});
+</script>
+</body>
+</html>

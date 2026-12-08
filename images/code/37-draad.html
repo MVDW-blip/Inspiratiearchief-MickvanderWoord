@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>draad</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+</head>
+<body>
+<script>
+// De rode draad, letterlijk: alles wat hier staat is één touwtje. Jij beweegt en het schrijft, maar wat er staat kies je niet zelf.
+// Trek eraan en de zin gaat eruit als een trui, van achter naar voren. Dan is de machine de draad kwijt.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
+/* ---------- het handschrift: per letter de punten waar de draad langs gaat (grondlijn 0, hoogte 1, lussen tot 2 en -1) ---------- */
+const OOG = ".0 .4 .2 .9 .62 1.02 .28 .92 .08 .45 .26 .0 .56 .3 .8 1.02", LUS = ".34 .7 .62 1.6 .5 2.05 .33 1.6 .3 .6 .28 .02", STAART = ".74 .1 .68 -.75 .42 -1.05 .22 -.75 .5 -.28 1.1 .25";
+const VORM = {
+  a: OOG + " .76 .4 .9 .02 1.15 .25", b: ".34 .7 .62 1.6 .5 2.05 .33 1.6 .3 .5 .45 .02 .76 .12 .86 .6 .66 .92 .8 .7 1.15 .75", c: ".02 .4 .22 .9 .64 .98 .3 .92 .1 .45 .3 .0 .65 .05 .95 .3",
+  d: ".0 .4 .2 .9 .6 1.0 .28 .92 .08 .45 .26 .0 .56 .25 .74 1 .9 1.8 .8 2.05 .74 1.6 .78 .4 .94 .02 1.18 .25", e: ".4 .35 .68 .75 .5 1 .24 .7 .24 .25 .5 0 .9 .28", f: ".34 .6 .66 1.6 .54 2.05 .36 1.6 .34 .2 .34 -.8 .5 -1.05 .64 -.6 .46 -.02 .65 .05 1 .28",
+  g: OOG + " " + STAART, h: LUS + " .46 .62 .72 .99 .88 .65 .86 .2 .98 .01 1.22 .25", i: ".25 .5 .4 1 .38 .4 .52 .02 .78 .25", j: ".25 .5 .42 1 .4 .1 .34 -.75 .12 -1.05 -.06 -.75 .2 -.28 .78 .25",
+  k: LUS + " .36 .5 .68 1 .8 .75 .46 .52 .62 .38 .8 .03 1.12 .25", l: ".36 .7 .66 1.6 .52 2.05 .34 1.5 .32 .4 .5 .01 .82 .25", m: ".2 .5 .34 .96 .34 .5 .3 .02 .46 .65 .7 .99 .84 .65 .8 .02 .96 .65 1.2 .99 1.34 .65 1.32 .2 1.45 .01 1.68 .25",
+  n: ".2 .5 .34 .96 .34 .5 .3 .02 .46 .65 .74 .99 .9 .65 .88 .2 1.0 .01 1.24 .25", o: ".0 .4 .2 .9 .55 1.02 .24 .9 .08 .45 .32 .0 .68 .3 .66 .84 .4 .98 .62 .78 1.05 .75", p: ".22 .5 .38 1 .36 .1 .3 -1.05 .4 -.1 .5 .75 .76 1 .94 .6 .78 .05 .48 .06 .75 -.02 1.15 .25",
+  q: OOG + " .76 .1 .74 -.9 .92 -.95 .96 -.5 .8 -.05 1.2 .25", r: ".2 .5 .3 1.08 .44 .9 .74 .93 .72 .4 .84 .01 1.08 .25", s: ".3 .5 .52 1.05 .6 .7 .74 .3 .52 0 .24 .1 .55 .0 .95 .25", t: ".3 .8 .44 1.6 .4 .8 .42 .2 .56 .01 .85 .25",
+  u: ".2 .5 .32 1 .3 .4 .44 .02 .68 .3 .82 1 .8 .35 .94 .01 1.18 .25", v: ".2 .7 .32 1 .4 .45 .54 .02 .76 .6 .8 1 .95 .78 1.2 .78", w: ".2 .6 .32 1 .34 .3 .5 .02 .72 .4 .8 1 .8 .3 .96 .02 1.2 .5 1.24 1 1.38 .78 1.62 .78", x: ".2 .75 .36 .98 .5 .55 .62 .08 .78 .02 1.05 .28",
+  y: ".2 .5 .32 1 .3 .4 .44 .02 .68 .35 .82 1 " + STAART, z: ".15 .8 .35 1 .74 .92 .48 .48 .12 .02 .4 .12 .7 0 1 .25", "?": ".3 .6 .2 1.6 .55 2.05 .88 1.65 .6 1.1 .5 .5 .7 .12 1 .1", " ": ".35 .06 .95 .06", ".": ".3 .05 .5 .05"
+};
+const STIP = { i: [0.4, 1.5], j: [0.42, 1.5], "?": [0.5, 0], ".": [0.3, 0] }, STREEP = { t: [0.08, 1.12, 0.78, 1.16], x: [0.1, 0, 0.75, 1] };
+for (const l in VORM) { const q = VORM[l].split(" ").map(Number); VORM[l] = q.map((v, i) => i % 2 ? null : [v, q[i + 1]]).filter(Boolean); }
+// een zin wordt één kromme: elk punt is [x, y, soms een stip of streepje]
+function inkt(zin) {
+  const p = [[0, 0.1]];
+  let x = 0;
+  for (const l of zin) {
+    const v = VORM[l];
+    if (!v) continue;
+    v.forEach(([a, b], i) => p.push([x + a, b, i === v.length - 2 ? [STIP[l], STREEP[l], x] : 0]));
+    x += v[v.length - 1][0];
+  }
+  const uit = [], q = i => p[Math.max(0, Math.min(p.length - 1, i))];
+  for (let i = 0; i < p.length - 1; i++) {
+    const [a, b, d, e] = [q(i - 1), q(i), q(i + 1), q(i + 2)];
+    for (let k = 0; k < 14; k++) {
+      const t = k / 14, f = j => 0.5 * (2 * b[j] + (d[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * d[j] - e[j]) * t * t + (3 * b[j] - a[j] - 3 * d[j] + e[j]) * t * t * t);
+      const y = f(1);
+      uit.push([f(0) + y * 0.2, y, k ? 0 : b[2]]);
+    }
+  }
+  uit.breed = x;
+  return uit;
+}
+/* ---------- wat er staat ---------- */
+const schoon = s => String(s).toLowerCase().normalize("NFD").replace(/[^a-z?. ]+/g, m => /\s|[–—,:;!\/()]/.test(m) ? " " : "").replace(/\s+/g, " ").trim();
+const ZINNEN = ["ik ben de draad kwijt", "trek maar aan mij", "alles hangt aan elkaar", "wie schrijft hier jij of ik?", "waar was ik gebleven?", "jij beweegt ik praat", "ik verzin dit terwijl je kijkt", "het hangt aan een draadje"];
+try { (window.COLLECTIONS || []).forEach(s => (s.question || "").split(/[.?!\n]+/).filter(z => !/\d|\.js|download|\/|http/i.test(z)).map(schoon).forEach(z => { if (z.length > 24 && z.length < 86) ZINNEN.push(z); })); } catch {}
+let blz = 0, X = [], Y = [], weg = 0, merken = [], u = 40, L = 4, vel = [], vi = 0, stand = "schrijf", wacht = 0, greep = -1, hoek = 0, vlucht = 0;
+const KORT = 3200;
+function knip(zin, b) { // regels van hooguit b breed
+  const r = [""];
+  zin.split(" ").forEach(w => { const z = r[r.length - 1]; if (z && inkt(z + " " + w).breed > b) r.push(w); else r[r.length - 1] = z ? z + " " + w : w; });
+  return r;
+}
+function bladzijde() {
+  const zin = ZINNEN[blz++ % ZINNEN.length], m = Math.min(c.w, c.h), RH = 3.4;
+  let regels = [];
+  for (u = m * 0.2; u > m * 0.02; u *= 0.94) {
+    regels = knip(zin, (c.w * 0.86) / u - 0.6);
+    if ((regels.length * RH - 0.3) * u < c.h * (Kit.tile ? 0.95 : 0.84) && regels.every(r => inkt(r).breed * u < c.w * 0.84)) break;
+  }
+  L = u * 0.055;
+  X = []; Y = []; weg = 0; merken = []; vel = []; vi = 0; stand = "schrijf"; wacht = 0; greep = -1; stap = null;
+  const boven = (c.h - ((regels.length - 1) * RH + 3.1) * u) / 2 + 2.05 * u;
+  regels.forEach((r, i) => {
+    const k = inkt(r), x0 = (c.w - k.breed * u) / 2 - u * 0.15, y0 = boven + i * RH * u;
+    if (i) { // de draad loopt terug naar links, als de lijn in een schrift
+      const [a, b] = vel[vel.length - 1], yl = y0 - RH * u + u * 1.25, rx = Math.max(a + u * 0.5, c.w * 0.5), bocht = (x1, y1, x2, y2, x3, y3) => { for (let s = 1; s <= 10; s++) { const t = s / 10; vel.push([(1 - t) ** 2 * x1 + 2 * t * (1 - t) * x2 + t * t * x3, (1 - t) ** 2 * y1 + 2 * t * (1 - t) * y2 + t * t * y3]); } };
+      bocht(a, b, rx + u * 0.6, b - u * 0.1, rx + u * 0.5, (b + yl) / 2);
+      bocht(rx + u * 0.5, (b + yl) / 2, rx + u * 0.4, yl, rx - u * 0.6, yl);
+      const lx = x0 - u * 0.3;
+      vel.push([lx, yl]);
+      bocht(lx, yl, lx - u * 0.9, yl, lx - u * 0.8, (yl + y0) / 2);
+      bocht(lx - u * 0.8, (yl + y0) / 2, lx - u * 0.7, y0 - u * 0.1, x0, y0 - u * 0.1);
+    } else vel.push([-u, y0 - u * 0.6], [-u * 0.3, y0 - u * 0.2]);
+    k.forEach(([x, y, s]) => vel.push([x0 + x * u, y0 - y * u, s && [s, x0, y0]]));
+  });
+  naar(...vel[0]);
+}
+/* ---------- de draad ---------- */
+function naar(x, y) { // een stukje draad erbij
+  let n = X.length;
+  if (!n) { X.push(x); Y.push(y); return; }
+  let a = X[n - 1], b = Y[n - 1], d = Math.hypot(x - a, y - b);
+  for (let k = 0; d >= L && k < 900; k++) { a += (x - a) / d * L; b += (y - b) / d * L; X.push(a); Y.push(b); d -= L; }
+}
+function merk([stip, streep, x], f) { // de stip op de i is een kraaltje, het streepje door de t een los draadje
+  const p = (a, b) => f(x + a + b * 0.2, b), nr = weg + X.length - 1, o = { nr, x: X[X.length - 1], y: Y[Y.length - 1], los: 0 };
+  if (stip) merken.push({ ...o, a: p(...stip) });
+  if (streep) merken.push({ ...o, a: p(streep[0], streep[1]), b: p(streep[2], streep[3]) });
+}
+// trekken: een touwtje op tafel. Elk punt volgt het vorige pas als de draad strak staat.
+function trek(k, x, y) {
+  const vx = X[k], vy = Y[k], st = Math.min(60, Math.ceil(Math.hypot(x - vx, y - vy) / (L * 2)) || 1);
+  for (let s = 1; s <= st; s++) {
+    X[k] = vx + (x - vx) * s / st;
+    Y[k] = vy + (y - vy) * s / st;
+    for (const r of [-1, 1]) for (let i = k + r; i >= 0 && i < X.length; i += r) {
+      const dx = X[i] - X[i - r], dy = Y[i] - Y[i - r], d = Math.hypot(dx, dy);
+      if (d <= L * 1.0005) break;
+      X[i] = X[i - r] + dx / d * L;
+      Y[i] = Y[i - r] + dy / d * L;
+    }
+  }
+}
+/* ---------- schrijven waar jij gaat ---------- */
+let stap = null; // { x, y, a, s, pad, k, i }
+let zinNr = 1;
+function begin() {
+  const n = X.length - 1, p = Kit.pointer;
+  stap = { x: X[n], y: Y[n], s: 0, a: Math.atan2(p.y * c.h - Y[n], p.x * c.w - X[n]), k: null, i: 0, nul: 0 };
+  stap.pad = [[0, stap.x, stap.y, stap.a]];
+}
+function volg(dt, v) {
+  if (!stap) begin();
+  const q = stap, dx = Kit.pointer.x * c.w - q.x, dy = Kit.pointer.y * c.h - q.y, ver = Math.hypot(dx, dy);
+  if (ver < v * 1.4) return;
+  let loop = Math.min(ver * 4, v * 45) * dt;
+  while (loop > 0) {
+    const ds = Math.min(loop, v * 0.12), w = Math.atan2(Kit.pointer.y * c.h - q.y, Kit.pointer.x * c.w - q.x) - q.a, max = ds / (v * 3.6);
+    q.a += Math.max(-max, Math.min(max, Math.atan2(Math.sin(w), Math.cos(w)) * 0.12));
+    q.x += Math.cos(q.a) * ds;
+    q.y += Math.sin(q.a) * ds;
+    q.s += ds / v;
+    q.pad.push([q.s, q.x, q.y, q.a]);
+    loop -= ds;
+    if (Math.hypot(Kit.pointer.x * c.w - q.x, Kit.pointer.y * c.h - q.y) < v) break;
+  }
+  if (q.pad.length > 400) q.pad.splice(0, 200);
+  const plek = (x, y) => {
+    let i = q.pad.length - 1;
+    while (i > 0 && q.pad[i][0] > x) i--;
+    const [s, a, b, h] = q.pad[i], e = (x - s) * v;
+    return [a + Math.cos(h) * e + Math.sin(h) * y * v, b + Math.sin(h) * e - Math.cos(h) * y * v];
+  };
+  for (let n = 0; n < 900; n++) {
+    if (!q.k || q.i >= q.k.length) { q.nul += q.k ? q.k.breed : 0.3; q.k = inkt(ZINNEN[(blz + zinNr++) % ZINNEN.length] + " "); q.i = 0; }
+    const [x, y, s] = q.k[q.i];
+    if (q.nul + x + 0.9 > q.s) break;
+    naar(...plek(q.nul + x, y));
+    if (s) { const nul = q.nul; merk(s, (a, b) => plek(nul + a, b)); }
+    q.i++;
+  }
+}
+const dichtst = () => { let b = -1, m = 1e9; const x = Kit.pointer.x * c.w, y = Kit.pointer.y * c.h; for (let i = 0; i < X.length; i++) { const d = (X[i] - x) ** 2 + (Y[i] - y) ** 2; if (d < m) { m = d; b = i; } } return [b, Math.sqrt(m)]; };
+function ruk() { if (stand !== "ruk" && X.length) { stand = "ruk"; vlucht = 0; stap = null; greep = -1; const n = X.length - 1; hoek = Math.atan2(Y[n] - c.h / 2, X[n] - c.w / 2) + (Math.random() - 0.5); } }
+Kit.onTap(ruk);
+Kit.hint(Kit.touch ? "pak de draad vast en trek — veeg ernaast: hij schrijft achter je aan — tik: alles eruit" : "beweeg en de draad schrijft — houd ingedrukt en trek hem eruit — klik: alles in één ruk");
+c.onresize = bladzijde;
+bladzijde();
+for (; vi < vel.length * (Kit.calm ? 1 : 0.62); vi++) schrijf();
+function schrijf() { const [x, y, s] = vel[vi]; naar(x, y); if (s) merk(s[0], (a, b) => [s[1] + a * u, s[2] - b * u]); }
+let wasneer = false, donker = 0;
+function leef(dt) {
+  const p = Kit.pointer, n = X.length - 1;
+  if (stand === "ruk") {
+    vlucht += dt;
+    const v = Math.min(c.w, c.h) * Math.min(14, 1 + vlucht * 8) * dt * (Kit.calm ? 0.5 : 1);
+    hoek += Math.sin(vlucht * 5) * dt * 0.8;
+    trek(n, X[n] + Math.cos(hoek) * v, Y[n] + Math.sin(hoek) * v);
+    const m = u * 0.4, buiten = X[0] < -m || Y[0] < -m || X[0] > c.w + m || Y[0] > c.h + m;
+    // wat ver buiten beeld hangt knippen we af
+    if (vlucht > 0.5) { let k = X.length; while (k > 2 && Math.abs(X[k - 1] - c.w / 2) > c.w * 1.4 | Math.abs(Y[k - 1] - c.h / 2) > c.h * 1.4) k--; X.length = Y.length = Math.max(2, k); }
+    if (vlucht > 0.6 && (buiten && X.every((x, i) => x < -m || x > c.w + m || Y[i] < -m || Y[i] > c.h + m)) || vlucht > 9) bladzijde();
+    return;
+  }
+  if (p.down && p.real && !wasneer) { const [i, d] = dichtst(); greep = d < (Kit.touch ? 34 : 60) * c.dpr ? i : Kit.touch ? -1 : n; }
+  if (!p.down) { if (greep >= 0) stap = null; greep = -1; }
+  wasneer = p.down;
+  if (greep >= 0) { stand = "hand"; trek(Math.min(greep, n), p.x * c.w, p.y * c.h); return; }
+  if (p.real) {
+    if (Math.abs(p.dx) + Math.abs(p.dy) > 0.0005) stand = "hand";
+    if (stand === "hand") volg(dt, u * 0.56);
+  } else if (stand === "hand" && !Kit.calm) { if ((wacht += dt) > 1) ruk(); }
+  if (stand === "schrijf") {
+    let te = u * (Kit.calm ? 14 : 42) * dt;
+    if (vi >= vel.length && !Kit.calm) { if ((wacht += dt) > 2.2) ruk(); }
+    while (vi < vel.length && te > 0) { const [x, y] = vel[vi]; te -= Math.hypot(x - X[X.length - 1], y - Y[Y.length - 1]); schrijf(); vi++; }
+  }
+  // wie zelf schrijft, houdt een kort draadje over: het begin wordt opgegeten
+  const k = stand === "hand" ? Math.min(X.length - KORT, Math.ceil(X.length > n + 1 ? (X.length - n - 1) * 1.6 : 0)) : 0;
+  if (k > 0) { X.splice(0, k); Y.splice(0, k); weg += k; }
+}
+/* ---------- tekenen ---------- */
+function lijn(a, b) { g.beginPath(); g.moveTo(X[a], Y[a]); for (let i = a + 1; i < b; i++) g.lineTo((X[i] + X[i + 1]) / 2, (Y[i] + Y[i + 1]) / 2); g.lineTo(X[b], Y[b]); }
+Kit.loop((t, dt) => {
+  leef(dt);
+  const n = X.length - 1, w = u * 0.15, ST = 16;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.w, c.h);
+  g.lineJoin = "round";
+  donker += ((stand === "hand" && greep < 0) - donker) * Math.min(1, dt * 2);
+  const ouder = i => Math.max(0, Math.min(1, (n - i - 950) / 950)) * donker;
+  for (let a = 0; a < n; a += ST) {
+    const b = Math.min(n, a + ST), x = X[a], y = Y[a], m = ST * L + w;
+    if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue;
+    const a2 = Math.max(0, a - 6);
+    g.lineCap = "butt";
+    lijn(a, b); g.strokeStyle = "#000"; g.lineWidth = w * 1.5; g.stroke();
+    // oud schrift wordt donker, zodat je het nieuwe kunt lezen
+    const oud = ouder(a), kl = (r, q, z) => `rgb(${r * (1 - oud * 0.72) | 0},${q * (1 - oud * 0.85) | 0},${z * (1 - oud * 0.85) | 0})`;
+    lijn(a2, b); g.strokeStyle = kl(124, 11, 20); g.lineWidth = w; g.stroke();
+    g.strokeStyle = kl(216, 28, 40); g.lineWidth = w * 0.8; g.stroke();
+    // de twist in het touw
+    g.beginPath();
+    g.lineCap = "round";
+    for (let i = a2; i < b - 1; i += 2) { const dx = X[i + 2] - X[i], dy = Y[i + 2] - Y[i], f = w * 0.25 / (L * 2), x = X[i + 1], y = Y[i + 1]; g.moveTo(x - (dy + dx) * f, y + (dx - dy) * f); g.quadraticCurveTo(x - dx * f * 0.5, y - dy * f * 0.5, x + (dy + dx) * f, y - (dx - dy) * f); }
+    g.strokeStyle = kl(255, 83, 72); g.lineWidth = w * 0.22; g.stroke();
+  }
+  merken = merken.filter(m => {
+    const i = m.nr - weg;
+    if (i < 0) return false;
+    if (!m.los && (i > n || Math.hypot(X[i] - m.x, Y[i] - m.y) > u * 0.25)) { m.los = 0.001; m.v = [(Math.random() - 0.5) * u * 9, (Math.random() - 0.5) * u * 9]; }
+    if (m.los) { m.los += dt; [m.a, m.b].forEach(q => { if (q) { q[0] += m.v[0] * dt; q[1] += m.v[1] * dt; } }); }
+    const k = Math.max(0, 1 - m.los * 1.1);
+    if (!k) return false;
+    g.lineCap = "round";
+    g.globalAlpha = 1 - ouder(i) * 0.72;
+    const [x, y] = m.a, [x2, y2] = m.b || [x + 0.1, y];
+    [["#000", 1.75], ["#7c0b14", 1], ["#e3212c", 0.72]].forEach(([kl, d]) => { g.strokeStyle = kl; g.lineWidth = w * d * k * (m.b ? 1 : 1.7); g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); });
+    return true;
+  });
+  g.globalAlpha = 1;
+});
+</script>
+</body>
+</html>

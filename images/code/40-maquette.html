@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>maquette</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een kamer met op tafel een maquette van diezelfde kamer, en daarin staat weer een tafel met een maquette. De kamer zelf staat ook op een tafel.
+// Er is maar één hand, maar hij bestaat in alle kamers tegelijk: wat je in het klein laat vallen, valt in het groot op je eigen vloer.
+// Zo werkt het: alles wordt een paar keer getekend, elke keer vier keer zo klein rond hetzelfde punt. De kamers zijn niet nagemaakt, het is dezelfde.
+const { gl, c, program, use, into, target, texture, mesh } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const S = 0.25, T = 0.8, R = 3, HOOG = 1.75, MX = -0.35, MZ = 0.35, HAND = 0.4, TH = R * S + 0.13;          // zo veel kleiner, zo hoog de tafel, zo groot de kamer
+const schaal = k => Math.pow(S, k), FX = [MX / (1 - S), T / (1 - S), MZ / (1 - S)];
+const naar = (p, k) => p.map((v, i) => FX[i] + (v - FX[i]) * schaal(k));                  // hetzelfde punt, k kamers dieper
+const laag = k => { const s = schaal(k); return [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, ...FX.map(v => v * (1 - s)), 1]; };
+const r = (a, b) => a + Math.random() * (b - a), klem = (x, a, b) => Math.max(a, Math.min(b, x)), norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const kruis = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], stip = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const maal = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[i * 4 + j] += a[k * 4 + j] * b[i * 4 + k]; return o; };
+const kijk = (x, y, z, o) => [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -stip(x, o), -stip(y, o), -stip(z, o), 1];
+/* ---------- licht ---------- */
+const ZON = norm([-0.62, 0.95, 0.5]), ZR = 5.4, zx = norm(kruis([0, 1, 0], ZON)), zy = kruis(ZON, zx);
+const zon = maal([1 / ZR, 0, 0, 0, 0, 1 / ZR, 0, 0, 0, 0, -1 / 14, 0, 0, 0, 0, 1], kijk(zx, zy, ZON, [0, 1, 0]));
+const VS = `layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; layout(location = 2) in vec4 kl;
+  uniform mat4 m, laag, ding; out vec3 q, w, n; out vec4 k;
+  void main() { vec4 p = ding * vec4(a, 1.0); q = p.xyz; n = mat3(ding) * b; k = kl; p = laag * p; w = p.xyz; gl_Position = m * p; }`;
+const verf = program(`
+  in vec3 q, w, n; in vec4 k; out vec4 uit;
+  uniform vec3 oog, plek, kleur; uniform highp sampler2DShadow schaduw; uniform mat4 zon; uniform sampler2D lamp; uniform float gloed, klein;
+  float vrij(vec3 o) { vec3 p = (zon * vec4(q + o * 0.025, 1.0)).xyz * 0.5 + 0.5;
+    if (max(abs(p.x - 0.5), abs(p.y - 0.5)) > 0.49 || p.z > 1.0) return 1.0;
+    float s = 0.0, d = 1.6 / float(textureSize(schaduw, 0).x);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += texture(schaduw, vec3(p.xy + vec2(x, y) * d, p.z - 0.0012));
+    return s / 9.0; }
+  void main() {
+    // wat vlak voor je neus hangt, lost op
+    if (k.a > 3.5 && (length(oog - w) - 2.6) / 1.6 < fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) + 0.02) discard;
+    vec3 o = normalize(n), v = normalize(oog - w), basis = k.a > 5.5 ? kleur : k.rgb;
+    if (k.a > 0.5 && k.a < 1.5 && o.y > 0.5) { // de tegelvloer
+      vec2 u = q.xz * 1.5, f = fwidth(u) + 1e-4, g = abs(fract(u * 0.5) - 0.5) * 2.0 - 0.5; g = clamp(g / f + 0.5, 0.0, 1.0); float z = abs(g.x - g.y);
+      basis = mix(vec3(0.008), vec3(0.8, 0.77, 0.71), mix(z, 0.5, clamp(max(f.x, f.y) - 0.6, 0.0, 1.0)));
+      if (max(abs(q.x), abs(q.z)) > ${R.toFixed(1)} - 0.001) basis = vec3(0.5);
+    }
+    float l = max(dot(o, vec3(${ZON.map(x => x.toFixed(5))})), 0.0);
+    l *= l > 0.0 ? vrij(o) : 0.0;
+    // hoeken zijn donkerder
+    float ao = 1.0;
+    if (k.a < 2.5 && max(abs(q.x), abs(q.z)) < ${R.toFixed(1)} + 0.01) {
+      if (abs(o.y) < 0.5) ao *= 1.0 - 0.5 * exp(-max(q.y, 0.0) * 5.0);
+      if (abs(o.x) < 0.5) ao *= 1.0 - 0.45 * exp(-(${R.toFixed(1)} - abs(q.x)) * 3.5);
+      if (o.z < 0.5) ao *= 1.0 - 0.45 * exp(-(${R.toFixed(1)} + q.z) * 3.5);
+      vec2 t = max(abs(q.xz - vec2(${MX}, ${MZ})) - ${TH.toFixed(2)}, 0.0); if (o.y > 0.5 && q.y < 0.1) ao *= 1.0 - 0.55 * exp(-length(t) * 4.0);
+    }
+    vec3 nl = vec3(0.0, 1.0, -2.75) - q; float nd = dot(nl, nl); vec3 gl = vec3(1.0, 0.24, 0.05) * gloed * max(dot(o, normalize(nl)) * 0.8 + 0.2, 0.0) / (0.35 + nd * 0.75) * max(0.0, 0.25 + 0.75 * normalize(-nl).z);
+    vec3 kl = basis * (vec3(1.1, 1.04, 0.95) * l * 0.95 + mix(vec3(0.025, 0.022, 0.03), vec3(0.06, 0.07, 0.105), o.y * 0.5 + 0.5) * ao + gl * 1.7 * ao);
+    if (k.a > 5.5) kl += pow(max(dot(normalize(v + vec3(${ZON.map(x => x.toFixed(5))})), o), 0.0), 36.0) * 0.16 * l;
+    if (k.a > 3.5 && k.a < 4.5) { kl += basis * vec3(0.5, 0.2, 0.14) * pow(1.0 - max(dot(o, v), 0.0), 2.5) * 0.5; }   // huid
+    if (k.a > 2.5 && k.a < 3.5) { vec2 u = vec2((q.x + 0.66) / 1.32, (q.y - 0.36) / 1.32); kl = texture(lamp, vec2(mix(0.055, 0.925, u.x), mix(0.2, 0.86, u.y))).rgb; kl = kl * kl * 1.9 * gloed + kl * l * 0.12; }
+    float ver = length(oog - w);
+    kl *= exp(-max(ver - 8.0, 0.0) * 0.02);
+    kl = 1.0 - exp(-kl * 1.35);
+    uit = vec4(pow(kl, vec3(0.4545)) + fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5) / 200.0 - 0.0025, 1.0);
+  }`, VS);
+const donker = program(`out vec4 uit; void main() { uit = vec4(1.0); }`, VS.replace("out vec3 q, w, n; out vec4 k;", "vec3 q, w, n; vec4 k;"));
+const SM = Kit.tile ? 1024 : 2048, sdiep = { tex: gl.createTexture() }, sfb = gl.createFramebuffer();
+gl.bindTexture(gl.TEXTURE_2D, sdiep.tex);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
+[[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
+gl.bindFramebuffer(gl.FRAMEBUFFER, sfb);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sdiep.tex, 0);
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+/* ---------- bouwen ---------- */
+function vorm(d, idx) { // per punt: plek, normaal, kleur + soort
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+  [[0, 3, 0], [1, 3, 12], [2, 4, 24]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, o); });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return () => { gl.bindVertexArray(vao); gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null); };
+}
+const kd = [], ki = [];
+function blok(x0, y0, z0, x1, y1, z1, kl, soort = 0) {
+  const lo = [x0, y0, z0], hi = [x1, y1, z1];
+  for (let as = 0; as < 3; as++) for (const kant of [0, 1]) {
+    const b = kd.length / 10, u = (as + 1) % 3, v = (as + 2) % 3, n = [0, 0, 0];
+    n[as] = kant ? 1 : -1;
+    for (let i = 0; i < 4; i++) { const p = []; p[as] = kant ? hi[as] : lo[as]; p[u] = i & 1 ? hi[u] : lo[u]; p[v] = i & 2 ? hi[v] : lo[v]; kd.push(...p, ...n, ...kl, soort); }
+    ki.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  }
+}
+const muur = [0.5, 0.48, 0.45], wit = [0.78, 0.77, 0.75], hout = [0.12, 0.1, 0.09], W = 0.14, H = HOOG;
+blok(-R, -0.14, -R, R, 0, R, muur, 1);                                  // vloer
+blok(-R - W, -0.14, -R - W, R + W, H, -R, muur);                        // achterwand
+blok(-R - W, -0.14, -R, -R, 0.55, R, muur);                             // links, met een raam
+blok(-R - W, 0.55, -R, -R, H, -1.3, muur);
+blok(-R - W, 0.55, 0.7, -R, H, R, muur);
+blok(-R - W, 1.45, -1.3, -R, H, 0.7, muur);
+[[0.55, 0.6, -1.3, 0.7], [1.4, 1.45, -1.3, 0.7], [0.98, 1.01, -1.3, 0.7]].forEach(([a, b, d, e]) => blok(-R - 0.1, a, d, -R - 0.03, b, e, wit));
+[-1.3, -0.32, 0.65].forEach(z => blok(-R - 0.1, 0.55, z, -R - 0.03, 1.45, z + 0.05, wit));
+blok(R, -0.14, -R, R + W, H, -0.2, muur);                               // rechts, met een deur
+blok(R, -0.14, 0.85, R + W, H, R, muur);
+blok(R, 1.4, -0.2, R + W, H, 0.85, muur);
+blok(MX - TH, 0, MZ - TH, MX + TH, T - 0.14 * S - 0.001, MZ + TH, wit);   // de tafel
+blok(-0.74, 0.28, -R + 0.002, 0.74, 1.76 - 0.02, -R + 0.07, hout);      // de lijst, en de lamp met het gezicht
+blok(-0.66, 0.36, -R + 0.05, 0.66, 1.68, -R + 0.085, wit, 3);
+const kamer = vorm(kd, ki);
+/* ---------- de hand ---------- */
+// uit kogels en stokjes die in elkaar overvloeien; daar wordt één keer een huid omheen gerekend
+function maakHand() {
+  const st = (p, rr, kk) => { const o = []; for (let i = 0; i + 1 < p.length; i++) o.push([p[i], p[i + 1], rr + (p.length - 2 - i) * 0.016, rr + (p.length - 2.6 - i) * 0.016]); return { o, kk }; };
+  const pols = [0.14, 1.62, 0.12], knok = [[-0.1, 1.0, 0.22], [0.1, 0.97, 0.26], [0.29, 1.02, 0.23], [0.44, 1.1, 0.15]];
+  const delen = [
+    { o: [...knok.map((k, i) => [pols, k, 0.17, 0.125 - (i === 3 ? 0.015 : 0)]), [[0.0, 1.35, 0.12], [0.3, 1.3, 0.14], 0.15, 0.15], [pols, [0.15, 2.3, 0.14], 0.175, 0.2]], kk: 0.12 },
+    st([knok[0], [-0.07, 0.6, 0.36], [-0.02, 0.27, 0.26], [0, 0.07, 0.08]], 0.085, 0.03),
+    st([knok[1], [0.14, 0.52, 0.42], [0.15, 0.19, 0.32], [0.13, 0.02, 0.14]], 0.087, 0.03),
+    st([knok[2], [0.34, 0.6, 0.42], [0.34, 0.31, 0.33], [0.31, 0.16, 0.16]], 0.08, 0.03),
+    st([knok[3], [0.51, 0.77, 0.3], [0.51, 0.53, 0.25], [0.48, 0.41, 0.12]], 0.068, 0.03),
+    st([[0.02, 1.35, 0.02], [-0.2, 0.92, -0.16], [-0.14, 0.46, -0.24], [-0.01, 0.1, -0.1]], 0.095, 0.05)];
+  const min = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
+  const stok = ([a, b, r0, r1], x, y, z) => { const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = x - a[0], py = y - a[1], pz = z - a[2], h = klem((px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz), 0, 1); return Math.hypot(px - bx * h, py - by * h, pz - bz * h) - r0 - (r1 - r0) * h; };
+  const veld = (x, y, z) => { let d = 9; delen.forEach((q, i) => { let e = 9; for (const o of q.o) e = min(e, stok(o, x, y, z), i ? 0.03 : 0.12); d = i ? min(d, e, q.kk) : e; }); return d; };
+  const st0 = Kit.tile ? 0.052 : 0.036, o = [-0.5, -0.13, -0.5], N = [Math.ceil(1.35 / st0), Math.ceil(2.3 / st0), Math.ceil(1.15 / st0)], [a, b, e] = N, f = new Float32Array(a * b * e), nr = (x, y, z) => x + a * (y + b * z);
+  for (let z = 0; z < e; z++) for (let y = 0; y < b; y++) for (let x = 0; x < a; x++) f[nr(x, y, z)] = veld(o[0] + x * st0, o[1] + y * st0, o[2] + z * st0);
+  const id = new Int32Array(a * b * e).fill(-1), d = [], idx = [];
+  for (let z = 0; z < e - 1; z++) for (let y = 0; y < b - 1; y++) for (let x = 0; x < a - 1; x++) {
+    let n = 0, sx = 0, sy = 0, sz = 0;
+    for (let k = 0; k < 8; k++) for (let as = 0; as < 3; as++) {
+      const j = k | 1 << as;
+      if (j === k) continue;
+      const p = f[nr(x + (k & 1), y + (k >> 1 & 1), z + (k >> 2))], q = f[nr(x + (j & 1), y + (j >> 1 & 1), z + (j >> 2))];
+      if (p < 0 === q < 0) continue;
+      const u = p / (p - q);
+      n++;
+      sx += (k & 1) + (as === 0 ? u : 0);
+      sy += (k >> 1 & 1) + (as === 1 ? u : 0);
+      sz += (k >> 2) + (as === 2 ? u : 0);
+    }
+    if (!n) continue;
+    const X = o[0] + (x + sx / n) * st0, Y = o[1] + (y + sy / n) * st0, Z = o[2] + (z + sz / n) * st0, h = 0.01;
+    id[nr(x, y, z)] = d.length / 10;
+    d.push(X, Y, Z, ...norm([veld(X + h, Y, Z) - veld(X - h, Y, Z), veld(X, Y + h, Z) - veld(X, Y - h, Z), veld(X, Y, Z + h) - veld(X, Y, Z - h)]), 0.74, 0.6, 0.53, 4);
+  }
+  for (let z = 1; z < e - 1; z++) for (let y = 1; y < b - 1; y++) for (let x = 1; x < a - 1; x++) for (let as = 0; as < 3; as++) {
+    const p = f[nr(x, y, z)] < 0, q = f[nr(x + (as === 0), y + (as === 1), z + (as === 2))] < 0;
+    if (p === q) continue;
+    const u = as === 0 ? [0, 1, 0] : as === 1 ? [0, 0, 1] : [1, 0, 0], v = as === 0 ? [0, 0, 1] : as === 1 ? [1, 0, 0] : [0, 1, 0];
+    const h = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => id[nr(x - u[0] * i - v[0] * j, y - u[1] * i - v[1] * j, z - u[2] * i - v[2] * j)]);
+    if (h.every(i => i >= 0)) idx.push(h[0], h[1], h[2], h[0], h[2], h[3]);
+  }
+  // de mouw: een witte manchet en een donkere arm die in het niets verdwijnt
+  const buis = (y0, y1, r0, r1, kl) => { const s = d.length / 10, n = 28; for (let i = 0; i <= n; i++) for (const k of [0, 1]) { const h = i / n * Math.PI * 2, rr = k ? r1 : r0, Y = k ? y1 : y0; d.push(0.15 + Math.cos(h) * rr, Y, 0.14 + Math.sin(h) * rr, Math.cos(h), 0, Math.sin(h), ...kl, 5); if (i < n) idx.push(s + i * 2, s + i * 2 + 1, s + i * 2 + 2, s + i * 2 + 1, s + i * 2 + 3, s + i * 2 + 2); } };
+  buis(1.92, 2.22, 0.25, 0.27, [0.8, 0.79, 0.77]);
+  buis(2.1, 2.1001, 0.2, 0.32, [0.1, 0.1, 0.11]);
+  buis(2.1, 60, 0.32, 3.2, [0.1, 0.1, 0.11]);
+  return vorm(d, idx);
+}
+const hand = maakHand();
+/* ---------- dingen ---------- */
+const SOORT = [["kasteel", [0.9, 0.13, 0.03], 0.68], ["verbinding", [0.03, 0.16, 0.8], 0.53], ["pak", [0.9, 0.5, 0.02], 0.89], ["dagen", [0.02, 0.4, 0.12], 0.3], ["code", [0.85, 0.84, 0.82], 0.57]].slice(0, Kit.tile ? 3 : 5);
+const RR = 0.25;
+let dingen = [], vast = null, lamp = null, hp = [0.6, 0.6, 0.4], schok = 0, beurt = 0;
+const nieuw = (i, x, y, z, rr = RR) => ({ i, p: [x, y, z], v: [0, 0, 0], r: rr, om: r(-0.6, 0.6), kantel: 0, kv: 0, s: 0.01, los: 0 });
+SOORT.forEach(async (s, i) => { s.mesh = mesh(await Kit.model(s[0])); if (dingen.length < SOORT.length) { const p = [[1.7, 1.5], [-2.1, 1.9], [1.9, -1.4], [0.5, 2.3], [-2.1, -1.8]][i]; dingen.push(nieuw(i, p[0], 0.5, p[1])); } Kit.kick(); });
+Kit.image("lamp.jpg").then(i => { lamp = texture(i); Kit.kick(); });
+const laagst = d => SOORT[d.i][2] * d.r, opTafel = (x, z, m) => Math.max(Math.abs(x - MX), Math.abs(z - MZ)) < m;
+function gaNaar(d, k) { d.p = naar(d.p, k); d.v = d.v.map(x => x * schaal(k)); d.r *= schaal(k); }
+function val(dt) {
+  for (const d of dingen) {
+    d.s += (1 - d.s) * (1 - Math.exp(-dt * 8));
+    if (d === vast) { d.kantel += (0 - d.kantel) * dt * 4; d.kv = 0; continue; }
+    d.los += dt;
+    const groot = d.r > 0.5, p = d.p, v = d.v, l = laagst(d);
+    // valt het in de maquette, dan valt het vier keer zo groot in de kamer. Precies hetzelfde plaatje, dus je ziet er niets van
+    if (!groot && d.r > 0.02 && opTafel(p[0], p[2], R * S) && p[1] > T - 0.02 && p[1] < T + 3) { gaNaar(d, -1); d.v[1] = Math.min(d.v[1], 0); }
+    else if (Math.max(Math.abs(p[0]), Math.abs(p[2])) > R + 0.02) gaNaar(d, 1);   // van de rand: een kamer groter, en dus zelf kleiner
+    v[1] -= 7 * dt;
+    for (let i = 0; i < 3; i++) p[i] += v[i] * dt;
+    const y = p[1] - laagst(d);
+    let vloer = 0;
+    if (opTafel(p[0], p[2], TH)) vloer = T;
+    if (vloer && y < T - 0.12 || (groot && opTafel(p[0], p[2], TH + d.r * 0.6) && y < T + 0.4)) { // van de tafel af
+      const dx = p[0] - MX, dz = p[2] - MZ, a = Math.abs(dx) > Math.abs(dz), m = TH + d.r * 0.6;
+      const doel = a ? MX + Math.sign(dx || 1) * m : MZ + Math.sign(dz || 1) * m, as = a ? 0 : 2;
+      p[as] += (doel - p[as]) * (1 - Math.exp(-dt * 9));
+      vloer = 0;
+    }
+    if (p[1] - l < vloer) {
+      if (v[1] < -1.5 && groot) { schok = Math.min(1, -v[1] / 5); dingen.forEach(o => { if (o !== d && o !== vast && !(o.r > 0.5)) { o.v[1] += r(0.9, 1.7); o.kv += r(-5, 5); } }); }
+      p[1] = vloer + l;
+      if (v[1] < -0.6) d.kv += v[1] * r(-0.7, 0.7);
+      v[1] *= v[1] < -0.8 ? -0.26 : 0;
+      const w = Math.exp(-dt * 7);
+      v[0] *= w; v[2] *= w;
+      d.kv += (-d.kantel * 60 - d.kv * 7) * dt;
+    } else d.kv -= d.kantel * 4 * dt;
+    d.kantel = klem(d.kantel + d.kv * dt, -1.2, 1.2);
+    const m = R - Math.min(d.r * 0.62, 1.2);
+    if (Math.abs(p[0]) > m && Math.abs(p[0]) < R) { p[0] += (klem(p[0], -m, m) - p[0]) * Math.min(1, dt * 12); }
+    if (Math.abs(p[2]) > m && Math.abs(p[2]) < R) { p[2] += (klem(p[2], -m, m) - p[2]) * Math.min(1, dt * 12); }
+  }
+  for (let i = 0; i < dingen.length; i++) for (let j = 0; j < i; j++) {
+    const a = dingen[i], b = dingen[j];
+    if (a === vast || b === vast) continue;
+    const e = [0, 1, 2].map(k => a.p[k] - b.p[k]), af = Math.hypot(...e) || 1e-3, te = (a.r + b.r) * 0.72 - af;
+    if (te <= 0) continue;
+    const ma = b.r ** 3 / (a.r ** 3 + b.r ** 3), k = Math.min(1, dt * 14) * te / af;
+    for (const x of [0, 2]) { a.p[x] += e[x] * k * ma; b.p[x] -= e[x] * k * (1 - ma); }
+  }
+}
+// waar is de muis in de kamer? Langs de kijklijn lopen tot de vloer of de tafel
+function wijst(cam, x, y) {
+  const d = norm([0, 1, 2].map(i => cam.x[i] * (x * 2 - 1) * cam.asp / cam.f + cam.y[i] * (1 - y * 2) / cam.f - cam.z[i]));
+  for (let s = 1; s < 22; s += 0.06) {
+    const p = cam.oog.map((v, i) => v + d[i] * s), u = Math.max(Math.abs(p[0] - MX), Math.abs(p[2] - MZ)), h = T * klem((TH + 0.25 - u) / 0.25, 0, 1);
+    if (p[1] < h || (p[2] < -R + 0.1 && Math.abs(p[0]) < R && p[1] < H)) return [klem(p[0], -R + 0.2, R - 0.2), Math.max(h, 0), klem(p[2], -R + 0.25, R - 0.15)];
+  }
+  return null;
+}
+function opScherm(cam, p) { const e = p.map((v, i) => v - cam.oog[i]), z = -stip(cam.z, e); return z < 0.1 ? null : [0.5 + stip(cam.x, e) * cam.f / cam.asp / z / 2, 0.5 - stip(cam.y, e) * cam.f / z / 2, z]; }
+function pak(d, k) { if (k) gaNaar(d, k); vast = d; d.v = [0, 0, 0]; d.los = 0; }
+function grijp(cam, x, y) {
+  let best = null;
+  dingen.forEach(d => [0, 1].forEach(k => {
+    const q = opScherm(cam, naar(d.p, k)), rr = d.r * schaal(k);
+    if (!q) return;
+    const a = Math.hypot((q[0] - x) * cam.asp, q[1] - y), m = rr * cam.f / q[2] / 2 * 1.05 + 0.012;
+    if (rr > 0.03 && a < m && (!best || a / m < best.a)) best = { a: a / m, d, k };
+  }));
+  if (best) return pak(best.d, best.k);
+  const i = beurt++ % SOORT.length;
+  if (!SOORT[i].mesh) return;                                          // nog niet geladen
+  const d = nieuw(i, ...hp);
+  dingen.push(d);
+  if (dingen.length > 8) dingen.splice(dingen.findIndex(o => o !== vast), 1);
+  pak(d, 0);
+}
+Kit.hint("houd ingedrukt om iets op te pakken — laat het los in de kleine kamer, en pas op");
+/* ---------- uit zichzelf: van de vloer naar de maquette, en weer terug ---------- */
+let fase = 0, klok = 0, plan = null, vorig = false, zelf = 0;
+function speelt(dt) {
+  klok -= dt;
+  const bij = (p, m = 0.1) => Math.hypot(hp[0] - p[0], hp[2] - p[2]) < m;
+  if (!plan || !dingen.includes(plan.d)) { const l = dingen.filter(d => d.r > 0.15 && d.r < 0.4), reus = dingen.find(d => d.r > 0.5); if (!l.length && !reus) return [0, 0.5, 2]; plan = { d: reus || l[zelf++ % l.length] }; fase = reus ? 4 : 0; }
+  const d = plan.d;
+  if (fase === 0) { if (bij(d.p)) { pak(d, 0); plan.naar = naar(zelf % 3 ? [r(1.6, 2), 0, r(0.6, 1.4)] : [r(-2.1, -1.8), 0, r(-1, 1.2)], 1); fase = 1; klok = 0.5; } return d.p; }
+  if (fase === 1) { if (klok > 0) return hp; if (bij(plan.naar, 0.05)) { vast = null; fase = 2; klok = 3.4; } return plan.naar; }
+  if (fase === 2) { if (klok < 0) fase = 4; return [plan.naar[0], T + 0.3, plan.naar[2]]; }
+  if (fase === 4) { const q = naar(d.p, 1); if (bij(q, 0.04)) { pak(d, 1); plan.naar = [r(0.9, 2.3) * (Math.random() < 0.5 ? -1 : 1), 0, r(0.9, 2)]; fase = 5; klok = 0.5; } return q; }
+  if (klok > 0) return hp;
+  if (bij(plan.naar)) { vast = null; plan = null; }
+  return plan ? plan.naar : hp;
+}
+let blik = [0.35, 0.36];
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, asp = c.w / c.h, n = 0.12, v = 900;
+  blik[0] += (0.3 + (p.real ? (p.x - 0.5) * -0.5 : Math.sin(t * 0.21) * 0.28) - blik[0]) * (1 - Math.exp(-dt * 1.6));
+  blik[1] += (0.43 + (p.real ? (p.y - 0.5) * 0.12 : Math.sin(t * 0.17) * 0.03) - blik[1]) * (1 - Math.exp(-dt * 1.6));
+  schok *= Math.exp(-dt * 5);
+  const sch = Kit.calm ? 0 : schok * 0.07 * Math.sin(t * 46), ver = (Kit.tile ? 6.7 : 7.2) / Math.min(1, Math.pow(asp, 0.82)), z = norm([Math.sin(blik[0]) * Math.cos(blik[1]), Math.sin(blik[1]), Math.cos(blik[0]) * Math.cos(blik[1])]), x = norm(kruis([0, 1, 0], z)), y = kruis(z, x), f = 2.05;
+  const oog = [-0.1 + z[0] * ver, 0.95 + z[1] * ver + sch, z[2] * ver], cam = { x, y, z, f, asp, oog };
+  const proj = [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, -(v + n) / (v - n), -1, 0, 0, -2 * v * n / (v - n), 0], m = maal(proj, kijk(x, y, z, oog));
+  // de hand
+  if (p.real) {
+    if (p.down && !vorig) grijp(cam, p.x, p.y);
+    if (!p.down) vast = null;
+    plan = null;
+  } else if (vorig) vast = null;
+  vorig = p.down && p.real;
+  let doel = p.real ? wijst(cam, p.x, p.y) || hp : Kit.calm ? [MX, T, MZ] : speelt(dt);
+  const opTaf = klem((TH + 0.25 - Math.max(Math.abs(doel[0] - MX), Math.abs(doel[2] - MZ))) / 0.25, 0, 1);
+  const hoogte = Math.max(p.real ? doel[1] : 0, T * opTaf) + (vast ? laagst(vast) + 0.28 + 0.12 * opTaf : fase === 0 || fase === 4 || p.real ? 0.16 : 0.3);
+  const k = 1 - Math.exp(-dt * (p.real ? 14 : 3.2));
+  hp = [hp[0] + (doel[0] - hp[0]) * k, hp[1] + (hoogte - hp[1]) * (1 - Math.exp(-dt * 8)), hp[2] + (doel[2] - hp[2]) * k];
+  if (vast) vast.p = hp.slice();
+  const top = vast ? Math.min(laagst(vast) * 0.9, 0.5) : 0, wieg = Math.sin(t * 1.3) * 0.04, hs = HAND;
+  val(Kit.calm ? dt * 0.8 : dt);
+  // duwen: de hand in deze kamer, en de reus
+  [0, -1].forEach(q => { const h = naar(hp, q), rr = 0.16 * schaal(q); dingen.forEach(d => { if (d === vast) return; const e = [d.p[0] - h[0], d.p[1] - h[1], d.p[2] - h[2]], a = Math.hypot(...e) || 1, te = rr + d.r * 0.6 - a; if (te > 0 && d.los > 0.8 && p.real) { d.p[0] += e[0] / a * te * 0.3; d.p[2] += e[2] / a * te * 0.3; } }); });
+  const ch = Math.cos(0.55), sh = Math.sin(0.55), cw = Math.cos(0.2 + wieg), sw = Math.sin(0.2 + wieg);      // een beetje schuin van achteren
+  const handM = [ch * hs, 0, -sh * hs, 0, (sh * -sw) * hs, cw * hs, (ch * -sw) * hs, 0, sh * cw * hs, sw * hs, ch * cw * hs, 0, hp[0], hp[1] + top, hp[2], 1];
+  const een = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const dm = d => { const co = Math.cos(d.om), si = Math.sin(d.om), ca = Math.cos(d.kantel), sa = Math.sin(d.kantel), q = d.r * d.s; return [co * ca * q, sa * q, -si * ca * q, 0, -co * sa * q, ca * q, si * sa * q, 0, si * q, 0, co * q, 0, ...d.p, 1]; };
+  const los = dingen.map(d => ({ d, m: dm(d) }));
+  const teken = (prog, u, k, alles) => {
+    if (alles) { use(prog, { ...u, laag: laag(k), ding: een }); kamer(); }
+    if (k > -2) { use(prog, { ...u, laag: laag(k), ding: handM }); hand(); }        // de hand van de reus van de reus hangt te vaak in de weg
+    gl.vertexAttrib4f(2, 0, 0, 0, 6);
+    if (alles && k < 3) los.forEach(o => { if (o.d === vast && k < -1) return; use(prog, { ...u, laag: laag(k), ding: o.m, kleur: SOORT[o.d.i][1] }); SOORT[o.d.i].mesh.draw(); });
+  };
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sfb);
+  gl.viewport(0, 0, SM, SM);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  for (const q of [-1, 0, 1]) teken(donker, { m: zon }, q, q >= 0);
+  if (vast) { gl.vertexAttrib4f(2, 0, 0, 0, 6); use(donker, { m: zon, laag: laag(-1), ding: dm(vast) }); SOORT[vast.i].mesh.draw(); }
+  into(null);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!lamp) return;
+  for (let q = -3; q <= (Kit.tile ? 2 : 3); q++) teken(verf, { m, oog, zon, schaduw: sdiep, lamp, gloed: Kit.calm ? 1 : 1 + 0.06 * Math.sin(t * 1.7) }, q, true);
+});
+</script>
+</body>
+</html>

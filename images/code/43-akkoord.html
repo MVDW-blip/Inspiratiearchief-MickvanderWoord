@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>akkoord</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+<style>
+  body { cursor: default; }
+  #kerk { position: fixed; left: 50%; top: 50%; width: 0; height: 0; }
+  #kerk, #kerk * { pointer-events: none; }
+  #oog { position: absolute; width: 2px; height: 2px; perspective: 1400px; perspective-origin: 0 0; }
+  #hoofd, .vak { position: absolute; left: 0; top: 0; width: 2px; height: 2px; transform-origin: 0 0; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; }
+  .vak > *, #hoofd > .p { position: absolute; left: 0; top: 0; background-size: 100% 100%; backface-visibility: visible; will-change: transform; }
+  .raam { clip-path: path("M0 420V190C0 110 60 40 110 0C160 40 220 110 220 190V420Z"); }
+  .mist { background: radial-gradient(closest-side, transparent 20%, rgba(0,0,0,.75) 42%, #000 70%); }
+  #schemer { position: fixed; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse 62% 74% at 50% 46%, transparent 12%, rgba(0,0,0,.5) 52%, rgba(0,0,0,.94)); will-change: opacity; }
+  #gloed { background: radial-gradient(closest-side, #fff 24%, #fff0d4 32%, rgba(255,200,130,.75) 42%, rgba(255,130,100,.28) 64%, transparent); }
+  #stralen { background: repeating-conic-gradient(rgba(255,235,200,.3) 0 4deg, transparent 8deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 10%, transparent); mask: radial-gradient(closest-side, #000 10%, transparent); border-radius: 50%; }
+  #roos { border-radius: 50%; background: #050505; box-shadow: 0 0 0 9px #f4f1ea, 0 0 0 13px #000, 0 0 0 18px #c9c5bc; filter: saturate(1.35) contrast(1.1) brightness(1.2); }
+  #roos i { position: absolute; left: 50%; top: 50%; background-size: 1400% 1400%; }
+  #vloerlicht { background: radial-gradient(closest-side, rgba(255,214,150,.5), rgba(255,150,120,.16) 50%, transparent); }
+  #banier { position: fixed; z-index: 3; left: 50%; bottom: max(9vh, 50px); width: min(430px, calc(100vw - 40px)); margin-left: calc(min(430px, 100vw - 40px) / -2); box-sizing: border-box; padding: 46px 26px 0; border-radius: 12px;
+    background: #fff; color: #444; text-align: center; font-size: 13px; line-height: 1.5; letter-spacing: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.2), 0 0 120px rgba(255,236,205,.45); overflow: visible; transform-origin: 50% -60%; will-change: transform, opacity; }
+  #banier svg { position: absolute; left: 50%; top: -38px; width: 76px; margin-left: -38px; transform-origin: 50% 50%; filter: drop-shadow(0 2px 8px rgba(0,0,0,.35)); }
+  #banier b { display: block; font-size: 23px; line-height: 1.2; letter-spacing: -0.02em; color: #000; margin-bottom: 8px; }
+  #banier p { margin: 0 auto 18px; max-width: 330px; text-wrap: balance; }
+  #banier div { display: flex; gap: 8px; }
+  #banier button { flex: 1; font: inherit; font-weight: 600; font-size: 14px; padding: 12px 4px; border-radius: 7px; border: 1px solid #ccc; background: #fff; color: #777; cursor: pointer; }
+  #banier button:last-child, #banier button.ja { background: #1663ff; border-color: #1663ff; color: #fff; }
+  #banier button:focus-visible { outline: 3px solid #9cf; outline-offset: 2px; }
+  #banier small { display: block; margin-top: 12px; padding-bottom: 14px; font-size: 10.5px; color: #999; }
+  #banier u { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; border-radius: 0 0 12px 12px; }
+  #banier u::after { content: ""; position: absolute; inset: 0; background: #1663ff; transform-origin: 0 0; transform: scaleX(var(--v, 0)); }
+  @media (max-width: 620px) { #banier { bottom: 112px; } }
+  html.tegel #banier { width: 62%; left: 19%; margin: 0; bottom: 6%; padding: 24px 14px 12px; border-radius: 9px; }
+  html.tegel #banier svg { width: 44px; margin-left: -22px; top: -22px; }
+  html.tegel #banier b { font-size: 16px; }
+  html.tegel #banier p, html.tegel #banier small, html.tegel #banier button:first-child { display: none; }
+  html.tegel #banier button { padding: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<script>
+// Een kathedraal, gebouwd van de vensters waar je elke dag "akkoord" tegen zegt. Klik, en het orgel speelt een akkoord.
+// Niemand leest de voorwaarden, iedereen zegt amen. Weigeren kan niet, weggaan is akkoord, niets doen ook; en het licht komt nooit dichterbij.
+const A = window.ATLAS || { n: 196, cols: 14 }, N = Kit.tile ? 6 : 7, S = Kit.tile || Kit.touch || devicePixelRatio > 1.5 ? 1 : 2, L = 450, P = 1400, rnd = (a, b) => a + Math.random() * (b - a);
+const LITANIE = [
+  ["Wij geven om u", "Neem hiervan, gij allen. Dit gebouw gebruikt koekjes om u nooit meer te vergeten."],
+  ["Wij weten waar u was", "Uw locatie is veilig bij ons. Zij was altijd al bij ons."],
+  ["Wij zien u", "Uw gezicht helpt ons gezichten te herkennen. Ook het uwe."],
+  ["Wij vergeven u", "Uw hele zoekgeschiedenis. Ook die ene nacht in maart."],
+  ["Wij horen u", "Uw stilte wordt opgevat als instemming."],
+  ["Wij onthouden u", "Tot in de eeuwigheid, of twee jaar na uw laatste bezoek."],
+  ["Wij weten wat u wilt", "Nog voordat u het wilt. Blijft u rustig staan."],
+  ["U heeft dit niet gelezen", "Niemand leest dit. Dat is wat ons verbindt."],
+  ["Wij zijn met velen", "Ik en mijn 1.546 partners gaan met u mee, waar u ook heen gaat."],
+  ["Er is geen uitgang", "Er is ook nooit een ingang geweest. Alleen voorwaarden."],
+  ["Amen betekent akkoord", "Dat betekende het altijd al.", "Amen"]
+];
+/* ---------- de bouwstenen ---------- */
+const svg = (w, h, s) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" font-family="Inter,Helvetica Neue,Helvetica,Arial,sans-serif">${s}</svg>`)}")`;
+const regels = (x, y, w, n, k) => Array.from({ length: n }, (_, i) => `<rect x="${x}" y="${y + i * 7}" width="${i === n - 1 ? w * 0.6 : w - (i * 37 % 11)}" height="2.6" fill="${k}"/>`).join("");
+const steen = (titel, donker) => svg(120, 92, `<rect x="1" y="1" width="118" height="90" rx="7" fill="${donker ? "#17181b" : "#fff"}" stroke="${donker ? "#5b5e66" : "#aaa"}"/><text x="10" y="20" font-size="${Math.min(11, 190 / titel.length)}" font-weight="700" fill="${donker ? "#fff" : "#111"}">${titel}</text>${regels(10, 29, 98, 4, donker ? "#666" : "#bbb")}<rect x="10" y="64" width="46" height="17" rx="3" fill="none" stroke="${donker ? "#777" : "#bbb"}"/><text x="33" y="75.500" font-size="8" text-anchor="middle" fill="#888">Weigeren</text><rect x="62" y="64" width="46" height="17" rx="3" fill="#1663ff"/><text x="85" y="75.500" font-size="8" font-weight="600" text-anchor="middle" fill="#fff">Akkoord</text>`);
+const STEEN = LITANIE.slice(0, 7).map(l => steen(l[0], false)), DONKER = LITANIE.slice(0, 4).map(l => steen(l[0], true));
+const KLEIN = ["1.1 De bezoeker, hierna: u,", "geeft zichzelf, hierna: alles,", "aan de beheerder, hierna: wij.", "1.2 Wij nemen dit aan.", "2.1 U heeft geen andere", "vensters voor ons aangezicht.", "2.2 Gij zult niet wissen.", "2.3 Gij zult niet weigeren.", "3.1 Wat u zoekt wordt bewaard.", "Wat u vindt ook.", "3.2 Wat u vergeet", "onthouden wij voor u.", "4.1 Dit artikel wordt door", "niemand gelezen.", "4.2 Ook dit niet.", "4.3 Ook dit niet."];
+const pilaar = (bg, inkt) => svg(90, 500, `<rect width="90" height="500" fill="${bg}"/>` + Array.from({ length: 70 }, (_, i) => `<text x="4" y="${10 + i * 7}" font-size="5.200" ${/^\d/.test(KLEIN[i % 16]) ? 'font-weight="700"' : ""} fill="${inkt}">${KLEIN[i % 16]}</text>`).join("") + `<rect x="80" width="10" height="500" fill="rgba(128,128,128,.35)"/><rect x="82" y="30" width="6" height="22" rx="3" fill="rgba(60,60,60,.8)"/>`);
+const VOOR = pilaar("#f1f1ef", "#333"), ZIJ = pilaar("#8f8d8a", "#222");
+const vloer = aan => svg(600, 450, `<rect width="600" height="450" fill="#0c0c0d"/>` + Array.from({ length: 48 }, (_, i) => { const x = i % 8 * 75, y = (i >> 3) * 75, zw = (i + (i >> 3)) % 2, ja = aan && zw; return `<rect x="${x + 5}" y="${y + 5}" width="65" height="65" rx="9" fill="${ja ? "#1663ff" : zw ? "#2c2d31" : "#d9d8d5"}" stroke="#777" stroke-width="2"/>${ja ? `<path d="M${x + 20} ${y + 39}l13 13l23-29" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>` : ""}`; }).join(""));
+const VLOER = [vloer(false), vloer(true)];
+const KOEK = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#d9a561"/><circle cx="50" cy="50" r="42" fill="#e9bd7d"/><g fill="#4a2a17"><circle cx="50" cy="20" r="6.500"/><circle cx="50" cy="37" r="7"/><circle cx="50" cy="54" r="6"/><circle cx="50" cy="72" r="7"/><circle cx="33" cy="38" r="6"/><circle cx="67" cy="37" r="6.500"/></g></svg>`;
+/* ---------- de bouw ---------- */
+// s: hoeveel keer zo groot een steen getekend wordt (daarna weer verkleind), zodat de letters van dichtbij scherp zijn
+const el = (in_, w, h, tf, stijl = {}, klas = "", s = 1) => { w *= s; h *= s; if (s !== 1) tf += ` scale(${1 / s})`; const d = document.createElement("div"); if (klas) d.className = klas; d.style.cssText = `width:${w}px;height:${h}px;margin:${-h / 2}px 0 0 ${-w / 2}px;transform:${tf}`; Object.assign(d.style, stijl); in_.appendChild(d); return d; };
+const kerk = document.createElement("div");
+kerk.id = "kerk";
+kerk.innerHTML = `<div id="oog"><div id="hoofd"></div></div>`;
+document.body.appendChild(kerk);
+const hoofd = document.getElementById("hoofd"), VER = P - 350 - N * L - 60;   // zo ver weg hangt het licht
+const KLEUR = [1, 2, 4, 9, 10, 11, 13, 19, 23, 25, 26, 32, 43, 44, 45, 61, 62, 69, 87, 90, 103, 111, 115, 121, 122, 123, 126, 128, 144, 154, 155, 162, 165, 170, 171, 172, 175, 195]; // de beelden die het mooist glas zijn
+const LOOD = [60, 120].map(a => `repeating-linear-gradient(${a}deg, #000 0 3px, transparent 3px 36px)`).join() + ",linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.65))";
+let zak = [];
+function beeld(d, glas) {
+  if (!zak.length) zak = [...KLEUR].sort(() => Math.random() - 0.5);
+  const b = zak.pop(), pl = `${b % A.cols / 13 * 100}% ${Math.floor(b / A.cols) / 13 * 100}%`, lood = glas === true;
+  d.style.backgroundImage = (lood ? LOOD + "," : "") + "url(assets/atlas.jpg)";
+  d.style.backgroundSize = (lood ? "auto,auto,auto," : "") + "1400% 1400%";
+  d.style.backgroundPosition = (lood ? "0 0,0 0,0 0," : "") + pl;
+}
+const GRIJS = 170, BOOG = -330;                                          // de vloer, en de hoogte waar de bogen beginnen
+const gloed = el(hoofd, 380, 380, "", {}, "p"), stralen = el(hoofd, 650, 650, "", {}, "p"), roos = el(hoofd, 500, 500, "", {}, "p");
+gloed.id = "gloed"; stralen.id = "stralen"; roos.id = "roos";
+for (let i = 0; i < 12; i++) [[182, 112, 112, i * 30, "M26 112L4 44C4 -14 108 -14 108 44L86 112Z"], [93, 56, 62, i * 30 + 15, "M15 62L2 22C2 -6 54 -6 54 22L41 62Z"]].forEach(([r, w, h, a, vorm]) => { const d = document.createElement("i"); d.style.cssText = `width:${w}px;height:${h}px;margin:${-h / 2}px 0 0 ${-w / 2}px;clip-path:path("${vorm}");transform:rotate(${a}deg) translateY(${-r}px)`; beeld(d); roos.appendChild(d); });
+roos.insertAdjacentHTML("beforeend", KOEK.replace("<svg", '<svg style="position:absolute;left:192px;top:192px;width:116px"'));
+const vlicht = el(hoofd, 560, 2600, `translate3d(0,${GRIJS - 3}px,${VER + 1300}px) rotateX(90deg)`, {}, "p", 1 / 5);
+vlicht.id = "vloerlicht";
+const vakken = [];
+for (let i = 0; i < N; i++) {
+  const v = document.createElement("div"), o = { el: v, nr: i, ramen: [], vloer: null, mist: null };
+  v.className = "vak";
+  hoofd.appendChild(v);
+  // gewelf, raam, pilaar en boog; alles twee keer, links en rechts
+  [-1, 1].forEach(k => {
+    for (let j = 0; j < 4; j++) { const a = (j + 0.5) * 15 * Math.PI / 180, x = k * (-300 + 600 * Math.cos(a)), y = BOOG - 600 * Math.sin(a); el(v, L - 4, 155, `translate3d(${x}px,${y}px,${-L / 2}px) rotateZ(${-k * (j + 0.5) * 15}deg) rotateY(${-k * 90}deg)`, { backgroundImage: DONKER[(j + i) % 4] }); }
+    o.ramen.push(el(v, 220, 420, `translate3d(${k * 301}px,-110px,${-L / 2}px) rotateY(${-k * 90}deg)`, {}, "raam"));
+    el(v, 90, 500, `translate3d(${k * 258}px,-80px,-45px) rotateY(90deg)`, { backgroundImage: ZIJ }, "", S);
+    el(v, 90, 500, `translate3d(${k * 302}px,-80px,0)`, { backgroundImage: VOOR }, "", S);
+    for (let j = 0; j < 8; j++) { const a = (j + 0.5) * 7.5, q = a * Math.PI / 180; el(v, 104, 78, `translate3d(${k * (-300 + 602 * Math.cos(q))}px,${BOOG - 602 * Math.sin(q)}px,${j % 2}px) rotateZ(${-k * a}deg)`, { backgroundImage: STEEN[(j * 3 + i + (k > 0)) % 7] }, "", S); }
+  });
+  o.vloer = el(v, 600, L, `translate3d(0,${GRIJS}px,${-L / 2}px) rotateX(90deg)`);
+  o.mist = el(v, 2400, 2400, `translate3d(0,-260px,${-L + 4}px)`, {}, "mist", 1 / 8);
+  o.ramen.forEach(d => beeld(d, true));
+  vakken.push(o);
+}
+const schemer = document.createElement("div");
+schemer.id = "schemer";
+document.body.appendChild(schemer);
+/* ---------- het venster ---------- */
+const ban = document.createElement("section");
+ban.id = "banier";
+ban.setAttribute("aria-live", "polite");
+ban.innerHTML = KOEK + `<b></b><p></p><div><button type="button">Weigeren</button><button type="button">Akkoord</button></div><small>Door te klikken gaat u akkoord. Door niets te doen ook.</small><u></u>`;
+document.body.appendChild(ban);
+const [nee, ja] = ban.querySelectorAll("button"), koek = ban.querySelector("svg"), balk = ban.querySelector("u");
+let nr = 0, komt = 0, gaat = -1, pos = 0, doel = 0, snel = 0, wacht = 0, houd = 0, bid = 0, licht = 0;
+function schrijf() { const l = LITANIE[nr % LITANIE.length]; ban.querySelector("b").textContent = l[0]; ban.querySelector("p").textContent = l[1]; ja.textContent = l[2] || "Akkoord"; weiger(false); }
+function weiger(a) { nee.textContent = a ? ja.textContent : "Weigeren"; nee.classList.toggle("ja", a); }
+nee.addEventListener("pointerenter", () => weiger(true));
+nee.addEventListener("focus", () => weiger(true));
+nee.addEventListener("pointerleave", () => weiger(false));
+function akkoord() {
+  if (gaat >= 0) return;
+  gaat = 0;
+  doel += 1;
+  wacht = 0;
+  licht = 1;
+  Kit.kick();
+}
+/* ---------- het orgel ---------- */
+const TONEN = [[38, 57, 62, 65, 69], [34, 58, 62, 65, 70], [41, 57, 60, 65, 72], [36, 55, 64, 67, 72], [43, 58, 62, 67, 70], [38, 57, 62, 65, 74], [33, 57, 61, 64, 73], [38, 57, 62, 66, 74]];
+let ac = null, uit = null, golf = null, stil = false, klank = 0, speelt = null;
+function orgel() {
+  if (Kit.tile || stil) return;
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      uit = ac.createGain();
+      const druk = ac.createDynamicsCompressor(), galm = ac.createConvolver(), n = ac.sampleRate * 4, b = ac.createBuffer(2, n, ac.sampleRate), nat = ac.createGain();
+      for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let z = 0; for (let i = 0; i < n; i++) { z += ((Math.random() * 2 - 1) - z) * 0.35; d[i] = z * Math.pow(1 - i / n, 3); } }
+      galm.buffer = b;
+      nat.gain.value = 0.8;
+      uit.gain.value = 0.5;
+      uit.connect(druk);
+      uit.connect(galm).connect(nat).connect(druk);
+      druk.connect(ac.destination);
+      golf = ac.createPeriodicWave(new Float32Array(13), Float32Array.from([0, 1, 0.6, 0.3, 0.42, 0, 0.16, 0, 0.2, 0, 0, 0, 0.07]));
+    }
+    if (ac.state === "suspended") ac.resume();
+    los();
+    const g = ac.createGain(), nu = ac.currentTime, o = [];
+    g.gain.setValueAtTime(0, nu);
+    g.gain.linearRampToValueAtTime(0.05, nu + 0.22);
+    g.connect(uit);
+    TONEN[klank++ % TONEN.length].forEach(m => [-3, 4].forEach(ct => { const s = ac.createOscillator(); s.setPeriodicWave(golf); s.frequency.value = 440 * 2 ** ((m - 69) / 12); s.detune.value = ct; s.connect(g); s.start(); o.push(s); }));
+    speelt = { g, o, t: nu };
+  } catch {}
+}
+function los(lang = 0) { // de toetsen weer omhoog
+  if (!speelt) return;
+  const { g, o, t } = speelt, eind = Math.max(ac.currentTime, t + lang);
+  speelt = null;
+  g.gain.setTargetAtTime(0, eind, 0.4);
+  o.forEach(s => s.stop(eind + 3));
+}
+schrijf();
+// een telefoon mag pas geluid maken als de vinger weer los is; daarna meteen
+addEventListener("pointerdown", e => { if (!e.target.closest(".knoppen, a") && (ac || e.pointerType === "mouse")) orgel(); });
+addEventListener("pointerup", e => { if (e.target.closest && e.target.closest(".knoppen, a")) return; if (!speelt) orgel(); los(2.2); akkoord(); });
+addEventListener("pointercancel", () => los());
+[nee, ja].forEach(b => b.addEventListener("click", e => { if (!e.detail) { orgel(); los(2.2); akkoord(); } })); // met het toetsenbord
+document.addEventListener("visibilitychange", () => { if (document.hidden) los(); });
+Kit.hint("klik op akkoord — iets anders mag ook, dat is ook akkoord — houd ingedrukt om te bidden");
+Kit.knop("geluid uit", b => { stil = !stil; if (stil) los(); b.textContent = stil ? "geluid aan" : "geluid uit"; });
+/* ---------- de mis ---------- */
+let kx = 0, ky = 0, k0 = 0;
+function pas() { const s = Math.max(innerHeight / 860, innerWidth / 1500); kerk.style.transform = `translateY(${innerHeight * (Kit.tile ? 0.0 : 0.05)}px) scale(${k0 = s})`; }
+pas();
+addEventListener("resize", () => { pas(); Kit.kick(); });
+const zacht = x => x * x * (3 - 2 * x);
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, kort = 1 - Math.exp(-dt * 3);
+  houd = p.down ? houd + dt : 0;
+  bid += ((houd > 0.25 ? 1 : 0) - bid) * (1 - Math.exp(-dt * 1.6));
+  licht *= Math.exp(-dt * 1.1);
+  // lopen, en steeds een klein beetje vanzelf
+  if (!Kit.calm) doel += dt * 0.035;
+  snel += ((doel - pos) * 7 - snel * 4.6) * dt;
+  pos = Kit.calm ? doel : pos + snel * dt;
+  vakken.forEach(v => {
+    let r = v.nr - pos;
+    if (r < -1) { v.nr += N * Math.ceil(-1 - r > 0 ? (-1 - r) / N : 0) || N; v.ramen.forEach(d => beeld(d, true)); r = v.nr - pos; }
+    const z = P - 350 - r * L, ver = Math.max(0, Math.min(1, r / (N - 1)));
+    v.el.style.transform = `translate3d(0,0,${z.toFixed(2)}px)`;
+    v.mist.style.opacity = (0.36 * Math.sin(Math.PI * Math.min(1, ver + 0.12)) * (1 - 0.5 * bid)).toFixed(3);
+    const aan = r < 1.2 ? 1 : 0;
+    if (v.aan !== aan) { v.aan = aan; v.vloer.style.backgroundImage = VLOER[aan]; }
+  });
+  const gloei = Math.min(1, licht * 0.6 + bid);
+  gloed.style.opacity = 0.75 + 0.25 * gloei;
+  schemer.style.opacity = (0.88 - 0.75 * gloei).toFixed(3);
+  gloed.style.transform = `translate3d(0,-300px,${VER - 30}px) scale(${4 + 2.5 * gloei})`;
+  stralen.style.transform = `translate3d(0,-300px,${VER - 14}px) rotate(${t * (Kit.calm ? 0 : 1.5)}deg) scale(${4 + gloei * 2})`;
+  stralen.style.opacity = 0.5 + 0.5 * gloei;
+  roos.style.transform = `translate3d(0,-300px,${VER}px) rotate(${t * (Kit.calm ? 0 : 5)}deg) scale(${1 + bid * 0.7})`;
+  vlicht.style.opacity = 0.5 + 0.5 * gloei;
+  kx += ((p.x - 0.5) * 16 - kx) * kort;
+  ky += ((p.y - 0.5) * 12 - 1 - ky) * kort;
+  hoofd.style.transform = `translateZ(${P}px) rotateX(${(-ky).toFixed(3)}deg) rotateY(${kx.toFixed(3)}deg) translateZ(${-P}px)`;
+  // het venster komt uit het licht, en je loopt er dwars doorheen
+  if (gaat >= 0) { if ((gaat += dt / 0.55) >= 1) { gaat = -1; komt = 0; nr++; schrijf(); } }
+  else {
+    komt = Math.min(1, komt + dt / (Kit.calm ? 0.4 : 1.1));
+    if (!Kit.calm) wacht += p.down ? 0 : dt / (Kit.tile ? 4.5 : 9);
+    if (wacht >= 1) akkoord();
+  }
+  balk.style.setProperty("--v", wacht.toFixed(3));
+  const a = gaat >= 0 ? gaat : 0, i = 1 - Math.pow(1 - komt, 3);
+  ban.style.opacity = gaat >= 0 ? 1 - zacht(a) : Math.min(1, komt * 2.5) * (1 - bid);
+  ban.style.transform = Kit.calm ? "none" : gaat >= 0 ? `scale(${1 + a * a * 2.4})` : `scale(${0.06 + 0.94 * i})`;
+  koek.style.transform = Kit.calm ? "none" : `rotate(${Math.sin(t * 1.3) * 5}deg)`;
+});
+</script>
+</body>
+</html>

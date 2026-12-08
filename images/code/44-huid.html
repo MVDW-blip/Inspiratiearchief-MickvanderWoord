@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>huid</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// Een pagina met een huid. Krab, en het zwelt rood op; druk, en het bloed trekt weg; laat los, en er gaat kippenvel doorheen.
+// Er zijn mensen bij wie dit echt zo gaat: dermatografie, huidschrift. Hier schrijft de huid terug.
+const { gl, c, program, draw, target, pair, texture } = Kit.webgl({ max: Kit.touch ? 1.75 : 1.6 });
+const NAVEL = "vec2(0.0, navel)", CEL = Kit.tile ? "20.0" : Kit.touch ? "22.0" : "27.0";
+// wat nooit verandert: de lijntjes, de vlekjes, de aders (x = diepte, y = blos, z = pigment, w = ader)
+const vel = program(`
+  uniform float asp, zaad;
+  vec2 cel(vec2 p) { vec2 i = floor(p); float a = 9.0, b = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 g = i + vec2(x, y); float d = length(g + hash2(g) - p); if (d < a) { b = a; a = d; } else if (d < b) b = d; } return vec2(a, b - a); }
+  float wolk(vec2 p) { float s = 0.0, k = 0.5; for (int i = 0; i < 5; i++) { s += k * ruis(p); p = p * 2.03 + 7.1; k *= 0.5; } return s; }
+  void main() {
+    vec2 p = (uv - 0.5) * (asp > 1.0 ? vec2(asp, 1.0) : vec2(1.0, 1.0 / asp)), q = p + 0.02 * vec2(ruis(p * 7.0), ruis(p * 7.0 + 9.0));
+    float h = 0.4 + 0.5 * ruis(p * 2.0), k = cos(h), l = sin(h);
+    q = mat2(k, l, -l, k) * q * vec2(0.8, 1.15);
+    float d = 0.55 * smoothstep(0.0, 0.32, cel(q * 62.0).y) + 0.3 * smoothstep(0.0, 0.4, cel(q * 128.0 + 5.0).y) + 0.25 * wolk(p * 190.0);
+    float vlek = wolk(p * 5.0 + zaad) * 0.7 + wolk(p * 34.0) * 0.5, pig = 0.5 * wolk(p * 9.0 + 3.0 + zaad);
+    for (int n = 0; n < 2; n++) { float m = n == 0 ? 7.0 : 17.0; vec2 g = p * m + zaad, i = floor(g), o = hash2(i + zaad) * 0.6 + 0.2; float r = hash(i + 4.4 + zaad), v = length(fract(g) - o) + 0.06 * ruis(p * 140.0); if (r < 0.3) pig += (0.4 + 2.2 * r) * smoothstep(0.16, 0.05, v) * (n == 0 ? 0.8 : 0.5); }
+    float ad = abs(wolk(p * vec2(2.2, 1.5) + zaad * 3.0) - 0.47); 
+    uit = vec4(d, vlek, pig, smoothstep(0.035, 0.0, ad) * ruis(p * 3.0 + 2.0)); }`);
+// wat er met de huid gebeurt (x = zwelling, y = roodheid eromheen, z = weggedrukt bloed, w = jeuk)
+const voel = program(`
+  uniform sampler2D s, tekst; uniform vec2 px, a, b; uniform float asp, dt, dik, kracht, druk, woord;
+  void main() {
+    vec4 o = texture(s, uv); vec2 m = asp > 1.0 ? vec2(asp, 1.0) : vec2(1.0, 1.0 / asp), p = uv * m, u = a * m, v = b * m - u;
+    vec4 r = (texture(s, uv + vec2(px.x, 0)) + texture(s, uv - vec2(px.x, 0)) + texture(s, uv + vec2(0, px.y)) + texture(s, uv - vec2(0, px.y))) * 0.25;
+    float t = clamp(dot(p - u, v) / max(dot(v, v), 1e-9), 0.0, 1.0), d = length(p - u - v * t), e = length(p - b * m);
+    d += (ruis(p * 38.0) - 0.5) * dik * 0.6 + (ruis(p * 120.0) - 0.5) * dik * 0.25;
+    vec2 kr = (vec2(ruis(p * 22.0), ruis(p * 22.0 + 40.0)) - 0.5) * 0.013 / m;
+    float lijn = kracht * smoothstep(dik, dik * 0.35, d), vinger = druk * smoothstep(0.075, 0.03, e);
+    o.w = max(o.w * exp(-dt / 5.5), max(lijn, woord * texture(tekst, uv + kr).x));
+    o.w = max(o.w, 0.0);
+    o.x += (smoothstep(0.05, 0.9, o.w) - o.x) * (1.0 - exp(-dt * 1.7));
+    o.x = mix(o.x, r.x, 1.0 - exp(-dt * 9.0));
+    o.y = mix(o.y, r.y, 1.0 - exp(-dt * 180.0));
+    o.y += (max(o.w * 1.25, o.z * 0.45) - o.y) * (1.0 - exp(-dt * (o.w > o.y ? 3.0 : 0.35)));
+    o.z = max(mix(o.z, r.z, 1.0 - exp(-dt * 14.0)) * exp(-dt * 1.5), vinger);
+    uit = o; }`);
+// welke kant de haartjes op gekamd zijn
+const kam = program(`
+  uniform sampler2D s; uniform vec2 b, v; uniform float asp, dt;
+  void main() { vec2 m = asp > 1.0 ? vec2(asp, 1.0) : vec2(1.0, 1.0 / asp); float k = smoothstep(0.1, 0.0, length((uv - b) * m)) * min(1.0, length(v) * 60.0); uit = vec4(mix(texture(s, uv).xy * exp(-dt / 7.0), normalize(v + 1e-6), k * 0.4), 0, 1); }`);
+const kijk = program(`
+  uniform sampler2D vel, s, kamd; uniform vec2 px, vx, vinger, res; uniform float asp, t, adem, tint, druk, ril, koud, navel; uniform vec3 golf;
+  vec2 M;
+  float vorm(vec2 p) {
+    vec2 q = p - ${NAVEL}; q.y *= 1.12; float r = length(q);
+    float h = -0.12 * p.x * p.x / max(1.0, M.x * M.x * 0.5) - 0.05 * p.y * p.y / max(1.0, M.y * M.y) + adem * 0.03 * exp(-dot(p, p) * 1.2);
+    h -= 0.028 * exp(-r * r / 0.022) + 0.030 * exp(-r * r * (1.0 + 0.25 * sin(atan(q.y, q.x) * 3.0 + 0.6)) / 0.0012);
+    h += 0.010 * exp(-pow((length(q - vec2(0.0, -0.012)) - 0.062) / 0.02, 2.0)) * (0.6 + 0.8 * smoothstep(-0.03, 0.06, q.y));
+    h += 0.006 * exp(-dot(q + vec2(0.003, 0.012), q + vec2(0.003, 0.012)) / 0.00018);
+    vec2 f = (uv - vinger) * M; h -= druk * 0.03 * exp(-dot(f, f) / 0.0035) - druk * 0.008 * exp(-pow((length(f) - 0.11) / 0.03, 2.0));
+    return h; }
+  vec4 zacht(vec2 u) { return (texture(s, u + px * vec2(0.5, 0.5)) + texture(s, u + px * vec2(-0.5, 0.5)) + texture(s, u + px * vec2(0.5, -0.5)) + texture(s, u - px * 0.5)) * 0.25; }
+  void main() {
+    M = asp > 1.0 ? vec2(asp, 1.0) : vec2(1.0, 1.0 / asp);
+    vec2 w = 0.5 + (uv - 0.5) * (1.0 - adem * 0.008), p = (w - 0.5) * M;
+    vec4 b = texture(vel, w), o = zacht(w);
+    // het reliëf: fijn (de lijntjes), dik (wat opgezwollen is) en groot (de buik)
+    vec2 fd = vec2(b.x - texture(vel, w - vec2(vx.x, 0)).x, b.x - texture(vel, w - vec2(0, vx.y)).x) * 0.5;
+    vec2 dd = vec2(zacht(w + vec2(px.x, 0)).x - zacht(w - vec2(px.x, 0)).x, zacht(w + vec2(0, px.y)).x - zacht(w - vec2(0, px.y)).x) * 0.5;
+    float e = 0.003, v0 = vorm(p); vec2 gd = vec2(vorm(p + vec2(e, 0)) - v0, vorm(p + vec2(0, e)) - v0) / e;
+    vec2 g = p * ${CEL}, gi = floor(g), kip = vec2(0); float haar = 0.0, hs = 0.0, put = 0.0, pt = ${CEL} / res.y;
+    vec2 stroom = texture(kamd, w).xy; float zelf = ruis(p * 2.3) * 2.4 - 2.6;
+    // kippenvel: waar je bijna bent, waar de kou langskomt, en in een kring als je loslaat
+    float kou = golf.z * exp(-pow((length((uv - golf.xy) * M) - ril) / 0.16, 2.0)) + koud * smoothstep(0.25, 0.75, ruis(p * 1.7 + vec2(t * 0.25, -t * 0.13)));
+    vec2 bij = (uv - vinger) * M; kou = min(1.0, kou + 0.75 * exp(-dot(bij, bij) / 0.022) * (1.0 - druk));
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+      vec2 i = gi + vec2(x, y), h = hash2(i), q = g - i - 0.5 - (h - 0.5) * 0.95; float z = hash(i + 3.7), k = kou * (0.6 + 0.6 * z), l2 = dot(q, q);
+      float bult = exp(-l2 / 0.05); kip -= q * bult * k * 9.0;
+      put += exp(-l2 / 0.006) * (0.35 + k);
+      float hoek = zelf + (z - 0.5) * 1.1; vec2 r = normalize(vec2(cos(hoek), sin(hoek)) + stroom * 2.5); float L = (0.25 + 0.7 * h.x * fract(z * 7.7)) * (1.0 - 0.45 * k), u = clamp(dot(q, r) / L, 0.0, 1.0);
+      vec2 n = vec2(-r.y, r.x), lijn = r * L * u + n * (h.y - 0.5) * 0.5 * u * u; float dik = max(0.013 * (1.0 - u * 0.8), pt * 0.75), dek = min(1.0, 0.016 * (1.0 - u * 0.7) / dik) * step(z, 0.62) * (0.4 + 0.8 * fract(z * 13.3));
+      haar = max(haar, dek * smoothstep(dik, dik * 0.3, length(q - lijn)));
+      hs = max(hs, dek * smoothstep(0.11, 0.0, length(q - lijn - vec2(0.06, -0.07) * (0.5 + 1.6 * k) * u)) * (1.0 - u * 0.6)); }
+    float zw = o.x * (1.0 - o.x * 0.15);
+    vec2 grof = dd * 5.0 * (0.8 + 0.4 * ruis(p * 14.0)) + gd, klein = fd * 1.15 * (1.0 - 0.4 * zw) + kip * 0.3;
+    vec3 Nz = normalize(vec3(-grof, 1)), Nf = normalize(vec3(-grof - klein, 1)), Nm = normalize(vec3(-grof - klein * 0.45, 1));
+    vec3 L = normalize(vec3(-0.62 + 0.1 * sin(t * 0.2), 0.62, 0.62)), V = vec3(0, 0, 1);
+    // licht zakt de huid in: rood het verst, blauw bijna niet
+    vec3 dif = vec3(dot(mix(Nz, Nm, 0.5), L) + 0.3, dot(Nm, L) + 0.14, dot(Nf, L) + 0.08) / vec3(1.3, 1.14, 1.08);
+    dif = max(dif, vec3(0.10, 0.035, 0.025));
+    vec3 H = normalize(L + V); float nh = max(dot(Nf, H), 0.0), glans = 0.07 * pow(nh, 16.0) + 0.07 * pow(nh, 60.0);
+    float wit = min(1.0, o.z) * 0.9, bloed = 0.32 + 0.34 * (b.y - 0.55) + 1.7 * max(0.0, o.y * (0.75 + 0.5 * b.y) - zw * 0.4) + 0.1 * kou;
+    bloed = max(0.02, bloed * (1.0 - wit));
+    vec2 nq = p - ${NAVEL}; float nr = length(nq); bloed += 0.5 * exp(-nr * nr / 0.004);
+    float mel = tint + (b.z - 0.25) * (0.22 + 0.3 * tint) + 0.35 * exp(-nr * nr / 0.0035);
+    vec3 k = vec3(0.93, 0.84, 0.76) * exp(-max(mel, 0.0) * vec3(0.52, 0.8, 1.12) - bloed * vec3(0.07, 0.72, 0.62) - b.w * 0.06 * vec3(1.0, 0.45, 0.1) * exp(-tint));
+    k *= 1.0 - 0.28 * min(put, 1.0) * (0.5 + 0.5 * kou);
+    k += vec3(0.035, 0.02, 0.02) * wit;
+    float ao = 1.0 - 0.7 * exp(-pow(length(nq * vec2(1.0, 1.15)) / 0.026, 2.0)) - 0.16 * exp(-nr * nr / 0.006);
+    vec3 f = k * (dif * vec3(1.5, 1.42, 1.32) + vec3(0.07, 0.06, 0.07)) * (1.0 - 0.25 * hs) * ao + glans * ao * vec3(1.0, 0.95, 0.9);
+    f = mix(f, vec3(0.05, 0.028, 0.018) * (0.5 + 1.2 * dif.x), haar * 0.72);
+    vec2 rand = (uv - 0.5) * 2.0; f *= 1.35 * exp(-1.5 * pow(max(0.0, dot(rand, rand) * 0.55 + 0.3 * (rand.x - rand.y) + 0.12), 1.7));
+    f = f * (1.0 + f * 0.15) / (1.0 + f * 0.55);
+    uit = vec4(pow(max(f, 0.0), vec3(1.0 / 2.2)) + (hash(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) / 120.0, 1); }`);
+/* ---------- wat de huid zegt ---------- */
+const ZEGT = ["raak me aan", "wie is daar", "niet krabben", "ik voel je", "zachter", "blijf", "dit ben jij", "kom terug", "onthoud mij"];
+const blad = document.createElement("canvas"), pen = blad.getContext("2d");
+let mask = null, velT, haarT, S, W, H, woord = 0, zin = -1, wacht = 0.5, stilte = 9, typ = 0, duw = 0;
+function schets(tekst) {
+  const kort = Math.min(W, H), woorden = tekst.split(" ");
+  let regels = [], maat = 0;
+  // zo groot als past, over één of meer regels
+  for (let n = 1; n <= woorden.length; n++) {
+    const r = Array.from({ length: n }, () => []);
+    woorden.forEach((w, i) => r[Math.floor(i * n / woorden.length)].push(w));
+    const t = r.map(x => x.join(" "));
+    pen.font = `500 100px "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    const m = Math.min(W * 0.8 / Math.max(...t.map(x => pen.measureText(x).width)) * 100, H * 0.5 / n, kort * 0.34);
+    if (m > maat * 1.12) { maat = m; regels = t; }
+  }
+  leeg(maat);
+  pen.textAlign = "center";
+  regels.forEach((x, i) => pen.fillText(x, W / 2, H * 0.5 - kort * 0.1 + (i - (regels.length - 1) / 2) * maat * 0.98));
+  naar();
+}
+function leeg(maat) {
+  blad.width = W;
+  blad.height = H;
+  pen.fillStyle = "#000";
+  pen.fillRect(0, 0, W, H);
+  pen.font = `500 ${maat}px "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  pen.textBaseline = "middle";
+  pen.fillStyle = "#fff";
+  try { pen.filter = `blur(${Math.min(W, H) * 0.0065}px)`; } catch {}
+}
+function naar() { mask = texture(blad, mask ? { mip: false, tex: mask.tex } : { mip: false }); }
+function maak() {
+  [velT, S, haarT].forEach(x => x && x.free());
+  const a = c.w / c.h, k = Kit.tile ? 300 : 460;
+  W = Math.round(a > 1 ? Math.min(k * a, 1200) : k);
+  H = Math.round(W / a);
+  velT = target(c.w, c.h, { precise: false });
+  draw(vel, { asp: a, zaad }, velT);
+  S = pair(W, H);
+  haarT = pair(W / 4, H / 4);
+  schets(ZEGT[Math.max(0, zin)]);
+}
+const zaad = Math.random() * 40;
+const TINTEN = [0.16, 0.55, 1.3, 2.7];
+let tint = Math.floor(Math.random() * 4), verf = TINTEN[tint];
+maak();
+c.onresize = maak;
+let vx = 0.5, vy = 0.5, druk = 0, golf = [0.5, 0.5, 0], ril = 9, weg = 0, koud = 0, was = false;
+Kit.hint(Kit.touch ? "krab met je vinger — houd ingedrukt om te drukken" : "krab met je muis, of typ iets — houd ingedrukt om te drukken");
+Kit.knop("andere huid", () => (tint = (tint + 1) % 4));
+// typen: elke letter zwelt op zijn eigen plek op
+let tx = 0, ty = 0, vers = [];
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || (e.target.closest && e.target.closest("button, input") && e.key === " " && typ <= 0)) return;
+  e.preventDefault();
+  const kort = Math.min(W, H), m = kort * 0.17, nu = performance.now(), L = Math.max(W * 0.12, W / 2 - m * 4.5);
+  if (typ <= 0) { tx = 0; ty = m * 1.1; vers = []; woord = 0; }
+  if (tx && L + tx + m * 0.6 > W - L) { tx = 0; ty += m * 1.02; if (ty > H - m * 0.4) ty = m * 1.1; }
+  vers = vers.filter(v => nu - v.t < 450);
+  vers.push({ l: e.key, x: L + tx, y: ty, t: nu });
+  leeg(m);
+  pen.textAlign = "left";
+  vers.forEach(v => pen.fillText(v.l, v.x, v.y));
+  tx += pen.measureText(e.key).width + m * 0.07;
+  naar();
+  typ = 4;
+  duw = 0.45;
+  Kit.kick();
+});
+function stap(dt, p) {
+  const a = c.w / c.h, x = p.x, y = 1 - p.y, m = a > 1 ? [a, 1] : [1, 1 / a], ver = Math.hypot((x - vx) * m[0], (y - vy) * m[1]), echt = p.real && (p.down || !Kit.touch);
+  const kort = ver > 0.6 || (p.down && !was && Kit.touch);               // een nieuwe vinger: geen streep over het hele scherm
+  if (kort) { vx = x; vy = y; }
+  stilte = p.real && (ver > 0.0015 || p.down) ? 0 : stilte + dt;
+  druk += ((p.down && ver < 0.004 ? 1 : p.down ? 0.25 : 0) - druk) * (1 - Math.exp(-dt * 9));
+  if (was && !p.down) { golf = [x, y, 1]; ril = 0; }                        // losgelaten: kippenvel
+  was = p.down;
+  typ -= dt;
+  duw -= dt;
+  // laat je hem met rust, dan schrijft de huid zelf
+  if (typ > 0) { woord = duw > 0 ? 1 : 0; weg = 0; wacht = 5; }
+  else if (stilte < 2.2) { woord = 0; wacht = Math.max(wacht, 0.6); weg = 0; }
+  else if ((wacht -= dt) < 0) { if (weg <= 0) { zin = (zin + 1) % ZEGT.length; schets(ZEGT[zin]); woord = 0; weg = 4.4; } woord = Math.min(1, woord + dt / 0.9); if ((weg -= dt) <= 0) { woord = 0; wacht = 8.5; } }
+  S.pass(voel, { s: S.read, tekst: mask, px: [1 / W, 1 / H], a: [vx, vy], b: [x, y], asp: a, dt, dik: Kit.tile ? 0.02 : Kit.touch ? 0.018 : 0.011, kracht: echt && ver > 0.0004 && ver < 0.6 ? (p.down ? 1 : 0.62) : 0, druk: p.down ? druk : 0, woord });
+  haarT.pass(kam, { s: haarT.read, b: [x, y], v: p.real ? [(x - vx) * m[0], (y - vy) * m[1]] : [0, 0], asp: a, dt });
+  vx = x;
+  vy = y;
+}
+if (Kit.tile || Kit.calm) { for (let i = 0; i < 80; i++) stap(0.04, { x: 0.5, y: 0.5, real: false, down: false }); }
+let tt = 0;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  stap(dt, p);
+  tt += Kit.calm ? 0 : dt;
+  ril += dt * 0.75;
+  golf[2] *= Math.exp(-dt * 0.8);
+  koud += ((!p.real ? 0.55 : 0) - koud) * (1 - Math.exp(-dt * 0.6));
+  verf += (TINTEN[tint] - verf) * (1 - Math.exp(-dt * 3));
+  const ad = Math.sin(tt * 1.25);
+  draw(kijk, { vel: velT, s: S.read, kamd: haarT.read, px: [1 / W, 1 / H], vx: [1 / c.w, 1 / c.h], res: [c.w, Math.min(c.w, c.h)], vinger: [p.x, 1 - p.y], asp: c.w / c.h, t: tt, adem: ad + 0.25 * Math.sin(tt * 2.5), tint: verf, druk, ril, golf, koud, navel: -0.27 * Math.max(1, c.h / c.w * 0.82) });
+});
+</script>
+</body>
+</html>
