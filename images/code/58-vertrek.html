@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vertrek</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  nav button { position: fixed; left: 0; width: 100%; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  nav button:focus { outline: none; } nav button:focus-visible { outline: 2px solid #ffd23e; outline-offset: -3px; }
+  nav.weg { display: none; }
+  .zin { position: fixed; left: 0; bottom: 0; margin: 0; padding: 20px; max-width: min(520px, calc(100vw - 110px)); box-sizing: border-box; font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s; pointer-events: none; }
+  .zin.aan { opacity: 1; visibility: visible; transition-delay: 0.9s; }
+  .zin span, .zin a { background: #000; padding: 3px 6px; box-decoration-break: clone; -webkit-box-decoration-break: clone; } .zin a { color: #ffd23e; pointer-events: auto; text-underline-offset: 3px; }
+  .terug { position: fixed; right: 16px; bottom: 16px; font: 14px "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; background: #000; border: 0; border-radius: 0; padding: 10px 14px; cursor: pointer; }
+  .terug[hidden], .tegel nav, .tegel .zin, .tegel .terug { display: none; } .terug:focus-visible { outline: 2px solid #ffd23e; }
+</style>
+</head>
+<body>
+<nav aria-label="werk"></nav>
+<p class="zin" aria-live="polite"><span></span> <a>bekijk</a></p>
+<button class="terug" hidden>overzicht</button>
+<script>
+// Het vertrekbord van een station waar de treinen werken zijn. Elk plaatje klapt echt: de bovenste helft van de oude pagina
+// valt over de onderste, en op zijn rug staat de nieuwe. Honderden plaatjes samen zijn een menu, een beeld en de overgang ertussen.
+// Ga met je muis over een beeld en de plaatjes gaan op een kier: eronder zit het volgende werk al.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { gl, c, program, use, into } = Kit.webgl({ max: Kit.tile ? 1.5 : 2 }), P = WERK.projecten, N = P.length + 1;
+const nav = document.querySelector("nav"), doos = document.querySelector(".zin"), knop = document.querySelector(".terug"), beelden = [];
+const bord = program(`
+  uniform highp sampler2DArray pag; uniform sampler2D staat; uniform vec2 raster, doek; uniform float rij;
+  vec3 p(vec2 cel, vec2 q, float l) { return texture(pag, vec3((cel + q) / raster, l)).rgb; }
+  void main() {
+    vec2 g = uv * raster, cel = floor(g), q = fract(g), px = raster / doek; vec4 s = texelFetch(staat, ivec2(cel), 0) * 255.0;
+    float f = s.b / 255.0, a = floor(s.r + 0.5), b = floor(s.g + 0.5), h = cos(f * 3.14159265), y = q.y - 0.5; vec3 k;
+    if (f < 0.004) k = p(cel, q, a);
+    else if (y > 0.0) {                                                      // boven: het nieuwe, met de oude klep ervoor zolang die nog valt
+      float r = 0.5 * h; 
+      if (h > 0.0 && y < r) { float z = y / max(h, 0.001); float w = 1.0 + 0.1 * sin(f * 3.14159265) * z; k = p(cel, vec2((q.x - 0.5) / w + 0.5, 0.5 + z), a) * (0.45 + 0.55 * h) + 0.1 * smoothstep(0.1, 0.0, abs(h - 0.85)) ; k += 0.14 * smoothstep(px.y * 1.6, 0.0, abs(y - r)); }
+      else k = p(cel, q, b) * mix(0.35, 1.0, smoothstep(0.0, 0.5, f));
+    } else {
+      float r = 0.5 * -h;
+      if (h < 0.0 && -y < r) { float z = y / h; k = p(cel, vec2(q.x, 0.5 - abs(y / h)), b) * (0.6 - 0.4 * h); k += 0.1 * smoothstep(px.y * 1.6, 0.0, abs(-y - r)); }
+      else k = p(cel, q, a) * mix(1.0, 0.45, smoothstep(0.15, 0.55, f));
+    }
+    if (cel.y == rij) k = mix(k, k * vec3(1.0, 0.82, 0.24), 1.0);
+    // het kaartje: ronde hoeken, een as in het midden, en twee pinnetjes
+    vec2 m = abs(q - 0.5) / px, rd = 0.5 / px - 0.45 - 2.5; float hoekje = length(max(m - rd, 0.0)) - 2.5; k *= 1.0 - smoothstep(-0.5, 0.7, hoekje);
+    k *= 1.0 - 0.85 * smoothstep(1.1, 0.3, abs(y) / px.y); k *= 0.93 + 0.14 * q.y; k += 0.05 * smoothstep(1.6, 0.4, abs(y / px.y + 1.8)) * step(hoekje, 0.0);
+    if (m.x > 0.5 / px.x - 2.6 && m.y < max(2.0, 0.045 / px.y)) k = vec3(0.0);
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- de pagina's: het overzicht en daarna elk werk ---------- */
+let KOL = 0, RIJ = 0, pag = null, rijVan = [], cellen = [], stex = null, sdata = null, kop = 0, klaar = [];
+const doek = document.createElement("canvas"), g = doek.getContext("2d");
+const past = (im, x, y, w, h) => { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(w / iw, h / ih); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.drawImage(im, x + (w - iw * s) / 2, y + (h - ih * s) / 2, iw * s, ih * s); g.restore(); };
+function letters(t, k, r, cw, ch, kleur) { [...t.toUpperCase()].forEach((l, i) => { const x = (k + i) * cw; g.fillStyle = "#141414"; g.fillRect(x, r * ch, cw, ch); g.fillStyle = kleur; g.fillText(l, x + cw / 2, (r + 0.53) * ch); }); }
+function pagina(i, zonder) {
+  const w = doek.width, h = doek.height, cw = w / KOL, ch = h / RIJ; g.fillStyle = "#141414"; g.fillRect(0, 0, w, h);
+  g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.round(Math.min(ch * 0.7, cw * 1.06))}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  if (i === 0) {
+    naamRegels.forEach((t, r) => letters(t, 1, r + 1, cw, ch, "#ffd23e"));
+    P.forEach((p, j) => { const r = rijVan[j], van = KOL >= 20 ? 13 : KOL; letters(p.titel, 1, r, cw, ch, "#f4f2ec"); if (van < KOL && beelden[j] && !zonder) past(beelden[j], van * cw, r * ch, (KOL - van - 1) * cw, ch); });
+  } else {
+    const im = beelden[i - 1]; if (im && !zonder) past(im, 0, 0, w, h); else { const l = g.createLinearGradient(0, 0, w, h); l.addColorStop(0, `hsl(${i * 47} 60% 45%)`); l.addColorStop(1, `hsl(${i * 47 + 80} 60% 25%)`); g.fillStyle = l; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; }
+    if (!Kit.tile) letters(P[i - 1].titel, 1, 1, cw, ch, "#f4f2ec");
+  }
+}
+function zet(i) { // een pagina naar de videokaart
+  if (!pag) return; gl.bindTexture(gl.TEXTURE_2D_ARRAY, pag); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); pagina(i);
+  const op = () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, doek.width, doek.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, vers());
+  try { op(); } catch { besmet = true; nieuw = document.createElement("canvas"); pagina2(i); try { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, doek.width, doek.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, nieuw); } catch {} }
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); Kit.kick();
+}
+let besmet = false, nieuw = null; const vers = () => doek;
+function pagina2(i) { // direct vanuit de map geopend: een schoon doek zonder foto's
+  nieuw.width = doek.width; nieuw.height = doek.height; const q = nieuw.getContext("2d"), cw = doek.width / KOL, ch = doek.height / RIJ; q.fillStyle = i ? `hsl(${i * 47} 55% 40%)` : "#141414"; q.fillRect(0, 0, doek.width, doek.height); q.font = g.font; q.textAlign = "center"; q.textBaseline = "middle";
+  const t = (s, r, k) => [...s.toUpperCase()].forEach((l, j) => { q.fillStyle = "#141414"; q.fillRect((1 + j) * cw, r * ch, cw, ch); q.fillStyle = k; q.fillText(l, (1.5 + j) * cw, (r + 0.53) * ch); });
+  if (i) t(P[i - 1].titel, 1, "#f4f2ec"); else { naamRegels.forEach((s, r) => t(s, r + 1, "#ffd23e")); P.forEach((p, j) => t(p.titel, rijVan[j], "#f4f2ec")); }
+}
+let naamRegels = [];
+function bouw() {
+  const w = c.w / c.dpr, h = c.h / c.dpr; KOL = Math.max(12, Math.min(34, Math.round(w / (Kit.tile ? 26 : w < 600 ? 29 : 40))));
+  naamRegels = []; WERK.naam.split(" ").forEach(x => { const l = naamRegels.length - 1; if (l >= 0 && (naamRegels[l] + " " + x).length <= KOL - 2) naamRegels[l] += " " + x; else naamRegels.push(x); });
+  kop = naamRegels.length + 2; RIJ = Math.max(kop + P.length + 1, Math.round(h / (w / KOL * 1.42)));
+  rijVan = P.map((_, j) => kop + j);
+  const s = Math.min(1, Math.sqrt((Kit.tile ? 3e5 : Kit.touch ? 9e5 : 1.7e6) / (c.w * c.h))); doek.width = Math.round(c.w * s); doek.height = Math.round(c.h * s);
+  if (pag) gl.deleteTexture(pag); pag = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, pag); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, doek.width, doek.height, N); [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v));
+  for (let i = 0; i < N; i++) zet(i);
+  cellen = Array.from({ length: KOL * RIJ }, () => ({ a: nu, b: nu, f: 0, rij: [], wacht: 0, d: 0.3, kier: 0 })); sdata = new Uint8Array(KOL * RIJ * 4);
+  if (stex) gl.deleteTexture(stex.tex); stex = { tex: gl.createTexture() }; gl.bindTexture(gl.TEXTURE_2D, stex.tex); [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  knoppen.forEach((b, j) => { b.style.top = rijVan[j] / RIJ * 100 + "%"; b.style.height = 100 / RIJ + "%"; });
+}
+/* ---------- klappen ---------- */
+let nu = 0, rust = 0, zelf = true, hover = -1, klok = 0, wie = 1;
+function ga(i, x = 0.5, y = 0.5) {
+  i = ((i % N) + N) % N; if (i === nu) return; nu = i; rust = 0;
+  cellen.forEach((q, j) => { const k = j % KOL, r = RIJ - 1 - Math.floor(j / KOL), d = Math.hypot((k / KOL - x) * c.w / c.h, r / RIJ - y); q.rij = []; const vorig = q.f > 0 ? q.b : q.a; for (let n = Math.random() < 0.55 ? 1 : Math.random() < 0.5 ? 0 : 2; n > 0; n--) { const z = Math.floor(Math.random() * N); if (z !== vorig && z !== i) q.rij.push(z); } q.rij.push(i); q.wacht = Kit.calm ? 0 : d * 0.62 + Math.random() * 0.22; q.d = 0.26 + Math.random() * 0.1; if (Kit.calm) { q.a = q.b = i; q.f = 0; q.rij = []; } });
+  nav.classList.toggle("weg", i > 0); knop.hidden = i === 0; hover = -1; doos.classList.toggle("aan", i > 0);
+  if (i) { const p = P[i - 1], a = doos.lastElementChild; doos.firstChild.textContent = p.zin; a.hidden = !p.url; if (p.url) { a.href = p.url; a.target = "_blank"; a.rel = "noopener"; } }
+  Kit.kick();
+}
+const knoppen = P.map((p, j) => { const b = document.createElement("button"); b.setAttribute("aria-label", p.titel); b.onclick = e => { zelf = false; ga(j + 1, e.detail ? e.clientX / innerWidth : 0.1, e.detail ? e.clientY / innerHeight : rijVan[j] / RIJ); if (!e.detail) knop.focus(); }; b.onpointerenter = e => { if (e.pointerType === "mouse") hover = j; }; b.onpointerleave = () => (hover = -1); b.onfocus = () => { if (b.matches(":focus-visible")) hover = j; }; b.onblur = () => (hover = -1); nav.append(b); return b; });
+knop.onclick = e => { zelf = false; const j = nu - 1; ga(0, e.detail ? 0.95 : 0.5, e.detail ? 0.95 : 0.5); if (!e.detail) knoppen[Math.max(0, j)].focus(); };
+P.forEach((p, j) => Kit.image("werk/" + p.beeld).then(im => { beelden[j] = im; if (pag) { zet(j + 1); clearTimeout(klok); klok = setTimeout(() => zet(0), 120); } }));
+c.el.addEventListener("click", e => { if (Kit.tile) return; zelf = false; ga(nu + 1, e.clientX / innerWidth, e.clientY / innerHeight); });
+addEventListener("keydown", e => { if (e.key === "Escape" && nu) ga(0); if (e.key === "ArrowDown" || (e.key === "ArrowRight" && !Kit.embedded)) { zelf = false; ga(nu + 1, 0.5, 0); e.preventDefault(); } if (e.key === "ArrowUp" || (e.key === "ArrowLeft" && !Kit.embedded)) { zelf = false; ga(nu - 1, 0.5, 1); e.preventDefault(); } rust = 0; });
+let duw = 0, stil = 0; addEventListener("wheel", e => { if (Kit.tile || Date.now() < stil) return; duw += e.deltaY; if (Math.abs(duw) > 90) { zelf = false; ga(nu + Math.sign(duw), 0.5, duw > 0 ? 1 : 0); duw = 0; stil = Date.now() + 900; } }, { passive: true });
+addEventListener("pointermove", () => (rust = 0));
+bouw(); let bk = 0; c.onresize = () => { clearTimeout(bk); bk = setTimeout(() => { bouw(); Kit.kick(); }, 160); };
+Kit.hint("kies een regel — klik verder");
+Kit.loop((t, dt) => {
+  if (Kit.calm && Kit.tile && t > 3) return;
+  rust += dt; if (!Kit.calm && (zelf || Kit.tile || rust > 30) && rust > (nu ? 3.4 : 2.6)) { if (nu && Math.random() < 0.28) ga(0, Math.random(), Math.random()); else { wie = wie % P.length + 1; ga(wie, Math.random(), Math.random()); } }
+  const p = Kit.pointer, kier = nu > 0 && p.real && !Kit.touch && !Kit.tile && !Kit.calm;
+  for (let j = 0; j < cellen.length; j++) {
+    const q = cellen[j], o = j * 4;
+    if (q.f === 0 && q.rij.length && (q.wacht -= dt) <= 0) { q.b = q.rij.shift(); q.f = 0.001; q.kier = 0; }
+    if (q.f > 0) { q.f += dt / q.d * (0.6 + q.f * 0.9); if (q.f >= 1) { q.a = q.b; q.f = 0; if (q.rij.length) { q.b = q.rij.shift(); q.f = 0.001; } } }
+    let f = q.f, b = q.b;
+    if (f === 0) { let w = 0; if (kier && q.a === nu) { const dx = (j % KOL + 0.5) / KOL - p.x, dy = (RIJ - 0.5 - Math.floor(j / KOL)) / RIJ - p.y, d = Math.hypot(dx * c.w, dy * c.h) / (c.w / KOL); w = 0.4 * Math.exp(-d * d / 7); if (w < 0.02) w = 0; } q.kier += (w - q.kier) * (1 - Math.exp(-dt * 9)); if (q.kier > 0.008) { f = q.kier; b = (q.a + 1) % N || 1; } }
+    sdata[o] = q.a; sdata[o + 1] = b; sdata[o + 2] = Math.min(255, f * 255); sdata[o + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, stex.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, KOL, RIJ, 0, gl.RGBA, gl.UNSIGNED_BYTE, sdata);
+  into(null); use(bord, { pag: { tex: pag, kind: gl.TEXTURE_2D_ARRAY }, staat: stex, raster: [KOL, RIJ], doek: [c.w, c.h], rij: hover >= 0 && nu === 0 ? RIJ - 1 - rijVan[hover] : -1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>werktekening</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: crosshair; touch-action: none; }
+  .lijnen { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .blok { position: fixed; box-sizing: border-box; border: 1px solid #fff; background: #000; color: #fff; font: 13px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif; display: grid; grid-template-columns: 1fr auto auto; }
+  .blok > * { padding: 8px 12px; border-top: 1px solid #fff; border-left: 1px solid #fff; margin: 0 0 0 -1px; } .blok > .kop { grid-column: 1 / -1; border-top: 0; }
+  .blok h2 { font-size: clamp(30px, 4.4vw, 60px); line-height: 1; letter-spacing: -0.03em; font-weight: 500; margin: 2px 0 8px; } .blok p { margin: 0 0 4px; font-size: 15px; max-width: 46ch; }
+  .blok small { display: block; font-size: 11px; color: #999; } .blok a { color: inherit; text-underline-offset: 3px; }
+  .blok button { font: inherit; font-size: 18px; color: #fff; background: none; border: 0; padding: 4px 8px; cursor: pointer; } .blok button:focus-visible { outline: 2px solid #ff5a1f; }
+  .blok svg { display: block; height: 22px; margin-top: 3px; } .tegel .blok { display: none; }
+</style>
+</head>
+<body>
+<section class="blok" aria-live="polite">
+  <div class="kop"><h2></h2><p></p><a>bekijk</a></div>
+  <div><small>getekend door</small><span id="naam"></span></div>
+  <div><small>projectie</small><svg viewBox="0 0 60 24" fill="none" stroke="#fff" aria-hidden="true"><path d="M2 8 26 2v20L2 16z"/><circle cx="46" cy="12" r="10"/><circle cx="46" cy="12" r="4"/><path d="M0 12h60M46 0v24" stroke-dasharray="5 2 1 2" stroke-width=".5"/></svg></div>
+  <div><small>blad <span id="blad"></span></small><button aria-label="vorige">←</button><button aria-label="volgende">→</button></div>
+</section>
+<script>
+// Een projectpagina voor 3D-werk: de werktekening, maar dan levend. Vooraanzicht, linkeraanzicht, bovenaanzicht, zoals het hoort.
+// Je muis is de zaag: hij snijdt het model door langs lijn A–A, en overal waar materiaal zit komt arcering.
+// Er is geen lijn getekend: een lijn staat waar de diepte of de richting van het oppervlak ineens verandert.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const P = WERK.projecten.filter(w => w.model), { gl, c, program, use, into, draw, target, mesh } = Kit.webgl({ max: 2 }), blok = document.querySelector(".blok"), el = document.createElement("canvas"), g = el.getContext("2d");
+el.className = "lijnen"; c.el.after(el); document.getElementById("naam").textContent = WERK.naam;
+const vorm = program(`
+  in vec3 p, n; in float d; uniform float snij; uniform vec3 rx, ry, rz; out vec4 uit;
+  void main() { if (p.x < snij) discard; if (gl_FrontFacing) uit = vec4(dot(rx, n), dot(ry, n), dot(rz, n), d); else uit = vec4(0, 0, 1, 10); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform vec3 rx, ry, rz, mid; uniform vec2 k; out vec3 p, n; out float d;
+  void main() { p = a; n = b; vec3 q = a - mid; d = dot(rz, q); gl_Position = vec4(dot(rx, q) * k.x, dot(ry, q) * k.y, -d * 0.5, 1.0); }`);
+const pen = program(`
+  uniform sampler2D s; uniform float dik, t; uniform vec2 doek;
+  vec4 G(vec2 o) { return texelFetch(s, ivec2(gl_FragCoord.xy + o), 0); }
+  float lijn(vec4 a, vec4 b, vec4 m) {
+    float sa = a.a < -5.0 ? 0.0 : a.a > 5.0 ? 2.0 : 1.0, sb = b.a < -5.0 ? 0.0 : b.a > 5.0 ? 2.0 : 1.0; if (sa != sb) return 1.0; if (sa != 1.0) return 0.0;
+    return smoothstep(0.12, 0.45, 1.0 - dot(normalize(a.rgb), normalize(b.rgb)));
+  }
+  float sprong(vec4 a, vec4 b, vec4 m) { if (max(abs(a.a), max(abs(b.a), abs(m.a))) > 5.0) return 0.0; return smoothstep(0.012, 0.03, abs(a.a + b.a - 2.0 * m.a)); }
+  void main() {
+    vec4 m = G(vec2(0)); float e = 0.0, r = dik * 0.5;
+    e = max(lijn(G(vec2(-r, 0)), G(vec2(r, 0)), m), lijn(G(vec2(0, -r)), G(vec2(0, r)), m)); e = max(e, 0.8 * max(lijn(G(vec2(-r, -r)), G(vec2(r, r)), m), lijn(G(vec2(r, -r)), G(vec2(-r, r)), m)));
+    float w1 = max(1.0, r); e = max(e, max(sprong(G(vec2(-w1, 0)), G(vec2(w1, 0)), m), sprong(G(vec2(0, -w1)), G(vec2(0, w1)), m)));
+    vec3 k = vec3(0); if (m.a > -5.0) k = vec3(0.035) + 0.05 * max(0.0, dot(m.rgb, vec3(-0.4, 0.7, 0.55)));
+    if (m.a > 5.0) { float d2 = max(dik, 1.7), v = d2 * 4.2, h = abs(fract((gl_FragCoord.x + gl_FragCoord.y) / v) - 0.5) * v; k = mix(vec3(1.0, 0.35, 0.12), vec3(0.12, 0.03, 0.0), smoothstep(d2 * 0.35, d2 * 0.35 + 1.2, h)); }
+    // wordt getekend: de pen komt van linksboven
+    float w = (uv.x * 0.8 + (1.0 - uv.y) * 0.5 + 0.12 * ruis(uv * 9.0)) ; float aan = smoothstep(t, t - 0.06, w); k = mix(vec3(0), k, smoothstep(t - 0.1, t - 0.4, w)); k = mix(k, vec3(1), e * aan); k += vec3(1.0, 0.5, 0.2) * e * smoothstep(0.06, 0.0, abs(w - t + 0.02));
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- het blad ---------- */
+let vl = [], k = 1, G = null, m = null, ex = null, mid = null, nr = 0, doelS = 0, snij = -2, om = 0.65, op = 0.5, dom = 0, pent = -0.2, modellen = {}, sleep = null, rust = 9, zelf = true, kaderR = null;
+function leg() {
+  if (G) G.free(); G = target(c.w, c.h, { filter: gl.NEAREST }); const d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, G.w, G.h); gl.bindFramebuffer(gl.FRAMEBUFFER, G.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); const oud = G.free; G.free = () => { oud(); gl.deleteRenderbuffer(d); };
+  el.width = c.w; el.height = c.h; schik();
+}
+function schik() {
+  const u = c.dpr, r = (Kit.tile ? 10 : 30) * u, W = c.w - 2 * r, H = c.h - 2 * r, staand = c.w / c.h < 0.95 && !Kit.tile; kaderR = r; blok.style.cssText = "";
+  if (Kit.tile) { const a = W * 0.5, b = H * 0.5; vl = [[r, r, a, b], [r + a, r, W - a, b], [r, r + b, a, H - b], [r + a, r + b, W - a, H - b]]; }
+  else if (staand) { blok.style.left = blok.style.right = blok.style.bottom = r / u + "px"; const bh = blok.offsetHeight * u, h = H - bh, a = h * 0.4, b = h * 0.3; vl = [[r, r + a, W / 2, b], [r + W / 2, r + a, W / 2, b], [r, r + a + b, W / 2, h - a - b], [r, r, W, a]]; vl.leeg = [r + W / 2, r + a + b]; }
+  else { const a = W * 0.29, b = H * 0.5; blok.style.right = blok.style.bottom = r / u + "px"; blok.style.width = (W - 2 * a) / u + "px"; const bh = blok.offsetHeight * u; vl = [[r, r, a, b], [r + a, r, a, b], [r, r + b, a, H - b], [r + 2 * a, r, W - 2 * a, H - bh]]; }
+  if (ex) k = Math.min(...vl.slice(0, 3).map(([, , w, h], i) => Math.min(w * 0.35 / (i === 1 ? ex[2] : ex[0]), h * 0.34 / (i === 2 ? ex[2] : ex[1])))), k = Math.min(k, Math.max(...vl.map(v => v[2])) / 2);
+}
+function kies(i) {
+  nr = ((i % P.length) + P.length) % P.length; const n = nr, w = P[n]; blok.querySelector("h2").textContent = w.titel; blok.querySelector("p").textContent = w.zin; document.getElementById("blad").textContent = `${n + 1} / ${P.length}`; const a = blok.querySelector("a"); a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; }
+  m = null; (modellen[n] = modellen[n] || Kit.model(w.model).then(mesh)).then(q => { if (n !== nr) return; m = q; const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let j = 0; j < q.pos.length; j += 4) for (let x = 0; x < 3; x++) { const v = q.pos[j + x] / 32767; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; } ex = lo.map((v, x) => (hi[x] - v) / 2); mid = lo.map((v, x) => (hi[x] + v) / 2); pent = Kit.calm ? 3 : -0.1; snij = -ex[0] + mid[0] - 0.02; schik(); Kit.kick(); }); schik();
+}
+const [terug, verder] = blok.querySelectorAll("button"); terug.onclick = () => kies(nr - 1); verder.onclick = () => kies(nr + 1);
+c.onresize = leg; leg(); kies(0);
+if (!Kit.tile) {
+  const in4 = e => { const v = vl[3], x = e.clientX * c.dpr, y = e.clientY * c.dpr; return x > v[0] && x < v[0] + v[2] && y > v[1] && y < v[1] + v[3]; };
+  const zaag = e => { if (!ex) return; const x = e.clientX * c.dpr, v = vl[0], w = in4(e) && c.w / c.h > 0.95 ? (x - vl[3][0]) / vl[3][2] * 2 - 1 : ((x - v[0] - v[2] / 2) / k) / ex[0]; doelS = Math.max(-1.02, Math.min(1.02, w)); rust = 0; };
+  c.el.addEventListener("pointerdown", e => { c.el.setPointerCapture?.(e.pointerId); if (in4(e)) sleep = { x: e.clientX, y: e.clientY, om, op }; else zaag(e); zelf = false; });
+  c.el.addEventListener("pointermove", e => { if (sleep) { om = sleep.om - (e.clientX - sleep.x) * 0.008; op = Math.max(-0.3, Math.min(1.4, sleep.op + (e.clientY - sleep.y) * 0.006)); rust = 0; } else if (e.pointerType === "mouse" || e.buttons) zaag(e); });
+  ["pointerup", "pointercancel"].forEach(n => addEventListener(n, () => (sleep = null)));
+  addEventListener("wheel", e => { doelS = Math.max(-1.02, Math.min(1.02, doelS + e.deltaY * 0.0012)); rust = 0; }, { passive: true });
+  addEventListener("keydown", e => { if (e.target.closest?.("button, a") && ["Enter", " "].includes(e.key)) return; if (e.key === "ArrowUp" || e.key === "ArrowDown") { doelS = Math.max(-1.02, Math.min(1.02, doelS + (e.key === "ArrowUp" ? 0.06 : -0.06))); rust = 0; e.preventDefault(); } if (e.key === "Enter" || (e.key === "ArrowRight" && !Kit.embedded)) kies(nr + 1); if (e.key === "ArrowLeft" && !Kit.embedded) kies(nr - 1); });
+}
+Kit.hint("beweeg: zaag het door — sleep het model om het te draaien").style.cssText = "z-index: 2; left: 34px; top: 34px";
+
+/* ---------- maatlijnen ---------- */
+function maatlijnen(s) {
+  const u = c.dpr, F = px => `${px * u}px "Helvetica Neue", Helvetica, Arial, sans-serif`, r = kaderR; g.clearRect(0, 0, el.width, el.height); g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = u; g.setLineDash([]);
+  g.strokeRect(r, r, c.w - 2 * r, c.h - 2 * r); g.font = F(10); g.textAlign = "center"; g.textBaseline = "middle";
+  if (!Kit.tile) { const nx = Math.max(4, Math.round(c.w / u / 180)), ny = Math.max(4, Math.round(c.h / u / 180)); g.strokeRect(r * 0.4, r * 0.4, c.w - r * 0.8, c.h - r * 0.8); for (let i = 0; i < nx; i++) { const x = r + (i + 0.5) / nx * (c.w - 2 * r); g.fillText(i + 1, x, c.h - r * 0.68); if (x > 420 * u) g.fillText(i + 1, x, r * 0.7); if (i) { const q = r + i / nx * (c.w - 2 * r); g.beginPath(); g.moveTo(q, r * 0.4); g.lineTo(q, r); g.moveTo(q, c.h - r); g.lineTo(q, c.h - r * 0.4); g.stroke(); } } for (let i = 0; i < ny; i++) { const y = r + (i + 0.5) / ny * (c.h - 2 * r), l = "ABCDEFGHJK"[i]; g.fillText(l, r * 0.7, y); g.fillText(l, c.w - r * 0.7, y); if (i) { const q = r + i / ny * (c.h - 2 * r); g.beginPath(); g.moveTo(r * 0.4, q); g.lineTo(r, q); g.moveTo(c.w - r, q); g.lineTo(c.w - r * 0.4, q); g.stroke(); } } }
+  if (!ex) return;
+  const M = vl.slice(0, 3).map(([x, y, w, h]) => [x + w / 2, y + h / 2]), lang = Math.max(...ex), pr = v => Math.round(v / lang * 100), ver = (Kit.tile ? 9 : 22) * u;
+  g.globalAlpha = Math.max(0, Math.min(1, (pent - 0.5) * 2)); g.font = F(Kit.tile ? 8 : 12); g.strokeStyle = g.fillStyle = "#9c9c9c"; g.lineWidth = 0.75 * u;
+  const pijl = (x, y, h, a = 6 * u) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.cos(h - 0.28) * a, y - Math.sin(h - 0.28) * a); g.lineTo(x - Math.cos(h + 0.28) * a, y - Math.sin(h + 0.28) * a); g.fill(); };
+  const maat = (x0, y0, x1, y1, tekst) => { const h = Math.atan2(y1 - y0, x1 - x0); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); pijl(x1, y1, h); pijl(x0, y0, h + Math.PI); const sx = x0 === x1; g.save(); g.translate((x0 + x1) / 2, (y0 + y1) / 2); if (sx) g.rotate(-Math.PI / 2); const b = g.measureText(tekst).width / 2 + 4 * u; g.fillStyle = "#000"; g.fillRect(-b, -7 * u, 2 * b, 14 * u); g.fillStyle = "#e8e8e8"; g.fillText(tekst, 0, 0); g.restore(); };
+  const hulp = (...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 4) { g.moveTo(p[i], p[i + 1]); g.lineTo(p[i + 2], p[i + 3]); } g.stroke(); };
+  const [X, Yy, Z] = ex.map(v => v * k), [f, l, b] = M;
+  hulp(f[0] - X, f[1] + Yy + 5 * u, f[0] - X, f[1] + Yy + ver + 5 * u, f[0] + X, f[1] + Yy + 5 * u, f[0] + X, f[1] + Yy + ver + 5 * u, f[0] - X - 5 * u, f[1] - Yy, f[0] - X - ver - 5 * u, f[1] - Yy, f[0] - X - 5 * u, f[1] + Yy, f[0] - X - ver - 5 * u, f[1] + Yy, l[0] - Z, l[1] + Yy + 5 * u, l[0] - Z, l[1] + Yy + ver + 5 * u, l[0] + Z, l[1] + Yy + 5 * u, l[0] + Z, l[1] + Yy + ver + 5 * u);
+  maat(f[0] - X, f[1] + Yy + ver, f[0] + X, f[1] + Yy + ver, pr(ex[0]) + "%"); maat(f[0] - X - ver, f[1] + Yy, f[0] - X - ver, f[1] - Yy, pr(ex[1]) + "%"); maat(l[0] - Z, l[1] + Yy + ver, l[0] + Z, l[1] + Yy + ver, pr(ex[2]) + "%");
+  // hartlijnen
+  g.setLineDash([9 * u, 3 * u, 2 * u, 3 * u]); g.strokeStyle = "#5a5a5a"; hulp(f[0] - X - 9 * u, f[1], l[0] + Z + 9 * u, l[1], f[0], f[1] - Yy - 9 * u, f[0], b[1] + Z + 9 * u, l[0], l[1] - Yy - 9 * u, l[0], l[1] + Yy + 9 * u);
+  // de zaagsnede
+  const x = f[0] + (s - mid[0]) * k, y0 = f[1] - Yy - 20 * u, y1 = b[1] + Z + 20 * u; g.strokeStyle = g.fillStyle = "#ff5a1f"; g.lineWidth = 1.4 * u; hulp(x, y0, x, y1); g.setLineDash([]); for (const y of [y0, y1]) { hulp(x, y, x + 14 * u, y); pijl(x + 18 * u, y, 0, 8 * u); g.font = `600 ${(Kit.tile ? 9 : 13) * u}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.fillText("A", x - 9 * u, y); }
+  g.fillText("A – A", l[0], l[1] - Yy - 18 * u); if (!Kit.tile) { g.font = F(11); g.fillStyle = "#8c8c8c"; g.textAlign = "left"; if (c.w / c.h > 0.95) { g.fillText("maten in procenten", vl[1][0] + 18 * u, c.h - r - 34 * u); g.fillText("van de langste kant", vl[1][0] + 18 * u, c.h - r - 18 * u); } else if (vl.leeg) g.fillText("maten: % van de langste kant", vl.leeg[0], c.h - r - blok.offsetHeight * u - 16 * u); }
+  g.globalAlpha = 1;
+}
+Kit.loop((t, dt) => {
+  if (Kit.calm && Kit.tile && t > 3) return;
+  rust += dt; pent += dt * 0.95;
+  if (!Kit.calm && (Kit.tile || rust > 4)) { doelS = -0.15 - Math.cos(t * 0.55) * 0.75; if (!sleep) om += (0.62 + Math.sin(t * 0.4) * 0.5 - om) * dt * 1.5; if ((Kit.tile || (zelf && rust > 12)) && t % 12 < dt) { kies(nr + 1); } }
+  if (Kit.calm && rust > 4) doelS = 0;
+  into(G); gl.clearColor(0, 0, 0, -10); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  let s = 0;
+  if (m && ex) {
+    const wil = mid[0] + doelS * ex[0]; snij += (wil - snij) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 9)); s = snij;
+    const q = Kit.camera({ om, op, ver: 3 }), iso = [q.x, q.y, q.z].map(v => v.slice(0, 3)), R = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]], iso];
+    vl.slice(0, 4).forEach(([x, y, w, h], i) => { const kk = i === 3 ? Math.min(w, h) * (Kit.tile ? 0.5 : 0.56) / Math.hypot(...ex) : k; gl.viewport(Math.round(x), Math.round(c.h - y - h), Math.round(w), Math.round(h)); use(vorm, { rx: R[i][0], ry: R[i][1], rz: R[i][2], mid, k: [kk * 2 / w, kk * 2 / h], snij: i === 1 || i === 3 ? snij : -9 }); m.draw(); });
+  }
+  gl.disable(gl.DEPTH_TEST); draw(pen, { s: G, dik: Math.max(1, Math.round(c.dpr * 1.2)), t: pent * 1.1, doek: [c.w, c.h] }); maatlijnen(s);
+});
+</script>
+</body>
+</html>

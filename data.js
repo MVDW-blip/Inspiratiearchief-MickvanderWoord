@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Zesenvijftig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Zestig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "45-kier.html",
@@ -1188,6 +1188,10 @@ window.COLLECTIONS = [
       "54-lichtbak.html",
       "55-bon.html",
       "56-stekker.html",
+      "57-schaduw.html",
+      "58-vertrek.html",
+      "59-werktekening.html",
+      "60-rolgordijn.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",
@@ -1553,6 +1557,46 @@ window.COLLECTIONS = [
         "title": "De telefooncentrale → stekker",
         "url": "https://en.wikipedia.org/wiki/Telephone_switchboard",
         "image": "images/links/switchboard.jpg"
+      },
+      {
+        "title": "Tim Noble & Sue Webster → schaduw",
+        "url": "https://en.wikipedia.org/wiki/Tim_Noble_and_Sue_Webster",
+        "image": "images/links/noble-webster.jpg"
+      },
+      {
+        "title": "Gödel, Escher, Bach → schaduw",
+        "url": "https://en.wikipedia.org/wiki/G%C3%B6del,_Escher,_Bach",
+        "image": "images/links/goedel-escher-bach.jpg"
+      },
+      {
+        "title": "Het klapbord → vertrek",
+        "url": "https://en.wikipedia.org/wiki/Split-flap_display",
+        "image": "images/links/split-flap.jpg"
+      },
+      {
+        "title": "Oat Foundry → vertrek",
+        "url": "https://www.oatfoundry.com/split-flap/",
+        "image": "images/links/oat-foundry.jpg"
+      },
+      {
+        "title": "De aanzichten → werktekening",
+        "url": "https://en.wikipedia.org/wiki/Multiview_orthographic_projection",
+        "image": "images/links/aanzichten.jpg"
+      },
+      {
+        "title": "Return of the Obra Dinn → werktekening",
+        "url": "https://obradinn.com/",
+        "image": "images/links/obra-dinn.jpg"
+      },
+      {
+        "title": "Christo, Valley Curtain → rolgordijn",
+        "url": "https://christojeanneclaude.net/artworks/valley-curtain/",
+        "image": "images/links/valley-curtain.jpg"
+      },
+      {
+        "title": "Het rolgordijn → rolgordijn",
+        "url": "https://en.wikipedia.org/wiki/Window_blind",
+        "image": "images/links/window-blind.jpg"
       }
     ]
   }

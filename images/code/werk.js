@@ -3,7 +3,7 @@
 //   beeld  een bestand in assets/werk/ (ongeveer 1100 pixels, staand of liggend)
 //   zin    één of twee zinnen
 //   url    mag leeg blijven; anders komt er een knop naar de projectpagina
-//   model  mag ontbreken: een 3D-model uit assets/modellen/ (voor vacuüm)
+//   model  mag ontbreken: een 3D-model uit assets/modellen/ (voor vacuüm en werktekening)
 // over     de tekst van kortom: [kort|lang] is een woord dat bij een klik langer wordt (dat mag in elkaar), {benen.jpg} is een beeld in de regel
 // contact  de deurbellen van bel. Dit zijn voorbeelden: vul je eigen tekst en url in (bijvoorbeeld "mailto:…")
 window.WERK = {

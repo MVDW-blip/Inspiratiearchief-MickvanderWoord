@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rolgordijn</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: grab; } .doek:active { cursor: grabbing; }
+  .ring { position: fixed; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 0; border-radius: 50%; background: none; pointer-events: none; }
+  .ring:focus { outline: none; } .ring:focus-visible { outline: 2px solid #fff; }
+  .onder { position: fixed; left: 0; right: 0; bottom: 0; height: var(--onder); box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 110px; font: 15px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; transition: opacity 0.2s; }
+  .onder > * { flex: 1; margin: 0; } .onder div { text-align: right; } .onder a { color: inherit; pointer-events: auto; text-underline-offset: 3px; } .onder.weg { opacity: 0; } .tegel .onder, .tegel .ring { display: none; }
+  .hint { z-index: 2; background: #000; }
+  @media (max-width: 600px) { .onder { font-size: 14px; display: block; padding: 4px 92px 0 14px; } .onder div { text-align: left; margin-top: 4px; } }
+</style>
+</head>
+<body>
+<div class="onder" aria-live="polite"><p></p><div><a>bekijk</a></div></div>
+<button class="ring" aria-label="volgende werk"></button>
+<script>
+// Een overgang die iedereen al kent: het rolgordijn. Trek eraan, laat los, en hij schiet omhoog. Daarachter hangt het volgende werk.
+// Laat je hem rustig los, dan blijft hij hangen waar hij hangt. Trek je aan een kant, dan rolt hij scheef op, zoals altijd.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const P = WERK.projecten, N = P.length, c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), mod = i => ((i % N) + N) % N, onder = document.querySelector(".onder"), ringEl = document.querySelector(".ring");
+let beelden = [], vellen = new Map(), maatW = 0, maatH = 0;
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; vellen.delete(i); Kit.kick(); }));
+const strook = () => (Kit.tile ? 34 : c.w / c.dpr < 600 ? 96 : 84) * c.dpr, VOL = () => c.h - strook(), haak = () => c.w * (!Kit.tile && c.w / c.dpr < 600 ? 0.88 : 0.5);
+function vel(i) { // één gordijn: het beeld, met de titel erop gedrukt
+  i = mod(i); if (maatW !== c.w || maatH !== c.h) { vellen.clear(); maatW = c.w; maatH = c.h; onder.style.setProperty("--onder", (strook() / c.dpr - 18) + "px"); }
+  if (vellen.has(i)) return vellen.get(i);
+  const d = document.createElement("canvas"), h = Math.round(VOL()); d.width = c.w; d.height = h; const q = d.getContext("2d"), im = beelden[i]; q.fillStyle = "#1a1a1a"; q.fillRect(0, 0, d.width, h);
+  if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(d.width / iw, h / ih); q.drawImage(im, (d.width - iw * s) / 2, (h - ih * s) / 2, iw * s, ih * s); }
+  if (!Kit.tile) { const l = q.createLinearGradient(0, h * 0.5, 0, h); l.addColorStop(0, "rgba(0,0,0,0)"); l.addColorStop(1, "rgba(0,0,0,0.6)"); q.fillStyle = l; q.fillRect(0, h * 0.5, d.width, h * 0.5); const F = px => `500 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; let px = Math.min(d.width * 0.17, h * 0.34); q.font = F(px); px = Math.min(px, px * (d.width - 40 * c.dpr) / q.measureText(P[i].titel).width); q.font = F(px); q.letterSpacing = -px * 0.04 + "px"; q.fillStyle = "#fff"; q.fillText(P[i].titel, 16 * c.dpr, h - px * 0.28 - 16 * c.dpr); }
+  // de weving van de stof
+  q.globalAlpha = 0.05; q.fillStyle = "#000"; for (let y = 0; y < h; y += 3) q.fillRect(0, y, d.width, 1); q.fillStyle = "#fff"; for (let x = 0; x < d.width; x += 4) q.fillRect(x, 0, 1, h); q.globalAlpha = 1;
+  if (vellen.size > 4) vellen.delete(vellen.keys().next().value); vellen.set(i, d); return d;
+}
+/* ---------- mechaniek ---------- */
+let nr = 0, y = -1, v = 0, staat = "hangt", scheef = 0, sv = 0, klap = 9, klapNr = 0, rust = 0, zelf = true, sleep = null, rx = 0, ry = 0, rvx = 0, rvy = 0, ruk = 0, trekX = 0.5, getoond = "";
+function los(x = 0.5) { if (staat === "schiet" || staat === "ruk") return; staat = "ruk"; ruk = 0; trekX = x; zelf = false; rust = 0; Kit.kick(); }
+function terug() { if (staat === "schiet" || staat === "ruk" || staat === "zakt") return; nr = mod(nr - 1); y = 0; v = c.h * 1.2; staat = "zakt"; zelf = false; rust = 0; Kit.kick(); }
+ringEl.onclick = e => { if (!e.detail) los(0.5); };
+if (!Kit.tile) {
+  c.el.addEventListener("pointerdown", e => { if (staat === "schiet" || staat === "ruk") return; c.el.setPointerCapture?.(e.pointerId); sleep = { y: e.clientY, y0: y, ly: e.clientY, lt: e.timeStamp, sn: 0, ver: 0, x: e.clientX / innerWidth, max: 0 }; staat = "hand"; trekX = sleep.x; rust = 0; zelf = false; });
+  c.el.addEventListener("pointermove", e => { if (!sleep) return; const d = (e.clientY - sleep.y) * c.dpr, dt = Math.max(1, e.timeStamp - sleep.lt); sleep.ver = Math.max(sleep.ver, Math.abs(d)); sleep.sn = sleep.sn * 0.6 + (e.clientY - sleep.ly) / dt * 0.4; sleep.ly = e.clientY; sleep.lt = e.timeStamp; const wil = sleep.y0 + d, o = Math.max(0, wil - VOL()); y = Math.max(c.h * 0.04, o > 0 ? VOL() + 60 * c.dpr * (1 - Math.exp(-o / (120 * c.dpr))) : wil); rust = 0; });
+  const op = e => { if (!sleep) return; const s = sleep; sleep = null; if (s.ver < 7 * c.dpr) { staat = "hangt"; return los(s.x); } const stil = e.timeStamp - s.lt > 90 ? 0 : s.sn; // omlaag getrokken of weggegooid: hij schiet omhoog. Rustig losgelaten: hij blijft hangen.
+    if (y > VOL() + 6 * c.dpr || stil < -0.55 || stil > 0.7 || y < VOL() * 0.16) { staat = "schiet"; v = Math.min(0, stil * 1000 * c.dpr); } else staat = "hangt"; };
+  c.el.addEventListener("pointerup", op); c.el.addEventListener("pointercancel", op);
+  let stilte = 0; addEventListener("wheel", e => { if (Date.now() < stilte) return; if (e.deltaY > 12) { los(0.5); stilte = Date.now() + 1000; } else if (e.deltaY < -12) { terug(); stilte = Date.now() + 1000; } }, { passive: true });
+  addEventListener("keydown", e => { if (e.target.closest?.("a")) return; if (["ArrowDown", "Enter", " "].includes(e.key) || (e.key === "ArrowRight" && !Kit.embedded)) { los(0.5); e.preventDefault(); } if (e.key === "ArrowUp" || (e.key === "ArrowLeft" && !Kit.embedded)) { terug(); e.preventDefault(); } });
+}
+Kit.hint("trek aan het gordijn en laat los");
+function beweeg(dt) {
+  const H = VOL(), max = Math.max(1, N);
+  if (staat === "ruk") { ruk += dt / 0.2; y += (H + 30 * c.dpr - y) * Math.min(1, dt * 16); if (ruk >= 1 || Kit.calm) { staat = "schiet"; v = 0; sv += (trekX - 0.5) * 4; } }
+  else if (staat === "schiet") { v -= c.h * 7.5 * dt; y += v * dt; if (y <= 0 || Kit.calm) { klapNr = nr; nr = mod(nr + 1); y = H; v = 0; staat = "hangt"; klap = Kit.calm ? 9 : 0; scheef = 0; sv = 0; rvy = -c.h * 0.5; rvx = (Math.random() - 0.5) * c.h * 0.5; } }
+  else if (staat === "zakt") { v += ((H - y) * 60 - v * 9) * dt; y += v * dt; if (Kit.calm || (Math.abs(H - y) < 1 && Math.abs(v) < 20)) { y = H; staat = "hangt"; } }
+  else if (staat === "hangt" && y > H) y += (H - y) * Math.min(1, dt * 10);
+  sv += ((staat === "hand" ? (trekX - 0.5) * 0.1 * Math.min(1, Math.abs(y - H) / (c.h * 0.15) + 0.2) : staat === "schiet" ? (trekX - 0.5) * 0.28 : 0) - scheef) * 160 * dt - sv * 11 * dt; scheef += sv * dt; scheef = Math.max(-0.2, Math.min(0.2, scheef)); klap += dt;
+  // de ring
+  const ax = haak(), ay = y + (ax / c.w - 0.5) * scheef * c.w, L = Math.min(34 * c.dpr, strook() * 0.42); if (!rx) { rx = ax; ry = ay + L; } rvy += c.h * 5 * dt; rx += rvx * dt; ry += rvy * dt; const dx = rx - ax, dy = ry - ay, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l; rx = ax + ux * L; ry = ay + uy * L; const w = rvx * ux + rvy * uy; rvx = (rvx - w * ux) * (1 - dt * 1.6); rvy = (rvy - w * uy) * (1 - dt * 1.6); if (ry < ay) { ry = ay + Math.abs(ry - ay); }
+}
+function rol(dik) { // de rol bovenaan
+  const r = dik, l = g.createLinearGradient(0, 0, 0, r); l.addColorStop(0, "#77736a"); l.addColorStop(0.25, "#efece3"); l.addColorStop(0.6, "#b9b5aa"); l.addColorStop(1, "#3c3a35"); g.fillStyle = l; g.fillRect(0, 0, c.w, r); const s = g.createLinearGradient(0, r, 0, r + 26 * c.dpr); s.addColorStop(0, "rgba(0,0,0,0.55)"); s.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = s; g.fillRect(0, r, c.w, 26 * c.dpr);
+}
+function lat(y0, hk) { const b = 15 * c.dpr; g.save(); g.translate(c.w / 2, y0); g.rotate(hk); const l = g.createLinearGradient(0, -b, 0, 3 * c.dpr); l.addColorStop(0, "#f4f1e8"); l.addColorStop(0.5, "#cbc7bb"); l.addColorStop(1, "#6b685f"); g.fillStyle = l; g.fillRect(-c.w * 0.6, -b, c.w * 1.2, b + 2 * c.dpr); g.fillStyle = "rgba(0,0,0,0.25)"; g.fillRect(-c.w * 0.6, -b, c.w * 1.2, c.dpr); g.restore(); }
+Kit.loop((t, dt) => {
+  if (Kit.calm && Kit.tile && t > 2.5) return;
+  const H = VOL(); if (y < 0) y = H; if (staat === "hangt" && Math.abs(y - H) < c.h * 0.4 && y !== H && maatH !== c.h) y = H;
+  rust += dt; if (!Kit.calm && staat === "hangt" && (Kit.tile || zelf || rust > 30) && rust > (Kit.tile ? 2.6 : 4)) { trekX = 0.25 + Math.random() * 0.5; staat = "ruk"; ruk = 0; rust = 0; }
+  beweeg(Math.min(dt, 0.025));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h);
+  const voor = vel(nr), helling = scheef * c.w, snel = Math.min(1, Math.abs(v) / (c.h * 3)), open = y < H - 1 || Math.abs(helling) > 1;
+  if (open) { g.drawImage(vel(nr + 1), 0, 0); lat(H, 0); g.fillStyle = `rgba(0,0,0,${0.35 * Math.min(1, y / H + 0.1)})`; g.fillRect(0, 0, c.w, H); }
+  // het gordijn zelf, in banen: wie scheef trekt rolt scheef op
+  const n = Math.abs(helling) > 1 ? 150 : 1, bw = c.w / n;
+  if (open) { g.save(); g.filter = "none"; for (let j = 0; j < n; j++) { const yy = y + ((j + 0.5) / n - 0.5) * helling, s = g.createLinearGradient(0, yy, 0, yy + 70 * c.dpr); s.addColorStop(0, "rgba(0,0,0,0.6)"); s.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = s; g.fillRect(j * bw, yy, bw + 1, 70 * c.dpr); } g.restore(); }
+  for (let j = 0; j < n; j++) { const yy = y + ((j + 0.5) / n - 0.5) * helling, off = H - yy; if (yy > 0) g.drawImage(voor, j * bw, Math.max(0, off), bw, Math.min(H, yy), j * bw, Math.max(0, -off), bw + 1, Math.min(H, yy)); if (off < 0) g.drawImage(voor, j * bw, 0, bw, 2, j * bw, 0, bw + 1, -off + 1); }
+  // plooien: hoe harder hij gaat, hoe meer de stof golft
+  const pl = snel * 0.3 + Math.abs(helling) / c.w * 1.2; if (pl > 0.01) { const l = g.createLinearGradient(0, 0, c.w * 0.25, Math.max(60, y)); for (let i = 0; i <= 10; i++) l.addColorStop(i / 10, i % 2 ? `rgba(255,255,255,${pl * 0.5})` : `rgba(0,0,0,${pl})`); g.fillStyle = l; g.beginPath(); g.moveTo(0, 0); g.lineTo(c.w, 0); g.lineTo(c.w, y + helling / 2); g.lineTo(0, y - helling / 2); g.fill(); }
+  lat(y, Math.atan2(helling, c.w));
+  rol((13 + 20 * Math.sqrt(Math.max(0, 1 - y / H))) * c.dpr * (Kit.tile ? 0.7 : 1));
+  if (klap < 0.75) { // flap flap flap
+    const a = klap * 34, uit = Math.sin(a), len = 46 * c.dpr * (1 - klap / 0.75); if (uit > 0) { g.drawImage(vel(klapNr), 0, H - 40, c.w, 40, 0, 10 * c.dpr, c.w, len * uit); lat(12 * c.dpr + len * uit, Math.sin(a * 0.3) * 0.012); }
+  }
+  // koordje en ring
+  const D = Kit.tile ? 0.7 : 1; g.lineWidth = 1.6 * c.dpr; g.strokeStyle = "#e9e6dc"; g.beginPath(); g.moveTo(haak(), y + (haak() / c.w - 0.5) * helling); g.lineTo(rx, ry); g.stroke(); g.lineWidth = 3.4 * c.dpr * D; g.beginPath(); g.arc(rx, ry + 9 * c.dpr * D, 9 * c.dpr * D, 0, 7); g.stroke();
+  if (!Kit.tile) { ringEl.style.transform = `translate(${rx / c.dpr}px, ${ry / c.dpr + 9}px)`; const s = nr + staat; if (s !== getoond) { getoond = s; const w = P[nr], a = onder.querySelector("a"); if (staat === "hangt") { onder.querySelector("p").textContent = w.zin; a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; } } onder.classList.toggle("weg", staat === "schiet" || staat === "zakt"); } }
+});
+</script>
+</body>
+</html>
