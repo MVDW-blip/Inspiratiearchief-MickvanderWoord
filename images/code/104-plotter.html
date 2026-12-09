@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>plotter</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: default; }
+  html.kies .doek { cursor: move; }
+  .lees { position: fixed; right: 16px; top: 16px; z-index: 5; text-align: right; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #c9c4b8; background: rgba(0, 0, 0, 0.6); padding: 6px 9px; pointer-events: none; white-space: pre; }
+  html.tegel .lees { display: none; }
+  @media (max-width: 560px) { .lees { top: auto; bottom: 100px; } }
+</style>
+</head>
+<body>
+<div class="lees" aria-live="polite"></div>
+<script>
+// Een penplotter tekent een 3D-model uit dit archief, lijn voor lijn, zoals een tekenaar: omtrek, knikken en arcering, en wat erachter zit laat hij weg.
+// Kies zelf het aanzicht, wissel van pen, en neem het bestand mee: wat de machine tekent is een echte vector (SVG) die je verder kunt gebruiken.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), lees = document.querySelector(".lees");
+const MODELLEN = ["kasteel", "verbinding", "lijst", "dagen", "code", "container", "pak"];
+const PENNEN = [["zwart", "#1c1c20"], ["blauw", "#1f3c9c"], ["rood", "#c3262e"]];
+const K = 2.6; // rekenpunten per millimeter papier
+
+/* ---------- het model: punten samenvoegen, randen en buren ---------- */
+const cache = {};
+async function laad(naam) {
+  if (cache[naam]) return cache[naam];
+  const m = await Kit.model(naam), V = m.v, idx = m.idx, P = m.pos, N = m.nor;
+  const id = new Int32Array(V), map = new Map(), U = [];
+  for (let i = 0; i < V; i++) { const k = P[i * 4] + "," + P[i * 4 + 1] + "," + P[i * 4 + 2]; let j = map.get(k); if (j === undefined) { j = U.length / 3; map.set(k, j); U.push(P[i * 4] / 32767, P[i * 4 + 1] / 32767, P[i * 4 + 2] / 32767); } id[i] = j; }
+  const F = idx.length / 3, fa = new Int32Array(F * 3), randen = new Map();
+  let nf = 0;
+  for (let f = 0; f < F; f++) {
+    const a = id[idx[f * 3]], b = id[idx[f * 3 + 1]], d = id[idx[f * 3 + 2]];
+    if (a === b || b === d || a === d) continue;
+    fa.set([a, b, d], nf * 3);
+    [[a, b], [b, d], [d, a]].forEach(([x, y]) => { const k = Math.min(x, y) * 1048576 + Math.max(x, y), r = randen.get(k); if (r) { if (r.length < 3) r.push(nf); } else randen.set(k, [nf]); });
+    nf++;
+  }
+  const E = [];
+  randen.forEach((f, k) => E.push(Math.floor(k / 1048576), k % 1048576, f[0], f.length > 1 ? f[1] : -1));
+  return (cache[naam] = { naam, U: new Float32Array(U), nu: U.length / 3, F: fa.subarray(0, nf * 3), nf, E: new Int32Array(E), ne: E.length / 4, idx, P, N, V });
+}
+
+/* ---------- papier ---------- */
+let blad = null; // { w, h (mm), x, y, s (px per mm) op het scherm }
+function papier() {
+  const liggend = c.w > c.h * 1.05, w = liggend ? 420 : 297, h = liggend ? 297 : 420;
+  const ruimteH = c.h - (Kit.tile ? 0 : 120 * c.dpr), s = Math.min(c.w * (Kit.tile ? 0.94 : 0.9) / w, ruimteH * 0.92 / h);
+  const x = (c.w - w * s) / 2, y = Kit.tile ? (c.h - h * s) / 2 : Math.max(16 * c.dpr, (ruimteH - h * s) / 2 + 8 * c.dpr);
+  const oud = blad;
+  blad = { w, h, x, y, s, rug: vezels(w * s, h * s), inkt: document.createElement("canvas") };
+  blad.inkt.width = Math.ceil(w * s); blad.inkt.height = Math.ceil(h * s);
+  if (oud && (oud.w !== w)) { nieuwVel(); } else herteken();
+}
+function vezels(w, h) { // papier met een beetje vezel en korrel
+  const k = document.createElement("canvas"); k.width = Math.ceil(w); k.height = Math.ceil(h);
+  const q = k.getContext("2d");
+  q.fillStyle = "#f2efe7"; q.fillRect(0, 0, w, h);
+  const n = Math.round(w * h / 900);
+  for (let i = 0; i < n; i++) { q.fillStyle = `rgba(${Math.random() < 0.5 ? "120,110,90" : "255,255,255"},${0.03 + Math.random() * 0.05})`; q.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 1.5, 1 + Math.random() * 1.5); }
+  q.lineWidth = 0.6;
+  for (let i = 0; i < n / 14; i++) { const x = Math.random() * w, y = Math.random() * h, a = Math.random() * 6.28, l = 3 + Math.random() * 9; q.strokeStyle = `rgba(110,100,80,${0.04 + Math.random() * 0.05})`; q.beginPath(); q.moveTo(x, y); q.quadraticCurveTo(x + Math.cos(a + 0.6) * l * 0.5, y + Math.sin(a + 0.6) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); q.stroke(); }
+  const v = q.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(60,50,30,0.08)"); q.fillStyle = v; q.fillRect(0, 0, w, h);
+  return k;
+}
+
+/* ---------- een tekening plannen: zichtbare randen, arcering, volgorde ---------- */
+function draai(M, yaw, pitch) {
+  const ca = Math.cos(yaw), sa = Math.sin(yaw), cb = Math.cos(pitch), sb = Math.sin(pitch), X = new Float32Array(M.nu), Y = new Float32Array(M.nu), Z = new Float32Array(M.nu);
+  for (let i = 0; i < M.nu; i++) { const x = M.U[i * 3], y = M.U[i * 3 + 1], z = M.U[i * 3 + 2], x1 = ca * x + sa * z, z1 = -sa * x + ca * z; X[i] = x1; Y[i] = cb * y - sb * z1; Z[i] = sb * y + cb * z1; }
+  return { X, Y, Z, ca, sa, cb, sb };
+}
+function vak(B) { // waar het model op het blad mag: binnen de marge, boven het stempel
+  const m = 18, stempel = 34;
+  return { x: m, y: m, w: B.w - 2 * m, h: B.h - 2 * m - stempel };
+}
+function passing(R, M, B) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < M.nu; i++) { x0 = Math.min(x0, R.X[i]); x1 = Math.max(x1, R.X[i]); y0 = Math.min(y0, R.Y[i]); y1 = Math.max(y1, R.Y[i]); }
+  const v = vak(B), s = Math.min(v.w / (x1 - x0), v.h / (y1 - y0)) * 0.9;
+  return { s, ox: v.x + v.w / 2 - (x0 + x1) / 2 * s, oy: v.y + v.h / 2 + (y0 + y1) / 2 * s };
+}
+
+function plan(M, yaw, pitch, B) {
+  const R = draai(M, yaw, pitch), fit = passing(R, M, B), W = Math.ceil(B.w * K), H = Math.ceil(B.h * K);
+  const sx = i => (R.X[i] * fit.s + fit.ox) * K, sy = i => (-R.Y[i] * fit.s + fit.oy) * K;
+  // diepte en toon per rekenpunt (dichtbij = groot)
+  const zb = new Float32Array(W * H).fill(-1e9), toon = new Float32Array(W * H);
+  const Ld = (() => { const l = [-0.45, 0.62, 0.64], n = Math.hypot(...l); return l.map(x => x / n); })();
+  const nx = new Float32Array(M.V), ny = new Float32Array(M.V), nz = new Float32Array(M.V);
+  // normalen uit het bestand, meegedraaid
+  for (let i = 0; i < M.V; i++) { const x = M.N[i * 4] / 127, y = M.N[i * 4 + 1] / 127, z = M.N[i * 4 + 2] / 127, x1 = R.ca * x + R.sa * z, z1 = -R.sa * x + R.ca * z; nx[i] = x1; ny[i] = R.cb * y - R.sb * z1; nz[i] = R.sb * y + R.cb * z1; }
+  const sw = new Float32Array(M.nu * 3);
+  for (let i = 0; i < M.nu; i++) { sw[i * 3] = sx(i); sw[i * 3 + 1] = sy(i); sw[i * 3 + 2] = R.Z[i]; }
+  // samengevoegde index per oorspronkelijk punt
+  const welded = new Int32Array(M.V); { const map = new Map(); let n = 0; for (let i = 0; i < M.V; i++) { const k = M.P[i * 4] + "," + M.P[i * 4 + 1] + "," + M.P[i * 4 + 2]; let j = map.get(k); if (j === undefined) { j = n++; map.set(k, j); } welded[i] = j; } }
+  const T = M.idx.length / 3;
+  for (let f = 0; f < T; f++) {
+    const a = M.idx[f * 3], b = M.idx[f * 3 + 1], d = M.idx[f * 3 + 2], A = welded[a], Bv = welded[b], D = welded[d];
+    const ax = sw[A * 3], ay = sw[A * 3 + 1], az = sw[A * 3 + 2], bx = sw[Bv * 3], by = sw[Bv * 3 + 1], bz = sw[Bv * 3 + 2], dx = sw[D * 3], dy = sw[D * 3 + 1], dz = sw[D * 3 + 2];
+    const area = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax); if (Math.abs(area) < 1e-6) continue;
+    const minX = Math.max(0, Math.floor(Math.min(ax, bx, dx))), maxX = Math.min(W - 1, Math.ceil(Math.max(ax, bx, dx))), minY = Math.max(0, Math.floor(Math.min(ay, by, dy))), maxY = Math.min(H - 1, Math.ceil(Math.max(ay, by, dy)));
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      const px = x + 0.5, py = y + 0.5;
+      const w0 = ((bx - px) * (dy - py) - (by - py) * (dx - px)) / area, w1 = ((dx - px) * (ay - py) - (dy - py) * (ax - px)) / area, w2 = 1 - w0 - w1;
+      if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+      const z = w0 * az + w1 * bz + w2 * dz, o = y * W + x;
+      if (z <= zb[o]) continue;
+      zb[o] = z;
+      let n0 = w0 * nx[a] + w1 * nx[b] + w2 * nx[d], n1 = w0 * ny[a] + w1 * ny[b] + w2 * ny[d], n2 = w0 * nz[a] + w1 * nz[b] + w2 * nz[d];
+      const l = Math.hypot(n0, n1, n2) || 1; if (n2 < 0) { n0 = -n0; n1 = -n1; n2 = -n2; }
+      // zon (licht) en een beetje dag
+      toon[o] = 0.14 + 0.86 * Math.max(0, (n0 * Ld[0] + n1 * Ld[1] + n2 * Ld[2]) / l);
+    }
+  }
+  const lijnen = []; // [x0, y0, x1, y1] in mm
+  // randen: omtrek, knikken en open randen, en alleen waar niets ervoor ligt
+  const fn = new Float32Array(M.nf * 3), voor = new Uint8Array(M.nf);
+  for (let f = 0; f < M.nf; f++) {
+    const a = M.F[f * 3], b = M.F[f * 3 + 1], d = M.F[f * 3 + 2];
+    const ux = R.X[b] - R.X[a], uy = R.Y[b] - R.Y[a], uz = R.Z[b] - R.Z[a], vx = R.X[d] - R.X[a], vy = R.Y[d] - R.Y[a], vz = R.Z[d] - R.Z[a];
+    let n0 = uy * vz - uz * vy, n1 = uz * vx - ux * vz, n2 = ux * vy - uy * vx; const l = Math.hypot(n0, n1, n2) || 1;
+    fn[f * 3] = n0 / l; fn[f * 3 + 1] = n1 / l; fn[f * 3 + 2] = n2 / l; voor[f] = n2 > 0;
+  }
+  const KNIK = Math.cos(34 / 180 * Math.PI), eps = 0.012;
+  const ziet = (x, y, z) => { // ligt er iets vóór dit punt? (in een vakje van 3 × 3, de verste telt)
+    const xi = Math.round(x - 0.5), yi = Math.round(y - 0.5); let ver = 1e9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = xi + i, Y = yi + j; const v = X < 0 || Y < 0 || X >= W || Y >= H ? -1e9 : zb[Y * W + X]; if (v < ver) ver = v; }
+    return ver <= z + eps;
+  };
+  for (let e = 0; e < M.ne; e++) {
+    const a = M.E[e * 4], b = M.E[e * 4 + 1], f1 = M.E[e * 4 + 2], f2 = M.E[e * 4 + 3];
+    let teken = false;
+    if (f2 < 0) teken = true;
+    else if (voor[f1] !== voor[f2]) teken = true;
+    else if ((voor[f1] || voor[f2]) && fn[f1 * 3] * fn[f2 * 3] + fn[f1 * 3 + 1] * fn[f2 * 3 + 1] + fn[f1 * 3 + 2] * fn[f2 * 3 + 2] < KNIK) teken = true;
+    if (!teken) continue;
+    const x0 = sw[a * 3], y0 = sw[a * 3 + 1], z0 = sw[a * 3 + 2], x1 = sw[b * 3], y1 = sw[b * 3 + 1], z1 = sw[b * 3 + 2];
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.1));
+    let start = -1;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, v = ziet(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t);
+      if (v && start < 0) start = t;
+      if ((!v || i === n) && start >= 0) { const tt = v ? t : (i - 1) / n; if ((tt - start) * n >= 0.6) lijnen.push([(x0 + (x1 - x0) * start) / K, (y0 + (y1 - y0) * start) / K, (x0 + (x1 - x0) * tt) / K, (y0 + (y1 - y0) * tt) / K]); start = -1; }
+    }
+  }
+  const randAantal = lijnen.length;
+  // arcering: hoe donkerder, hoe meer richtingen
+  [[0.64, 45, 1.7], [0.42, -45, 1.7], [0.22, 0, 1.15]].forEach(([grens, hoek, tussen]) => {
+    const a = hoek / 180 * Math.PI, dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx, D = Math.hypot(W, H), sp = tussen * K;
+    for (let o = -D / 2; o < D / 2; o += sp) {
+      const cx = W / 2 + px * o, cy = H / 2 + py * o; let start = null, vz = 0, last = null;
+      for (let s = -D / 2; s <= D / 2; s += 1) {
+        const x = cx + dx * s, y = cy + dy * s, xi = Math.floor(x), yi = Math.floor(y);
+        let binnen = false, z = 0;
+        if (xi >= 0 && yi >= 0 && xi < W && yi < H) { const k = yi * W + xi; z = zb[k]; binnen = z > -1e8 && toon[k] < grens; }
+        if (binnen && start && Math.abs(z - vz) > 0.06) binnen = false; // een sprong in diepte: een ander vlak
+        if (binnen && !start) start = [x, y];
+        if (binnen) { last = [x, y]; vz = z; }
+        if (!binnen && start) {
+          const l = Math.hypot(last[0] - start[0], last[1] - start[1]) / K;
+          if (l > 1.4) { const k = 0.35 / l; lijnen.push([(start[0] + (last[0] - start[0]) * k) / K, (start[1] + (last[1] - start[1]) * k) / K, (last[0] - (last[0] - start[0]) * k) / K, (last[1] - (last[1] - start[1]) * k) / K]); }
+          start = null;
+        }
+      }
+    }
+  });
+  return { lijnen, randAantal, fit };
+}
+
+/* ---------- een stempel, met de hand (van de machine) geschreven ---------- */
+const LETTER = { A: "0,0 0,4 2,6 4,4 4,0|0,3 4,3", B: "0,0 0,6 3,6 4,5 4,4 3,3 0,3|3,3 4,2 4,1 3,0 0,0", C: "4,6 1,6 0,5 0,1 1,0 4,0", D: "0,0 0,6 2,6 4,4 4,2 2,0 0,0", E: "4,6 0,6 0,0 4,0|0,3 3,3", F: "4,6 0,6 0,0|0,3 3,3",
+  G: "4,5 3,6 1,6 0,5 0,1 1,0 3,0 4,1 4,3 2,3", H: "0,0 0,6|4,0 4,6|0,3 4,3", I: "1,6 3,6|2,6 2,0|1,0 3,0", J: "4,6 4,1 3,0 1,0 0,1", K: "0,0 0,6|4,6 0,2|1,3 4,0", L: "0,6 0,0 4,0", M: "0,0 0,6 2,3 4,6 4,0",
+  N: "0,0 0,6 4,0 4,6", O: "1,0 0,1 0,5 1,6 3,6 4,5 4,1 3,0 1,0", P: "0,0 0,6 3,6 4,5 4,4 3,3 0,3", Q: "1,0 0,1 0,5 1,6 3,6 4,5 4,1 3,0 1,0|2,2 4,0", R: "0,0 0,6 3,6 4,5 4,4 3,3 0,3|2,3 4,0",
+  S: "4,5 3,6 1,6 0,5 0,4 1,3 3,3 4,2 4,1 3,0 1,0 0,1", T: "0,6 4,6|2,6 2,0", U: "0,6 0,1 1,0 3,0 4,1 4,6", V: "0,6 2,0 4,6", W: "0,6 1,0 2,3 3,0 4,6", X: "0,0 4,6|0,6 4,0", Y: "0,6 2,3 4,6|2,3 2,0", Z: "0,6 4,6 0,0 4,0",
+  0: "1,0 0,1 0,5 1,6 3,6 4,5 4,1 3,0 1,0|0,1 4,5", 1: "1,5 2,6 2,0|1,0 3,0", 2: "0,5 1,6 3,6 4,5 4,4 0,0 4,0", 3: "0,5 1,6 3,6 4,5 4,4 3,3 1,3|3,3 4,2 4,1 3,0 1,0 0,1", 4: "3,0 3,6 0,2 4,2",
+  5: "4,6 0,6 0,3 3,3 4,2 4,1 3,0 0,0", 6: "4,5 3,6 1,6 0,5 0,1 1,0 3,0 4,1 4,2 3,3 0,3", 7: "0,6 4,6 1,0", 8: "1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3 1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3", 9: "0,1 1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,4 1,3 4,3",
+  "-": "1,3 3,3", "/": "0,0 4,6", ":": "2,1 2,1.6|2,4 2,4.6", ".": "2,0 2,0.6", ",": "2,0.6 1.4,-0.8", "°": "1,6 2,6 2,5 1,5 1,6", "·": "2,3 2,3.6", "&": "4,0 1,4 1,5 2,6 3,5 3,4 0,1 1,0 2,0 4,2" };
+function schrijf(tekst, x, y, h, maxB) { // geeft lijnen terug, linksonder op (x, y)
+  const T = tekst.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, ""), u0 = h / 6, b = T.length * 6 * u0, u = maxB && b > maxB ? u0 * maxB / b : u0, uit = [];
+  [...T].forEach((ch, i) => { const s = LETTER[ch]; if (!s) return; s.split("|").forEach(st => { const p = st.split(" ").map(q => q.split(",").map(Number)); for (let k = 1; k < p.length; k++) uit.push([x + (i * 6 + p[k - 1][0]) * u, y - p[k - 1][1] * u, x + (i * 6 + p[k][0]) * u, y - p[k][1] * u]); }); });
+  return uit;
+}
+function stempel(B, naam, yaw, pitch) {
+  const w = Math.min(118, B.w - 36), h = 24, x = B.w - 18 - w, y = B.h - 18 - h, uit = [];
+  [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y], [x, y + 8, x + w, y + 8], [x, y + 16, x + w, y + 16], [x + w * 0.62, y + 16, x + w * 0.62, y + 24]].forEach(l => uit.push(l));
+  const d = new Date(), dat = `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
+  const graad = a => Math.round(((a * 180 / Math.PI) % 360 + 360) % 360);
+  uit.push(...schrijf((window.WERK && WERK.naam) || "Mick van der Woord", x + 2.5, y + 6, 3.4, w - 5));
+  uit.push(...schrijf(`model: ${naam} · aanzicht ${graad(yaw)}°/${graad(pitch)}°`, x + 2.5, y + 14, 2.8, w - 5));
+  uit.push(...schrijf("pen 0,3 mm · geen schaal", x + 2.5, y + 22, 2.4, w * 0.62 - 5));
+  uit.push(...schrijf(dat, x + w * 0.62 + 2.5, y + 22, 2.4, w * 0.38 - 5));
+  return uit;
+}
+
+/* ---------- volgorde: steeds de dichtstbijzijnde lijn, en aaneengesloten waar het kan ---------- */
+function volgorde(lijnen) {
+  const n = lijnen.length, cel = 8, rooster = new Map(), weg = new Uint8Array(n), uit = [];
+  const sleutel = (x, y) => Math.floor(x / cel) + "," + Math.floor(y / cel);
+  lijnen.forEach((l, i) => { [[l[0], l[1]], [l[2], l[3]]].forEach(([x, y], e) => { const k = sleutel(x, y); if (!rooster.has(k)) rooster.set(k, []); rooster.get(k).push(i * 2 + e); }); });
+  let px = 0, py = 0;
+  for (let gedaan = 0; gedaan < n; gedaan++) {
+    let beste = -1, bd = 1e18;
+    const cx = Math.floor(px / cel), cy = Math.floor(py / cel);
+    for (let r = 0; r < 80 && (beste < 0 || (r - 1) * cel < Math.sqrt(bd)); r++) {
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        const lijst = rooster.get((cx + i) + "," + (cy + j)); if (!lijst) continue;
+        for (const q of lijst) { const li = q >> 1; if (weg[li]) continue; const l = lijnen[li], e = q & 1, x = e ? l[2] : l[0], y = e ? l[3] : l[1], d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; beste = q; } }
+      }
+    }
+    if (beste < 0) { for (let i = 0; i < n; i++) if (!weg[i]) { beste = i * 2; break; } }
+    const li = beste >> 1, l = lijnen[li]; weg[li] = 1;
+    const seg = beste & 1 ? [l[2], l[3], l[0], l[1]] : l.slice();
+    uit.push(seg); px = seg[2]; py = seg[3];
+  }
+  // bewegingen: pen omhoog als hij moet verplaatsen
+  const zetten = []; let x = 0, y = 0;
+  uit.forEach(s => { const d = Math.hypot(s[0] - x, s[1] - y); if (d > 0.08) zetten.push({ x0: x, y0: y, x1: s[0], y1: s[1], l: d, neer: false }); const l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l > 0.01) zetten.push({ x0: s[0], y0: s[1], x1: s[2], y1: s[3], l, neer: true }); x = s[2]; y = s[3]; });
+  zetten.push({ x0: x, y0: y, x1: -20, y1: -14, l: Math.hypot(x + 20, y + 14), neer: false }); // terug naar huis
+  return zetten;
+}
+
+/* ---------- de machine ---------- */
+let M = null, mi = 0, yaw = 0.62, pitch = 0.36, kies = false, rekent = false, pen = 0;
+let tilTijd = 0.03, zetten = [], zi = 0, zt = 0, pos = [-20, -14], neer = false, pauze = 0, klaar = false, wachtKlaar = 0, snelheid = 60, getekend = [], pad = null, totaal = 0, gedaan = 0;
+const tekenLijn = (x0, y0, x1, y1, kleur, begin) => { // inkt op het blad: een zachte rand en een kern, met een klodder waar de pen neerkomt
+  const q = blad.inkt.getContext("2d"), s = blad.s, w = Math.max(0.9, 0.3 * s);
+  q.lineCap = "round"; q.strokeStyle = kleur; q.fillStyle = kleur;
+  q.globalAlpha = 0.07; q.lineWidth = w * 3.2; q.beginPath(); q.moveTo(x0 * s, y0 * s); q.lineTo(x1 * s, y1 * s); q.stroke();
+  q.globalAlpha = 0.88; q.lineWidth = w * (0.88 + Math.random() * 0.22); q.beginPath(); q.moveTo(x0 * s, y0 * s); q.lineTo(x1 * s, y1 * s); q.stroke();
+  if (begin) { q.globalAlpha = 0.5; q.beginPath(); q.arc(x0 * s, y0 * s, w * 0.95, 0, 6.283); q.fill(); }
+  q.globalAlpha = 1;
+};
+function herteken() { // na een andere schermmaat: alles wat al getekend is opnieuw
+  if (!blad) return;
+  const q = blad.inkt.getContext("2d"); q.clearRect(0, 0, blad.inkt.width, blad.inkt.height);
+  getekend.forEach(p => { for (let i = 2; i < p.pts.length; i += 2) tekenLijn(p.pts[i - 2], p.pts[i - 1], p.pts[i], p.pts[i + 1], p.kleur, i === 2); });
+}
+function nieuwVel() { getekend = []; pad = null; if (blad) blad.inkt.getContext("2d").clearRect(0, 0, blad.inkt.width, blad.inkt.height); }
+async function begin(naam, a, b) {
+  rekent = true; klaar = false; zetten = []; zi = 0; zt = 0; nieuwVel(); toonLees();
+  M = await laad(naam);
+  await new Promise(r => setTimeout(r, 30));
+  const p = plan(M, a, b, blad);
+  const alles = p.lijnen.concat(stempel(blad, naam, a, b));
+  zetten = volgorde(alles);
+  totaal = zetten.reduce((s, z) => s + (z.neer ? z.l : 0), 0); gedaan = 0;
+  // de hele tekening duurt ongeveer een minuut (als tegel een kwartier korter): pen optillen kost ook tijd
+  const reis = zetten.reduce((s, z) => s + (z.neer ? 0 : z.l), 0), tillen = zetten.filter(z => !z.neer).length * 2, duur = Kit.tile ? 14 : 65;
+  tilTijd = Math.min(0.03, duur * 0.3 / Math.max(1, tillen));
+  snelheid = Math.max(40, (totaal + reis / 3) / Math.max(4, duur - tillen * tilTijd));
+  rekent = false; neer = false; pauze = 0.4;
+  if (Kit.calm) stap(1e9);
+  Kit.kick();
+}
+function stap(tijd) { // de pen een stukje verder: zoveel seconden machinetijd
+  while (tijd > 0 && zi < zetten.length) {
+    const z = zetten[zi];
+    if (z.neer !== neer) { neer = z.neer; tijd -= tilTijd; if (Math.random() < 0.35 || tilTijd > 0.01) tik(); continue; }
+    const v = z.neer ? snelheid : snelheid * 3, rest = z.l - zt, d = Math.min(rest, tijd * v);
+    const t0 = zt / z.l, t1 = (zt + d) / z.l;
+    const ax = z.x0 + (z.x1 - z.x0) * t0, ay = z.y0 + (z.y1 - z.y0) * t0, bx = z.x0 + (z.x1 - z.x0) * t1, by = z.y0 + (z.y1 - z.y0) * t1;
+    if (z.neer) {
+      const kleur = PENNEN[pen][1];
+      const nieuw = !pad || pad.kleur !== kleur || Math.abs(pad.pts[pad.pts.length - 2] - ax) > 0.01 || Math.abs(pad.pts[pad.pts.length - 1] - ay) > 0.01;
+      if (nieuw) { pad = { kleur, pts: [ax, ay] }; getekend.push(pad); }
+      pad.pts.push(bx, by);
+      tekenLijn(ax, ay, bx, by, kleur, nieuw);
+      gedaan += d;
+    }
+    pos = [bx, by]; zt += d; tijd -= d / v;
+    if (zt >= z.l - 1e-6) { zi++; zt = 0; }
+  }
+  if (zi >= zetten.length && !klaar && zetten.length) { klaar = true; wachtKlaar = 0; if (neer) { neer = false; tik(); } }
+}
+
+/* ---------- geluid: de motor zoemt, de pen tikt ---------- */
+let ac = null, motor = null, motorG = null;
+function geluid() {
+  if (ac) return;
+  try {
+    ac = new AudioContext();
+    motor = ac.createOscillator(); motor.type = "sawtooth"; motor.frequency.value = 180;
+    const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 900; f.Q.value = 1.2;
+    motorG = ac.createGain(); motorG.gain.value = 0;
+    motor.connect(f).connect(motorG).connect(ac.destination); motor.start();
+  } catch { ac = null; }
+}
+function tik() {
+  if (!ac) return;
+  const n = ac.createBufferSource(), b = ac.createBuffer(1, Math.round(ac.sampleRate * 0.02), ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.18));
+  const gg = ac.createGain(); gg.gain.value = 0.08; n.buffer = b; n.connect(gg).connect(ac.destination); n.start();
+}
+["pointerdown", "keydown"].forEach(e => addEventListener(e, geluid, { once: true }));
+
+/* ---------- knoppen ---------- */
+let knopKies = null;
+function zetKies(aan) { kies = aan; document.documentElement.classList.toggle("kies", aan); if (knopKies) knopKies.textContent = aan ? "plot dit aanzicht" : "nieuw aanzicht"; toonLees(); }
+if (!Kit.tile) {
+  Kit.hint("kies 'nieuw aanzicht' en draai het model met je muis; klik om te plotten — houd ingedrukt om de plotter te haasten");
+  knopKies = Kit.knop("nieuw aanzicht", () => { if (kies) { zetKies(false); begin(MODELLEN[mi], yaw, pitch); } else zetKies(true); });
+  const pk = Kit.knop("pen: zwart", b => { pen = (pen + 1) % PENNEN.length; b.textContent = "pen: " + PENNEN[pen][0]; });
+  Kit.knop("ander model", () => { mi = (mi + 1) % MODELLEN.length; zetKies(false); yaw = 0.3 + Math.random() * 1.2; pitch = 0.2 + Math.random() * 0.4; begin(MODELLEN[mi], yaw, pitch); });
+  Kit.knop("download SVG", () => bewaar());
+  Kit.onTap(() => { if (kies) { zetKies(false); begin(MODELLEN[mi], yaw, pitch); } });
+}
+function bewaar() { // precies de lijnen die de plotter heeft gezet, in millimeters
+  const r = v => Math.round(v * 100) / 100, paden = getekend.filter(p => p.pts.length >= 4);
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${blad.w}mm" height="${blad.h}mm" viewBox="0 0 ${blad.w} ${blad.h}">\n` +
+    `<title>${(M ? M.naam : "plot")} — geplot voor ${((window.WERK && WERK.naam) || "").replace(/[<&>]/g, "")}</title>\n<g fill="none" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round">\n` +
+    paden.map(p => `<path stroke="${p.kleur}" d="M${p.pts.map(r).reduce((s, v, i) => s + (i && i % 2 === 0 ? " L" : i % 2 ? "," : "") + v, "")}"/>`).join("\n") + "\n</g>\n</svg>\n";
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })), a = document.createElement("a");
+  a.href = url; a.download = `plotter-${M ? M.naam : "plot"}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function toonLees() {
+  if (Kit.tile) return;
+  lees.textContent = rekent ? "PLOTTER · REKENT…" : kies ? `PLOTTER · KIES EEN AANZICHT\n${MODELLEN[mi].toUpperCase()}` : `PLOTTER · ${MODELLEN[mi].toUpperCase()}\nPEN ${PENNEN[pen][0].toUpperCase()} 0,3 MM · ${totaal ? Math.round(gedaan / totaal * 100) : 0} %${klaar ? " · KLAAR" : ""}`;
+}
+
+/* ---------- elk beeld ---------- */
+c.onresize = () => { papier(); Kit.kick(); };
+papier();
+begin(MODELLEN[mi], yaw, pitch);
+let leesT = 0, voorbeeld = null;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  if (kies && M) { yaw = (p.x - 0.5) * 6.28; pitch = -0.25 + (1 - p.y) * 1.2; }
+  if (!rekent && !kies) {
+    if (pauze > 0) pauze -= dt;
+    else stap(dt * (p.down && p.real ? 8 : 1));
+    if (klaar && (wachtKlaar += dt) > (Kit.tile ? 3 : 14) && !kies) { mi = (mi + 1) % MODELLEN.length; yaw = 0.3 + Math.random() * 1.3; pitch = 0.15 + Math.random() * 0.45; begin(MODELLEN[mi], yaw, pitch); }
+  }
+  if (motorG) motorG.gain.setTargetAtTime(!rekent && !kies && !klaar && pauze <= 0 && zi < zetten.length ? (neer ? 0.018 : 0.011) : 0, ac.currentTime, 0.03);
+  if (motor) motor.frequency.setTargetAtTime(neer ? 160 + snelheid * 0.25 : 300 + snelheid * 0.4, ac.currentTime, 0.05);
+
+  // tafel, blad, inkt
+  g.fillStyle = "#0b0b0c"; g.fillRect(0, 0, c.w, c.h);
+  const B = blad, s = B.s;
+  g.save(); g.shadowColor = "rgba(0,0,0,0.6)"; g.shadowBlur = 30 * c.dpr; g.shadowOffsetY = 8 * c.dpr; g.fillStyle = "#f2efe7"; g.fillRect(B.x, B.y, B.w * s, B.h * s); g.restore();
+  g.drawImage(B.rug, B.x, B.y);
+  if (!kies) g.drawImage(B.inkt, B.x, B.y);
+  // bij het kiezen: een potloodschets van het aanzicht, zonder weglaten
+  if (kies && M) {
+    const R = draai(M, yaw, pitch), fit = passing(R, M, B);
+    g.strokeStyle = "rgba(60,90,160,0.28)"; g.lineWidth = Math.max(0.6, 0.12 * s); g.beginPath();
+    const stapE = Math.max(1, Math.floor(M.ne / 9000));
+    for (let e = 0; e < M.ne; e += stapE) {
+      const f1 = M.E[e * 4 + 2], f2 = M.E[e * 4 + 3];
+      if (f2 >= 0) { // alleen randen met een knik, anders wordt het grijs
+        const a = M.F[f1 * 3], b = M.F[f1 * 3 + 1], d = M.F[f1 * 3 + 2], a2 = M.F[f2 * 3], b2 = M.F[f2 * 3 + 1], d2 = M.F[f2 * 3 + 2];
+        const n1 = norm3(M.U, a, b, d), n2 = norm3(M.U, a2, b2, d2); if (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] > 0.82) continue;
+      }
+      const i = M.E[e * 4], j = M.E[e * 4 + 1];
+      g.moveTo(B.x + (R.X[i] * fit.s + fit.ox) * s, B.y + (-R.Y[i] * fit.s + fit.oy) * s); g.lineTo(B.x + (R.X[j] * fit.s + fit.ox) * s, B.y + (-R.Y[j] * fit.s + fit.oy) * s);
+    }
+    g.stroke();
+  }
+  // de brug en de wagen met de pen
+  const vx = B.x + pos[0] * s, vy = B.y + pos[1] * s, u = c.dpr;
+  g.fillStyle = "rgba(0,0,0,0.25)"; g.fillRect(B.x - 30 * u, vy - 9 * u + 6 * u, B.w * s + 60 * u, 18 * u);
+  const brug = g.createLinearGradient(0, vy - 9 * u, 0, vy + 9 * u); brug.addColorStop(0, "#3a3b3f"); brug.addColorStop(0.45, "#6b6d73"); brug.addColorStop(1, "#24252a");
+  g.fillStyle = brug; g.fillRect(B.x - 30 * u, vy - 7 * u, B.w * s + 60 * u, 14 * u);
+  g.fillStyle = "#18181b"; g.fillRect(B.x - 38 * u, vy - 12 * u, 14 * u, 24 * u); g.fillRect(B.x + B.w * s + 24 * u, vy - 12 * u, 14 * u, 24 * u);
+  const op = neer ? 0 : 4 * u;
+  g.fillStyle = "rgba(0,0,0,0.35)"; g.beginPath(); g.ellipse(vx + 6 * u + op, vy + 8 * u + op, 16 * u, 12 * u, 0, 0, 6.283); g.fill();
+  const wagen = g.createLinearGradient(vx - 14 * u, 0, vx + 14 * u, 0); wagen.addColorStop(0, "#d9d6cf"); wagen.addColorStop(0.5, "#f4f2ec"); wagen.addColorStop(1, "#a9a69f");
+  g.fillStyle = wagen; g.fillRect(vx - 14 * u, vy - 13 * u - op, 28 * u, 26 * u);
+  g.fillStyle = PENNEN[pen][1]; g.beginPath(); g.arc(vx, vy - op * 0.5, 4.2 * u, 0, 6.283); g.fill();
+  g.strokeStyle = "rgba(0,0,0,0.5)"; g.lineWidth = u; g.stroke();
+  if ((leesT -= dt) < 0) { leesT = 0.25; toonLees(); }
+});
+function norm3(U, a, b, d) { const ux = U[b * 3] - U[a * 3], uy = U[b * 3 + 1] - U[a * 3 + 1], uz = U[b * 3 + 2] - U[a * 3 + 2], vx = U[d * 3] - U[a * 3], vy = U[d * 3 + 1] - U[a * 3 + 1], vz = U[d * 3 + 2] - U[a * 3 + 2]; const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], l = Math.hypot(...n) || 1; return n.map(x => x / l); }
+</script>
+</body>
+</html>

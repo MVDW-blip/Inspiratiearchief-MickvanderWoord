@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>smeltpunt</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: crosshair; }
+  .temp { position: fixed; right: 16px; bottom: 16px; z-index: 5; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #ffb27a; background: rgba(0, 0, 0, 0.6); padding: 6px 9px; pointer-events: none; white-space: pre; text-align: right; }
+  html.tegel .temp { display: none; }
+  @media (max-width: 560px) { .temp { bottom: 56px; } }
+</style>
+</head>
+<body>
+<div class="temp" aria-hidden="true"></div>
+<h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"></h1>
+<script>
+// Een opening: je naam in massieve letters van was. Waar je muis komt wordt het warm: de letters worden zacht, zakken in, lopen in elkaar over en druppelen op de vloer.
+// Haal je de warmte weg, dan stollen ze weer tot strakke letters. Een naam is pas vast tot iemand hem warm maakt.
+const { gl, c, program, draw, target, pair } = Kit.webgl({ max: 1.5 });
+const NAAM = (window.WERK && WERK.naam) || "Mick van der Woord", temp = document.querySelector(".temp");
+document.querySelector("h1").textContent = NAAM;
+
+/* ---------- de letters als afstandsveld ---------- */
+// per beeldpunt: hoe ver is de dichtstbijzijnde rand van een letter (binnen negatief). Plus twee wazige versies: daarmee lopen letters in elkaar over.
+const INF = 1e20;
+function edt1(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+}
+function edt(g, w, h) {
+  const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; edt1(f, h, d, v, z); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; edt1(f, w, d, v, z); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
+  return g;
+}
+function vaag(src, w, h, r) { // drie keer een doosfilter: bijna gaussisch
+  r = Math.max(1, Math.round(r));
+  let a = Float32Array.from(src), b = new Float32Array(src.length);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) { let s = 0; const o = y * w;
+      for (let x = -r; x <= r; x++) s += a[o + Math.min(w - 1, Math.max(0, x))];
+      for (let x = 0; x < w; x++) { b[o + x] = s / (2 * r + 1); s += a[o + Math.min(w - 1, x + r + 1)] - a[o + Math.max(0, x - r)]; } }
+    for (let x = 0; x < w; x++) { let s = 0;
+      for (let y = -r; y <= r; y++) s += b[Math.min(h - 1, Math.max(0, y)) * w + x];
+      for (let y = 0; y < h; y++) { a[y * w + x] = s / (2 * r + 1); s += b[Math.min(h - 1, y + r + 1) * w + x] - b[Math.max(0, y - r) * w + x]; } }
+  }
+  return a;
+}
+
+const L = {}; // de opmaak: regels, maat van het veld en de wereld
+function zet() {
+  const asp = c.w / c.h, woorden = NAAM.split(/\s+/).filter(Boolean), m = document.createElement("canvas").getContext("2d");
+  const FONT = s => `800 ${s}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  m.font = FONT(100);
+  let beste = null;
+  for (let n = 1; n <= Math.min(4, woorden.length); n++) {
+    // woorden zo eerlijk mogelijk over n regels
+    const tot = woorden.join(" ").length, regels = []; let r = [];
+    woorden.forEach((w, i) => { r.push(w); const rest = woorden.length - i - 1, nog = n - regels.length - 1; if (nog > 0 && (r.join(" ").length >= tot / n * 0.92 || rest === nog)) { regels.push(r.join(" ")); r = []; } });
+    if (r.length) regels.push(r.join(" "));
+    const bw = Math.max(...regels.map(x => m.measureText(x).width)), bh = regels.length * 92;
+    const s = Math.min(0.84 * asp / bw, 0.6 / bh);
+    if (!beste || s > beste.s * 1.04) beste = { s, regels, bw, bh };
+  }
+  const TW = Kit.tile ? 320 : Kit.touch ? 400 : 512, fs = TW * 0.88 / (beste.bw / 100), lh = fs * 0.92;
+  const padT = fs * 0.22, padB = fs * 0.16, TH = Math.ceil(padT + beste.regels.length * lh + padB - lh * 0.22);
+  const k = document.createElement("canvas"); k.width = TW; k.height = TH;
+  const g = k.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, TW, TH);
+  g.fillStyle = "#fff"; g.font = FONT(fs); g.textAlign = "center"; g.textBaseline = "alphabetic";
+  beste.regels.forEach((r, i) => g.fillText(r, TW / 2, TH - padB - (beste.regels.length - 1 - i) * lh));
+  const px = g.getImageData(0, 0, TW, TH).data, N = TW * TH, binnen = new Float64Array(N), buiten = new Float64Array(N), masker = new Uint8Array(N);
+  for (let i = 0; i < N; i++) { const a = px[i * 4] > 127; masker[i] = a; binnen[i] = a ? INF : 0; buiten[i] = a ? 0 : INF; }
+  edt(binnen, TW, TH); edt(buiten, TW, TH);
+  const sd = new Float32Array(N);
+  for (let i = 0; i < N; i++) sd[i] = Math.sqrt(buiten[i]) - Math.sqrt(binnen[i]);
+  const kap = fs * 0.72, v1 = vaag(sd, TW, TH, kap * 0.1), v2 = vaag(sd, TW, TH, kap * 0.26);
+  const data = new Float32Array(N * 4);
+  // in WebGL staat de onderste rij eerst
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) { const i = y * TW + x, o = ((TH - 1 - y) * TW + x) * 4; data[o] = sd[i]; data[o + 1] = v1[i]; data[o + 2] = v2[i]; data[o + 3] = 1; }
+  if (L.tex) gl.deleteTexture(L.tex.tex);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, TW, TH, 0, gl.RGBA, gl.FLOAT, data);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
+  const W = 4, Hh = W * TH / TW;
+  Object.assign(L, { tex: { tex }, TW, TH, W, Hh, y0: -padB / TH * Hh * 0.96, schaal: W / TW, masker, n: beste.regels.length });
+  if (L.warm) L.warm.free();
+  const HW = Kit.tile ? 128 : 256;
+  L.warm = pair(HW, Math.max(8, Math.round(HW * TH / TW)));
+}
+
+/* ---------- programma's ---------- */
+// de warmte: loopt uit, koelt af, en komt erbij waar de muis is
+const warmte = program(`
+  uniform sampler2D oud; uniform vec2 muis, px; uniform float kracht, straal, dt, asp, koel;
+  void main() {
+    float h = texture(oud, uv).r;
+    float n = texture(oud, uv + vec2(px.x, 0)).r + texture(oud, uv - vec2(px.x, 0)).r + texture(oud, uv + vec2(0, px.y)).r + texture(oud, uv - vec2(0, px.y)).r;
+    h = mix(h, n * 0.25, min(1.0, dt * 18.0));
+    h += (texture(oud, uv - vec2(0.0, px.y * 1.5)).r - h) * min(1.0, dt * 2.0);   // warmte stijgt een beetje op
+    h *= exp(-dt * koel);
+    vec2 d = (uv - muis) * vec2(asp, 1.0);
+    h += kracht * dt * exp(-dot(d, d) / (straal * straal));
+    uit = vec4(clamp(h, 0.0, 1.15), 0.0, 0.0, 1.0);
+  }`);
+
+const smelt = program(`
+  uniform sampler2D veld, warm; uniform vec3 oog, voor, rechts, boven, licht; uniform float f, asp, W, Hh, y0, schaal, t;
+  uniform vec4 drup[10]; uniform float plas[10], dheet[10]; uniform int nd;
+  float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+  vec2 rect(vec3 p) { return vec2((p.x + W * 0.5) / W, (p.y - y0) / Hh); }
+  float heet(vec3 p) { vec2 q = rect(p); float h = texture(warm, clamp(q, 0.0, 1.0)).r; h = clamp(h, 0.0, 1.0); return h * h * (3.0 - 2.0 * h); }
+  float letters(vec3 p, out float h) {
+    h = heet(p);
+    vec2 q = rect(p);
+    q.y *= 1.0 + 0.6 * h;                                                    // warm: de letter zakt in
+    q.x = 0.5 + (q.x - 0.5) / (1.0 + 0.02 * h);
+    vec3 s = texture(veld, clamp(q, 0.0, 1.0)).rgb * schaal;
+    float d2 = mix(s.r, mix(s.g, s.b, smoothstep(0.45, 1.0, h)), smoothstep(0.0, 0.55, h)) - h * 0.075;   // en loopt in de buren over
+    vec2 b = max(abs(q - 0.5) - 0.5, 0.0) * vec2(W, Hh); d2 += length(b);
+    float diep = 0.2 + h * 0.07, r = 0.025 + h * 0.09;
+    vec2 w = vec2(d2 + r, abs(p.z) - diep + r);
+    return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - r;
+  }
+  float druppels(vec3 p, out float dh) {
+    float d = 1e3; dh = 0.0;
+    for (int i = 0; i < 10; i++) { if (i >= nd) break;
+      vec4 c = drup[i]; vec3 q = p - c.xyz; float pl = plas[i];
+      q.y /= mix(1.0, 0.28, pl); q.xz /= mix(1.0, 1.7, pl); q.y /= 1.0 + 0.5 * (1.0 - pl) * step(0.001, c.w);
+      float e = (length(q) - c.w) * mix(1.0, 0.28, pl);
+      if (e < d) { d = e; dh = dheet[i]; } }
+    return d;
+  }
+  vec2 kaart(vec3 p) {
+    float h, dh; float l = letters(p, h), dr = druppels(p, dh);
+    if (dr < l) h = max(h, dh);
+    l = smin(l, dr, 0.08);
+    float k = 0.012 + 0.2 * h, d = smin(l, p.y, k);
+    return vec2(d, l < p.y + k * 0.6 ? h : -1.0);
+  }
+  float alleen(vec3 p) { float h, dh; return smin(letters(p, h), druppels(p, dh), 0.08); }
+  vec3 normaal(vec3 p) { const vec2 e = vec2(1.0, -1.0) * 0.012;
+    return normalize(e.xyy * kaart(p + e.xyy).x + e.yyx * kaart(p + e.yyx).x + e.yxy * kaart(p + e.yxy).x + e.xxx * kaart(p + e.xxx).x); }
+  vec2 doos(vec3 ro, vec3 rd) {   // waar de straal het blok met letters in en uit gaat
+    vec3 lo = vec3(-W * 0.5 - 0.45, -0.05, -0.55), hi = vec3(W * 0.5 + 0.45, y0 + Hh + 0.25, 0.55);
+    vec3 a = (lo - ro) / rd, b = (hi - ro) / rd, mn = min(a, b), mx = max(a, b);
+    return vec2(max(max(mn.x, mn.y), max(mn.z, 0.0)), min(min(mx.x, mx.y), mx.z)); }
+  vec2 raak(vec3 ro, vec3 rd, int N) {
+    vec2 bx = doos(ro, rd); if (bx.x > bx.y) return vec2(-1.0, 0.0);
+    float s = bx.x;
+    for (int i = 0; i < 130; i++) { if (i >= N) break; vec2 m = kaart(ro + rd * s); if (m.x < 0.0004 + s * 0.00012) { s += m.x; m = kaart(ro + rd * s); s += m.x; return vec2(s, kaart(ro + rd * s).y); } s += m.x * 0.62; if (s > bx.y) break; }
+    return vec2(-1.0, 0.0);
+  }
+  float schaduw(vec3 p, vec3 l) { float r = 1.0, s = 0.02; for (int i = 0; i < 26; i++) { float h = alleen(p + l * s); r = min(r, 10.0 * h / s); s += clamp(h, 0.02, 0.25); if (r < 0.01 || s > 6.0) break; } return clamp(r, 0.0, 1.0); }
+  float ao(vec3 p, vec3 n) { float o = 0.0, w = 1.0; for (int i = 1; i <= 4; i++) { float h = 0.03 * float(i) * float(i); o += w * (h - kaart(p + n * h).x); w *= 0.6; } return clamp(1.0 - o * 2.2, 0.0, 1.0); }
+  vec3 omgeving(vec3 d) {   // een donkere studio met een groot lichtscherm schuin boven
+    vec3 k = mix(vec3(0.012, 0.012, 0.016), vec3(0.05, 0.048, 0.05), smoothstep(-0.2, 0.6, d.y));
+    float scherm = smoothstep(0.3, 0.42, d.y) * smoothstep(0.95, 0.75, d.y) * smoothstep(0.7, 0.35, abs(d.x + 0.35));
+    return k + vec3(1.0, 0.97, 0.92) * scherm * 1.4 + vec3(0.9, 0.95, 1.0) * smoothstep(0.08, 0.0, abs(d.y - 0.18)) * smoothstep(0.6, 0.0, abs(d.x - 0.5)) * 0.25;
+  }
+  vec3 kleurLetter(vec3 p, vec3 rd, float h, bool vol) {
+    vec3 n = normaal(p), l = normalize(licht);
+    float dif = max(dot(n, l), 0.0), sh = vol ? schaduw(p + n * 0.006, l) : 1.0, oc = vol ? ao(p, n) : 0.8;
+    vec3 koud = vec3(0.86, 0.83, 0.78), warm = vec3(0.62, 0.17, 0.05), alb = mix(koud, warm, smoothstep(0.08, 0.85, h));
+    vec3 hv = normalize(l - rd);
+    float glans = pow(max(dot(n, hv), 0.0), mix(110.0, 14.0, h)) * mix(1.6, 0.35, h);
+    float fr = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+    vec3 k = alb * (dif * sh * vec3(1.0, 0.95, 0.88) * 1.6 + vec3(0.16, 0.17, 0.2) * oc + max(-n.y, 0.0) * vec3(0.05, 0.04, 0.03));
+    k += glans * sh + omgeving(reflect(rd, n)) * mix(0.45, 0.08, h) * (0.25 + fr) * oc;
+    k += alb * vec3(1.0, 0.45, 0.2) * h * (0.35 + 0.35 * max(dot(n, -l), 0.0));       // licht dat door warme was schijnt
+    k += warmte(0.32 + 0.6 * h) * pow(h, 1.5) * 1.25;                                    // gloed
+    return k;
+  }
+  void main() {
+    vec2 s = uv * 2.0 - 1.0;
+    vec3 rd = normalize(voor * f + rechts * s.x * asp + boven * s.y), ro = oog;
+    vec3 k = mix(vec3(0.008, 0.008, 0.011), vec3(0.03, 0.029, 0.031), smoothstep(-0.1, 0.5, rd.y));
+    float gloed = 0.0;
+    vec2 r = raak(ro, rd, 130);
+    float tv = rd.y < 0.0 ? -ro.y / rd.y : -1.0;
+    if (r.x > 0.0 && r.y >= 0.0) {
+      vec3 p = ro + rd * r.x;
+      k = kleurLetter(p, rd, r.y, true);
+      gloed = r.y * r.y;
+    } else if (r.x > 0.0 || tv > 0.0) {
+      float tt = r.x > 0.0 ? r.x : tv;
+      vec3 p = ro + rd * tt, l = normalize(licht), n = vec3(0.0, 1.0, 0.0);
+      if (r.x > 0.0) n = normaal(p);
+      float sh = schaduw(p + n * 0.004, l), pool = exp(-length(p.xz - vec2(-0.3, 0.5)) * 0.32);
+      vec3 vloer = vec3(0.03, 0.028, 0.027) * (0.35 + 1.5 * pool * (0.25 + 0.75 * sh) * max(dot(n, l), 0.0));
+      vloer *= 0.85 + 0.3 * ruis(p.xz * 9.0);
+      // warme was licht de vloer bij
+      vec3 ph = vec3(p.x, y0 + Hh * 0.1, 0.0); vec2 qh = rect(ph);
+      float hv = heet(ph) * smoothstep(0.02, -0.02, texture(veld, clamp(qh, 0.0, 1.0)).g * schaal);
+      vloer += warmte(0.55) * hv * exp(-max(abs(p.z) - 0.2, 0.0) * 3.0) * 0.22;
+      // spiegeling
+      vec3 rr = reflect(rd, n);
+      float fr = 0.07 + 0.6 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+      vec2 r2 = raak(p + n * 0.01, rr, 56);
+      vec3 sp = omgeving(rr) * 0.3;
+      if (r2.x > 0.0 && r2.y >= 0.0) { sp = kleurLetter(p + n * 0.01 + rr * r2.x, rr, r2.y, false); gloed = r2.y * r2.y * 0.4; }
+      k = vloer + sp * fr * exp(-length(p.xz) * 0.06);
+      k = mix(k, vec3(0.008, 0.008, 0.011), smoothstep(9.0, 22.0, tt));
+    }
+    uit = vec4(k, gloed);
+  }`);
+
+const toon = program(`
+  uniform sampler2D s; uniform vec2 px; uniform float t;
+  void main() {
+    vec4 a = texture(s, uv); vec3 z = vec3(0.0);
+    for (int i = 0; i < 12; i++) { float h = float(i) * 2.4; vec4 b = texture(s, uv + vec2(cos(h), sin(h)) * px * (2.0 + float(i) * 2.4)); z += b.rgb * b.a; }
+    vec3 k = a.rgb + z / 12.0 * 1.1;
+    k = 1.0 - exp(-k * 1.3);
+    vec2 v = uv - 0.5; k *= 1.0 - dot(v, v) * 0.9;
+    k += (hash(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.025;
+    uit = vec4(pow(max(k, 0.0), vec3(0.94)), 1.0);
+  }`);
+
+/* ---------- beeld op lagere resolutie, en bijsturen als het te zwaar wordt ---------- */
+let sc = Kit.tile ? 0.42 : Kit.touch ? 0.45 : 0.55, beeld = null, traag = 0;
+function maak() { if (beeld) beeld.free(); beeld = target(c.w * sc, c.h * sc); }
+let vorigAsp = 0;
+c.onresize = () => { maak(); if (Math.abs(c.w / c.h - vorigAsp) > 0.15) { vorigAsp = c.w / c.h; zet(); } };
+vorigAsp = c.w / c.h; zet(); maak();
+
+/* ---------- druppels ---------- */
+const drup = []; let acc = 0, wil = 0;
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], norm = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, kruis = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function op(px, py) { const q = (L.masker && px >= 0 && px < L.TW && py >= 0 && py < L.TH) ? L.masker[py * L.TW + px] : 0; return q; }
+function nieuweDruppel(u) {
+  if (drup.length >= 10) return;
+  let x = Math.floor(u[0] * L.TW), y = Math.floor((1 - u[1]) * L.TH);
+  if (!op(x, y)) return;
+  while (y < L.TH - 1 && op(x, y + 1)) y++;                            // naar de onderkant van de haal
+  const wx = (x + 0.5) / L.TW * L.W - L.W / 2, wy = L.y0 + (1 - (y + 0.5) / L.TH) * L.Hh * 0.65;  // de letter is daar al gezakt
+  if (wy < 0.12) return;
+  drup.push({ x: wx, y: wy, z: (Math.random() - 0.5) * 0.3, r: 0, vy: 0, fase: 0, t: 0, pl: 0, heet: 1 });
+}
+
+/* ---------- camera en muis ---------- */
+let om = 0.2, opk = 0.16, koel = 0.33, koudKnop = 0;
+const kijk = () => {
+  const doel = [0, L.y0 + L.Hh * 0.47, 0], ver = 7.2, asp = c.w / c.h;
+  const oog = [doel[0] + Math.sin(om) * Math.cos(opk) * ver, doel[1] + Math.sin(opk) * ver, doel[2] + Math.cos(om) * Math.cos(opk) * ver];
+  const voor = norm(sub(doel, oog)), rechts = norm(kruis(voor, [0, 1, 0])), boven = kruis(rechts, voor);
+  const th = Math.max(L.W * 0.6 / (ver * asp), L.Hh * 0.74 / ver) * (Kit.tile ? 1.04 : 1.12);
+  return { oog, voor, rechts, boven, f: 1 / th, asp };
+};
+function opDeLetters(k, p) {   // waar de muis de voorkant van de letters raakt (in het vlak van het veld)
+  const sx = p.x * 2 - 1, sy = 1 - p.y * 2, d = norm(k.voor.map((v, i) => v * k.f + k.rechts[i] * sx * k.asp + k.boven[i] * sy));
+  if (Math.abs(d[2]) < 1e-4) return [-9, -9];
+  const s = (0.2 - k.oog[2]) / d[2], x = k.oog[0] + d[0] * s, y = k.oog[1] + d[1] * s;
+  return [(x + L.W / 2) / L.W, (y - L.y0) / L.Hh];
+}
+
+Kit.hint("beweeg over de letters om ze warm te maken — houd ingedrukt voor een brander — laat ze met rust en ze stollen weer");
+Kit.knop("afkoelen", () => { koudKnop = 1.6; });
+const D = new Float32Array(40), PL = new Float32Array(10), DH = new Float32Array(10);
+let rTemp = 0;
+
+Kit.loop((t, dt) => {
+  if (!L.tex) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 2);
+  om += ((Kit.calm ? 0.22 : 0.26 * Math.sin(t * 0.11) + (p.x - 0.5) * 0.14) - om) * k;
+  opk += ((Kit.calm ? 0.15 : 0.15 + 0.04 * Math.sin(t * 0.07) + (0.5 - p.y) * 0.05) - opk) * k;
+  const cam = kijk(), u = opDeLetters(cam, p);
+  // hoe warm het onder de muis is (voor de druppels en het getal)
+  const over = op(Math.floor(u[0] * L.TW), Math.floor((1 - u[1]) * L.TH)) || op(Math.floor(u[0] * L.TW), Math.floor((1 - u[1] * 0.75) * L.TH));
+  const doel = koudKnop > 0 ? 0 : over ? (p.down ? 1 : 0.78) : 0;
+  acc += (doel - acc) * (1 - Math.exp(-dt * (doel > acc ? 0.7 : 0.45)));
+  koudKnop = Math.max(0, koudKnop - dt);
+  const kracht = koudKnop > 0 ? 0 : (p.down ? 3.4 : Kit.tile ? 2.4 : 1.7) * (Kit.calm && !p.real ? 0 : 1);
+  koel = koudKnop > 0 ? 3.5 : 0.34;
+  L.warm.pass(warmte, { oud: L.warm.read, muis: u, px: [1 / L.warm.w, 1 / L.warm.h], kracht, straal: p.down ? 0.11 : 0.075, dt, asp: L.W / L.Hh, koel });
+
+  // druppels: hangen, vallen, plassen, stollen
+  if (!Kit.calm && acc > 0.5 && Math.random() < dt * (acc - 0.45) * 3.2) nieuweDruppel(u);
+  for (let i = drup.length - 1; i >= 0; i--) {
+    const d = drup[i]; d.t += dt;
+    if (d.fase === 0) { d.r = Math.min(0.055, d.r + dt * 0.07); d.y -= dt * 0.03; if (d.t > 0.9) d.fase = 1; }
+    else if (d.fase === 1) { d.vy -= dt * 7; d.y += d.vy * dt; if (d.y - d.r <= 0) { d.y = d.r * 0.2; d.fase = 2; d.t = 0; } }
+    else { d.pl = Math.min(1, d.pl + dt * 5); d.heet = Math.max(0, 1 - d.t * 0.35); if (d.t > 3.5) d.r = Math.max(0, d.r - dt * 0.02); if (d.r <= 0.001) drup.splice(i, 1); }
+  }
+  drup.forEach((d, i) => { D.set([d.x, d.y, d.z, d.r], i * 4); PL[i] = d.pl; DH[i] = d.heet; });
+
+  draw(smelt, { veld: L.tex, warm: L.warm.read, oog: cam.oog, voor: cam.voor, rechts: cam.rechts, boven: cam.boven, licht: [-0.55, 0.85, 0.75], f: cam.f, asp: cam.asp,
+    W: L.W, Hh: L.Hh, y0: L.y0, schaal: L.schaal, t, drup: D, plas: PL, dheet: DH, nd: drup.length }, beeld);
+  draw(toon, { s: beeld, px: [1 / beeld.w, 1 / beeld.h], t });
+
+  // te traag? dan iets minder beeldpunten
+  traag += ((dt > 0.03 ? 1 : 0) - traag) * Math.min(1, dt * 1.5);
+  if (traag > 0.75 && sc > 0.3) { sc *= 0.85; traag = 0; maak(); }
+  if ((rTemp -= dt) < 0 && !Kit.tile) { rTemp = 0.2; temp.textContent = `was smelt bij 58 °C\nonder je muis: ${Math.round(19 + acc * 52)} °C`; }
+});
+</script>
+</body>
+</html>

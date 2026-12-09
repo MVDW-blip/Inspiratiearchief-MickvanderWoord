@@ -1173,7 +1173,7 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Honderd effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Honderdacht effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
       "64-opstelling.html",
@@ -1195,7 +1195,7 @@ window.COLLECTIONS = [
       "60-rolgordijn.html",
       "61-uitklap.html",
       "62-vlek.html",
-      "63-beslagen.html", "65-afdruk.html", "66-verdwaald.html", "67-lont.html", "68-duimboek.html", "69-lint.html", "70-domino.html", "71-knikkers.html", "72-filament.html", "73-kraslot.html", "74-spijkerbord.html", "75-koelkast.html", "76-nabeeld.html", "77-toestel.html", "78-koraal.html", "79-kaartenbak.html", "80-maatvoering.html", "81-chroom.html", "82-uitsparing.html", "83-ontwikkelbak.html", "84-factoren.html", "85-scan.html", "86-lidar.html", "87-echtheid.html", "88-penning.html", "89-oscilloscoop.html", "90-stereogram.html", "91-brandpunt.html", "92-lithofaan.html", "93-drukproef.html", "94-zandloper.html", "95-weefgetouw.html", "96-draaiknop.html", "97-scherptediepte.html", "98-rasterwissel.html", "99-wildplak.html", "100-handtekening.html",
+      "63-beslagen.html", "65-afdruk.html", "66-verdwaald.html", "67-lont.html", "68-duimboek.html", "69-lint.html", "70-domino.html", "71-knikkers.html", "72-filament.html", "73-kraslot.html", "74-spijkerbord.html", "75-koelkast.html", "76-nabeeld.html", "77-toestel.html", "78-koraal.html", "79-kaartenbak.html", "80-maatvoering.html", "81-chroom.html", "82-uitsparing.html", "83-ontwikkelbak.html", "84-factoren.html", "85-scan.html", "86-lidar.html", "87-echtheid.html", "88-penning.html", "89-oscilloscoop.html", "90-stereogram.html", "91-brandpunt.html", "92-lithofaan.html", "93-drukproef.html", "94-zandloper.html", "95-weefgetouw.html", "96-draaiknop.html", "97-scherptediepte.html", "98-rasterwissel.html", "99-wildplak.html", "100-handtekening.html", "101-fotogrammetrie.html", "102-gietvorm.html", "103-smeltpunt.html", "104-plotter.html", "105-sneeuwbol.html", "106-zoetroop.html", "107-spleet.html", "108-spiegelkabinet.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",

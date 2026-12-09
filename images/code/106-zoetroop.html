@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zoetroop</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: ew-resize; }
+  .led { position: fixed; right: 16px; top: 16px; z-index: 5; padding: 8px 11px; background: rgba(0, 0, 0, 0.75); pointer-events: none;
+    font: 15px/1.35 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.08em; color: #ff3b24; text-shadow: 0 0 6px rgba(255, 50, 20, 0.8); white-space: pre; text-align: right; }
+  .led b { font-weight: 400; color: #3a0b06; text-shadow: none; }
+  .led i { font-style: normal; color: #ffa58a; font-size: 10px; text-shadow: none; }
+  .led span { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #0c2a0f; margin-right: 6px; vertical-align: 1px; }
+  .led span.aan { background: #3dff6a; box-shadow: 0 0 8px #3dff6a; }
+  html.tegel .led { display: none; }
+  @media (max-width: 560px) { .led { top: auto; bottom: 100px; font-size: 13px; } }
+</style>
+</head>
+<body>
+<div class="led" aria-live="polite"></div>
+<script>
+// Een zoötroop in 3D: twaalf keer hetzelfde model uit dit archief op een draaiende schijf, elk een stapje verder in een sprong.
+// Er beweegt niets: alleen de flitser en de schijf. Lopen ze gelijk, dan springt het ding op zijn plek. Animatie is een truc van licht en tijd.
+const { gl, c, program, use, into, draw, pair, mesh } = Kit.webgl({ max: 1.5, depth: true });
+const N = 12, VAK = Math.PI * 2 / N, R = 1.22, led = document.querySelector(".led");
+
+/* ---------- programma's ---------- */
+// alles wat de flits raakt: een harde witte flitser schuin van voren
+const LICHT = `
+  vec3 licht(vec3 kleur, vec3 N, vec3 w, vec3 oog, float glans) {
+    vec3 L = normalize(vec3(0.35, 1.0, 0.9)), V = normalize(oog - w), H = normalize(L + V);
+    float d = max(dot(N, L), 0.0), s = pow(max(dot(N, H), 0.0), 70.0) * glans;
+    return kleur * (0.05 + 1.05 * d) + s + kleur * 0.25 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  }`;
+const figuur = program(LICHT + `
+  in vec3 n, w; uniform vec3 kleur, oog; out vec4 uit;
+  void main() { uit = vec4(licht(kleur, normalize(n), w, oog, 0.7), 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand, nm; out vec3 n, w;
+  void main() { vec4 q = stand * vec4(a, 1.0); w = q.xyz; n = mat3(nm) * b; gl_Position = m * q; }`);
+// de schijf (met de stroboscoopstippen van een platenspeler), de as en de vloer
+const schijf = program(LICHT + `
+  in vec3 n, w, l; uniform vec3 oog; uniform float soort; out vec4 uit;
+  void main() {
+    vec3 N = normalize(n), k = vec3(0.05);
+    if (soort < 0.5) {
+      float r = length(l.xz), a = atan(l.z, l.x) / 6.2831853 + 0.5;
+      k = vec3(0.045, 0.045, 0.05);
+      if (N.y > 0.5) {
+        float stip = step(0.5, fract(a * ${N * 4}.0)) * step(1.52, r) * step(r, 1.62);              // valt stil als het klopt
+        float streep = smoothstep(0.012, 0.0, abs(fract(a * ${N}.0 + 0.5) - 0.5) / ${N}.0 * 6.2831853 * r) * step(0.45, r) * step(r, 1.46);
+        float ring = smoothstep(0.006, 0.0, abs(r - 1.47)) + smoothstep(0.006, 0.0, abs(r - 0.45));
+        k = mix(k, vec3(0.85, 0.82, 0.75), max(max(stip, streep * 0.35), ring * 0.6));
+      } else k = vec3(0.6, 0.45, 0.2) * 0.35;                                                            // messing rand
+      uit = vec4(licht(k, N, w, oog, 0.5), 1.0);
+    } else if (soort < 1.5) uit = vec4(licht(vec3(0.6, 0.48, 0.26), N, w, oog, 1.0), 1.0);               // de as
+    else { float r = length(w.xz); uit = vec4(licht(vec3(0.13, 0.115, 0.1) * smoothstep(5.0, 1.2, r), N, w, oog, 0.0), 1.0); }
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 n, w, l;
+  void main() { l = a; vec4 q = stand * vec4(a, 1.0); w = q.xyz; n = mat3(stand) * b; gl_Position = m * q; }`);
+// de ogen: wat ze zagen vervaagt in een fractie van een seconde
+const vervaag = program(`uniform sampler2D s; uniform float k; void main() { uit = texture(s, uv) * k; }`);
+const tel = program(`uniform sampler2D s; uniform float w; void main() { uit = vec4(texture(s, uv).rgb * w, w); }`);
+const toon = program(`
+  uniform sampler2D s; uniform float t, donker;
+  void main() {
+    vec4 a = texture(s, uv); vec3 k = a.a > 1e-4 ? a.rgb / a.a : vec3(0.0);         // gemiddeld over wat je net zag: geen geflikker
+    k *= donker;
+    k = 1.0 - exp(-k * 1.25);
+    vec2 q = uv - 0.5; k *= 1.0 - dot(q, q) * 0.9;
+    k += (hash(gl_FragCoord.xy + fract(t) * 97.0) - 0.5) * 0.03;
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- doeken ---------- */
+function doek(w, h) {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb, w, h, free() { gl.deleteTexture(tex); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); } };
+}
+let beeld = doek(c.w, c.h), oog = pair(c.w, c.h);
+c.onresize = () => { beeld.free(); oog.free(); beeld = doek(c.w, c.h); oog = pair(c.w, c.h); };
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  [pos, nor].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw() { gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, n); gl.bindVertexArray(null); } };
+}
+function draaivorm(pr, M = 96) {
+  const p = [], n = [];
+  for (let i = 0; i < pr.length - 1; i++) {
+    const [r0, y0] = pr[i], [r1, y1] = pr[i + 1], dr = r1 - r0, dy = y1 - y0, l = Math.hypot(dr, dy) || 1, nr = -dy / l, ny = dr / l;
+    for (let j = 0; j < M; j++) {
+      const a = j / M * Math.PI * 2, b = (j + 1) / M * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const A = [r0 * ca, y0, r0 * sa], B = [r0 * cb, y0, r0 * sb], C = [r1 * cb, y1, r1 * sb], D = [r1 * ca, y1, r1 * sa], nA = [nr * ca, ny, nr * sa], nB = [nr * cb, ny, nr * sb];
+      [[A, nA], [B, nB], [C, nB], [A, nA], [C, nB], [D, nA]].forEach(([q, m]) => { p.push(...q); n.push(...m); });
+    }
+  }
+  return vorm(p, n);
+}
+const plaat = draaivorm([[0, 0], [1.65, 0], [1.68, -0.03], [1.68, -0.07], [1.6, -0.09], [0.2, -0.09], [0.12, -0.6], [0, -0.6]]);
+const as = draaivorm([[0, 0.34], [0.07, 0.33], [0.09, 0.3], [0.09, 0.0]], 32);
+const vloer = draaivorm([[0, -0.6], [7, -0.6]], 64);
+
+/* ---------- de modellen en de sprong ---------- */
+const NAMEN = ["kasteel", "dagen", "verbinding", "code", "pak", "lijst", "container"];
+const KLEUR = { kasteel: [0.95, 0.42, 0.3], dagen: [0.35, 0.62, 0.95], verbinding: [0.95, 0.76, 0.3], code: [0.5, 0.9, 0.6], pak: [0.95, 0.88, 0.75], lijst: [0.92, 0.66, 0.3], container: [0.9, 0.3, 0.25] };
+const modellen = {};
+let nu = null, wie = 0;
+const haal = naam => (modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+  const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+  const mid = [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2], half = lo.map((v, a) => (hi[a] - v) / 2);
+  return { m: mesh(ruw), mid, s: Math.min(0.27 / Math.hypot(half[0], half[2]), 0.36 / half[1] / 2), naam };
+}));
+function kies(i) { wie = (i + NAMEN.length) % NAMEN.length; const naam = NAMEN[wie]; haal(naam).then(d => { if (NAMEN[wie] === naam) { nu = d; Kit.kick(); } }); haal(NAMEN[(wie + 1) % NAMEN.length]); }
+// beeldje k van de sprong: hurken, opveren, draaien in de lucht, landen
+function pose(fase) {
+  const c = Math.cos(fase * Math.PI * 2), land = Math.pow(Math.max(c, 0), 4), sy = 1 - 0.32 * land + 0.14 * Math.max(0, Math.sin(fase * Math.PI * 2)) * (1 - land);
+  return { y: 0.55 * Math.pow(Math.sin(fase * Math.PI), 1.6), sy, sxz: 1 / Math.sqrt(sy), draai: fase * Math.PI * 2 };
+}
+function stand(x, y, z, b, sx, sy, sz, d) {
+  const cb = Math.cos(b), sb = Math.sin(b), s = d.s, m = d.mid, o = new Float32Array(16), q = new Float32Array(16);
+  const c0 = [cb * sx * s, 0, -sb * sx * s], c1 = [0, sy * s, 0], c2 = [sb * sz * s, 0, cb * sz * s];
+  o.set([...c0, 0, ...c1, 0, ...c2, 0, x - (c0[0] * m[0] + c2[0] * m[2]), y - c1[1] * m[1], z - (c0[2] * m[0] + c2[2] * m[2]), 1]);
+  q.set([cb / sx, 0, -sb / sx, 0, 0, 1 / sy, 0, 0, sb / sz, 0, cb / sz, 0, 0, 0, 0, 1]);   // voor de normalen
+  return [o, q];
+}
+const ry = b => new Float32Array([Math.cos(b), 0, -Math.sin(b), 0, 0, 1, 0, 0, Math.sin(b), 0, Math.cos(b), 0, 0, 0, 0, 1]);
+
+/* ---------- één blik op de schijf, op hoek th ---------- */
+function blik(th, cam, oogp) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, beeld.fb); gl.viewport(0, 0, beeld.w, beeld.h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  use(schijf, { m: cam.m, stand: ry(th), oog: oogp, soort: 0 }); plaat.draw();
+  use(schijf, { m: cam.m, stand: ry(th), oog: oogp, soort: 1 }); as.draw();
+  use(schijf, { m: cam.m, stand: ry(0), oog: oogp, soort: 2 }); vloer.draw();
+  if (nu) for (let k = 0; k < N; k++) {
+    const a = th + k * VAK, f = ((N - k) % N) / N, p = pose(f), [st, nm] = stand(Math.cos(a) * R, p.y, -Math.sin(a) * R, a + Math.PI / 2 + p.draai, p.sxz, p.sy, p.sxz, nu);
+    use(figuur, { m: cam.m, stand: st, nm, oog: oogp, kleur: KLEUR[nu.naam] }); nu.m.draw();
+  }
+  gl.disable(gl.DEPTH_TEST);
+}
+
+/* ---------- flitser en schijf ---------- */
+let hz = 12, rpm = 0, rpmDoel = 60, th = 0, volgende = 0, lamp = false, sinds = 0, gewicht = 0, sleep = null, stil = 0, tLed = 0;
+const sync = () => hz * 60 / N;                                            // zoveel toeren: precies één vakje per flits
+const schuif = Kit.schuif("flits (Hz)", 4, 30, hz, v => (hz = v)), invoer = schuif.querySelector("input");
+Kit.knop("synchroon", () => (rpmDoel = sync()));
+const lk = Kit.knop("gewoon licht", b => { lamp = !lamp; b.textContent = lamp ? "flitser" : "gewoon licht"; });
+Kit.hint("sleep opzij om de schijf te laten draaien — de schuif zet de flitser — klik voor een ander model");
+Kit.onTap(() => kies(wie + 1));
+addEventListener("wheel", e => { rpmDoel = Math.max(0, Math.min(180, rpmDoel - e.deltaY * 0.04)); stil = 0; }, { passive: true });
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input")) return;
+  if (e.key === "ArrowRight") rpmDoel = Math.min(180, rpmDoel + 1); else if (e.key === "ArrowLeft") rpmDoel = Math.max(0, rpmDoel - 1);
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") { hz = Math.max(4, Math.min(30, hz + (e.key === "ArrowUp" ? 0.5 : -0.5))); invoer.value = hz; }
+  else if (e.key === " ") rpmDoel = sync(); else if (e.key === "Enter") kies(wie + 1); else return;
+  stil = 0; e.preventDefault();
+});
+kies(0);
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  // slepen geeft de schijf een duw; wie niets doet, ziet hem vanzelf gelijk lopen
+  if (p.down && p.real) { if (!sleep) sleep = { x: p.x, r: rpmDoel }; rpmDoel = Math.max(0, Math.min(180, sleep.r + (p.x - sleep.x) * 220)); stil = 0; } else sleep = null;
+  stil += dt;
+  if (Kit.tile || stil > 9) rpmDoel += (sync() - rpmDoel) * (1 - Math.exp(-dt * 1.5));
+  rpm += (rpmDoel - rpm) * (1 - Math.exp(-dt * 2.2));
+  const w = rpm / 60 * Math.PI * 2, th0 = th;
+  th += w * dt;
+
+  const asp = c.w / c.h, cam = Kit.camera({ om: -0.1 + (Kit.tile ? 0 : (p.y - 0.5) * 0.0), op: 0.52, ver: asp < 1 ? 4.3 + (1 - asp) * 3.2 : 4.3, asp, hoek: 0.72, hoogte: 0.05 });
+  const oogp = [0, 1, 2].map(i => -(cam.x[i] * cam.x[3] + cam.y[i] * cam.y[3] + cam.z[i] * cam.z[3]));
+  // wat de ogen nog vasthouden, vervaagt
+  const tau = 0.05;
+  gl.disable(gl.BLEND);
+  oog.pass(vervaag, { s: oog.read, k: Math.exp(-dt / tau) });
+  gewicht *= Math.exp(-dt / tau);
+  const tel1 = (hoek, w8) => { blik(hoek, cam, oogp); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); draw(tel, { s: beeld, w: w8 }, oog.read); gl.disable(gl.BLEND); gewicht += w8; };
+  if (lamp) {                                                              // gewoon licht: alles wat er tussen twee beelden gebeurde, als veeg
+    const K = 5; for (let i = 0; i < K; i++) tel1(th0 + (th - th0) * (i + 0.5) / K, 1 / K);
+    sinds = 0;
+  } else {
+    if (volgende < t - 1) volgende = t;                                    // na een pauze niet alles inhalen
+    let n = 0;
+    while (volgende <= t && n < 4) { const f = 1 - (t - volgende) / dt; tel1(th0 + (th - th0) * Math.max(0, Math.min(1, f)), 1); volgende += 1 / hz; n++; sinds = 0; }
+    sinds += dt;
+  }
+  // geen echt geflits op het scherm (dat is niet gezond om naar te kijken): je ziet wat je ogen ervan maken, een stilstaand beeld per flits
+  const donker = 1;
+  into(null);
+  draw(toon, { s: oog.read, t, donker });
+
+  if ((tLed -= dt) < 0) {
+    tLed = 0.12;
+    const r = rpm / sync(), k = Math.round(r), gelijk = !lamp && k >= 1 && k <= 3 && Math.abs(r - k) < 0.015;
+    const pad = (v, n) => v.toFixed(1).padStart(n, " ");
+    led.innerHTML = `${lamp ? "<b>--.-</b>" : pad(hz, 4)} <i>Hz</i>\n${pad(rpm, 5)} <i>rpm</i>\n<span class="${gelijk ? "aan" : ""}"></span><i>${gelijk ? (k === 1 ? "synchroon" : `synchroon ×${k}`) : lamp ? "gewoon licht" : `${(r * 100).toFixed(0)}% van synchroon`}</i>`;
+  }
+});
+</script>
+</body>
+</html>

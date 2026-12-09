@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>fotogrammetrie</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .lees { position: fixed; right: 16px; top: 16px; z-index: 5; text-align: right; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #e9e4d8; background: rgba(0, 0, 0, 0.6); padding: 6px 9px; pointer-events: none; white-space: pre; }
+  html.tegel .lees { display: none; }
+  .knoppen { bottom: var(--onder, 56px) !important; }
+  @media (max-width: 560px) { .lees { top: auto; bottom: calc(var(--onder, 56px) + 44px); } }
+</style>
+</head>
+<body>
+<div class="lees" aria-live="polite"></div>
+<script>
+// Een fotogrammetrie-opstelling: camera's cirkelen om een 3D-model uit dit archief en maken foto's. Uit elke foto groeit een puntenwolk, daarna een mesh.
+// Maar een kopie is maar zo goed als de manieren waarop ernaar gekeken is: wat geen camera zag wordt een gat, wat maar half gezien werd smelt, en de foto's plakken soms op de verkeerde plek.
+const { gl, c, program, use, into, draw, target, mesh } = Kit.webgl({ max: 2, depth: true });
+const lees = document.querySelector(".lees");
+if (!gl.getExtension("EXT_color_buffer_half_float") && !gl.getExtension("EXT_color_buffer_float")) { Kit.melding("Deze test heeft een browser nodig die in kommagetallen kan tekenen."); throw new Error("geen float"); }
+const klein = Kit.tile || Kit.touch, P = klein ? 96 : 128, RING = klein ? 8 : 12, K = RING * 3, G = 32;
+const NAMEN = ["kasteel", "verbinding", "lijst", "dagen", "code", "container", "pak"];
+const KLEUREN = { kasteel: [[0.78, 0.74, 0.66], [0.55, 0.28, 0.18]], verbinding: [[0.86, 0.5, 0.2], [0.3, 0.32, 0.36]], lijst: [[0.82, 0.68, 0.32], [0.35, 0.22, 0.12]],
+  dagen: [[0.32, 0.55, 0.78], [0.85, 0.83, 0.78]], code: [[0.85, 0.25, 0.3], [0.92, 0.9, 0.86]], container: [[0.22, 0.42, 0.7], [0.75, 0.4, 0.2]], pak: [[0.9, 0.86, 0.78], [0.4, 0.6, 0.3]] };
+
+/* ---------- gedeelde stukjes shader ---------- */
+const RUIS = `
+  float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float ruis3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+  float hs(int i, int k) { uint x = uint(i) * 747796405u + uint(k) * 2891336453u; x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u; x = (x >> 22u) ^ x; return float(x) / 4294967295.0; }`;
+// hoe goed is een plek gezien: een raster van 32 × 32 × 32 vakjes, als 8 × 4 tegels in één beeld
+const DEKKING = `
+  uniform sampler2D dek; uniform vec3 lo, hi;
+  float dekking(vec3 w) {
+    const float G = ${G}.0;
+    vec3 g = clamp((w - lo) / (hi - lo) * G - 0.5, vec3(0.0), vec3(G - 1.001));
+    float z0 = floor(g.z), f = g.z - z0, z1 = min(z0 + 1.0, G - 1.0);
+    vec2 xy = clamp(g.xy + 0.5, vec2(0.5), vec2(G - 0.5)), maat = vec2(8.0 * G, 4.0 * G);
+    float a = texture(dek, (vec2(mod(z0, 8.0), floor(z0 / 8.0)) * G + xy) / maat).r;
+    float b = texture(dek, (vec2(mod(z1, 8.0), floor(z1 / 8.0)) * G + xy) / maat).r;
+    return 1.0 - exp(-mix(a, b, f) * 0.12);
+  }`;
+
+/* ---------- programma's ---------- */
+// de foto: tegelijk de kleur (wat de camera ziet) en de plek in de ruimte (wat de software eruit haalt)
+const vangProg = program(`
+  in vec3 w, n; uniform vec3 oog, basis, tweede; uniform float vloer;
+  layout(location = 0) out vec4 plek; layout(location = 1) out vec4 foto;
+  ${RUIS}
+  void main() {
+    vec3 o = normalize(n), v = normalize(oog - w); float a = dot(o, v); if (a < 0.0) { o = -o; a = -a; } a = max(a, 0.03);
+    vec3 L = normalize(vec3(0.35, 1.0, 0.55));
+    float licht = 0.26 + 0.74 * max(dot(o, L), 0.0) + 0.3 * pow(max(dot(reflect(-L, o), v), 0.0), 18.0);
+    vec3 kl;
+    if (vloer > 0.5) {   // de draaitafel met gecodeerde merktekens langs de rand
+      float r = length(w.xz), hk = atan(w.z, w.x) + 3.14159265, vak = floor(hk / 6.2831853 * 24.0), mid = (vak + 0.5) / 24.0 * 6.2831853 - 3.14159265;
+      kl = vec3(0.17, 0.17, 0.18) * (0.92 + 0.08 * sin(r * 70.0));
+      float d = length(w.xz - vec2(cos(mid), sin(mid)) * 1.12);
+      kl = mix(kl, vec3(0.93), smoothstep(0.042, 0.036, d)); kl = mix(kl, vec3(0.04), smoothstep(0.018, 0.014, d));
+      float sub = floor(fract(hk / 6.2831853 * 24.0) * 5.0);
+      if (r > 1.19 && r < 1.24 && hs(int(vak), int(sub)) > 0.45) kl = vec3(0.9);
+      kl *= 0.55 + 0.45 * licht;
+      plek = vec4(w, 2.0 + a);
+    } else {
+      float m1 = ruis3(w * 6.0), m2 = ruis3(w * 26.0);
+      kl = mix(basis, tweede, smoothstep(0.4, 0.72, m1)) * (0.8 + 0.28 * m2);
+      kl *= 0.84 + 0.16 * smoothstep(-0.4, 0.4, sin(w.y * 160.0));     // printlagen
+      kl *= licht;
+      plek = vec4(w, a);
+    }
+    foto = vec4(kl, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 w, n;
+  void main() { w = (stand * vec4(a, 1.0)).xyz; n = mat3(stand) * b; gl_Position = m * vec4(w, 1.0); }`);
+// elk punt van een foto telt mee in het dekkingsraster
+const telProg = program(`in float g; out vec4 uit; void main() { uit = vec4(g); }`, `
+  uniform highp sampler2DArray plek; uniform int P, L; uniform vec3 lo, hi; uniform float gewicht; out float g;
+  void main() { int id = gl_VertexID; vec4 d = texelFetch(plek, ivec3(id % P, id / P, L), 0); const float G = ${G}.0;
+    if (d.w <= 0.0 || d.w > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; g = 0.0; return; }
+    vec3 v = clamp(floor((d.xyz - lo) / (hi - lo) * G), 0.0, G - 1.0);
+    vec2 px = vec2(mod(v.z, 8.0), floor(v.z / 8.0)) * G + v.xy + 0.5;
+    gl_Position = vec4(px / vec2(8.0 * G, 4.0 * G) * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; g = d.w * gewicht; }`);
+// de puntenwolk: elk beeldpunt van elke foto, met de kleur uit die foto. Schuin gezien is onzeker; een paar zweven los.
+const wolkProg = program(`
+  in vec3 kl; in float al, hh; out vec4 uit;
+  void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; if (dot(q, q) > 1.0 || hh > al) discard; uit = vec4(kl, 1.0); }`, `
+  uniform highp sampler2DArray plek, foto; uniform mat4 m; uniform int P, N; uniform float ijl, dicht, flits, maat, weg; uniform vec3 ogen[${K}];
+  out vec3 kl; out float al, hh;
+  ${RUIS}
+  void main() {
+    int id = gl_VertexID, per = P * P, L = id / per, r = id - L * per; ivec3 c = ivec3(r % P, r / P, L);
+    vec4 d = texelFetch(plek, c, 0);
+    if (d.w <= 0.0 || L >= N) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; al = 0.0; hh = 1.0; kl = vec3(0.0); return; }
+    bool vloer = d.w > 1.5; float a = vloer ? d.w - 2.0 : d.w, z = hs(id, 1);
+    bool sterk = z < 0.06;                                  // de ijle wolk: de punten die in meer foto's terugkomen
+    vec3 w = d.xyz, straal = normalize(w - ogen[L]);
+    w += straal * (hs(id, 2) - 0.5) * (1.0 - a) * 0.07;     // hoe schuiner, hoe onzekerder de diepte
+    bool zweef = hs(id, 3) < 0.012;
+    if (zweef) w += straal * (hs(id, 4) - 0.35) * 0.9;   // zwevers: die blijven, ook in de mesh
+    kl = texelFetch(foto, c, 0).rgb * 1.15;
+    if (L == N - 1) kl = mix(kl, vec3(1.0), flits);
+    al = (sterk ? ijl : dicht) * (vloer ? 0.7 : 0.35 + 0.65 * a) * (zweef ? 1.0 : vloer ? max(weg, 0.4) : weg);
+    hh = hs(id, 5);
+    gl_Position = m * vec4(w, 1.0);
+    gl_PointSize = clamp(maat / gl_Position.w * (sterk ? 1.7 : 1.0), 1.0, 6.0);
+  }`);
+// de mesh die de software ervan maakt
+const meshProg = program(`
+  in vec3 w, n; uniform highp sampler2DArray foto; uniform int N; uniform vec3 ogen[${K}], oog; uniform mat4 vps[${K}]; uniform float aan; out vec4 uit;
+  ${RUIS}${DEKKING}
+  void main() {
+    float c = dekking(w), r = ruis3(w * 13.0), drempel = 0.26 + 0.24 * r;
+    if (c < drempel || h3(floor(w * 220.0)) > aan) discard;          // gaten waar niemand keek
+    vec3 o = normalize(n); bool binnen = dot(o, oog - w) < 0.0; if (binnen) o = -o;
+    int best = 0; float score = -2.0;
+    for (int j = 0; j < ${K}; j++) { if (j >= N) break; float s = dot(o, normalize(ogen[j] - w)); if (s > score) { score = s; best = j; } }
+    vec4 p = vps[best] * vec4(w, 1.0); vec2 q = p.xy / p.w * 0.5 + 0.5;    // de foto die er het recht op kijkt, ook als er iets voor zit
+    vec3 kl = texture(foto, vec3(q, float(best))).rgb;
+    float smelt = smoothstep(0.72, 0.3, c);
+    kl = mix(kl, vec3(dot(kl, vec3(0.33))) * 0.8, smelt * 0.45);
+    kl *= mix(0.45, 1.0, smoothstep(drempel, drempel + 0.12, c));          // de rafelrand van een gat
+    if (binnen) kl = vec3(0.1, 0.1, 0.115) * (0.7 + 0.3 * r);            // door een gat zie je de binnenkant: leeg
+    uit = vec4(kl * (0.92 + 0.12 * o.y), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; uniform float smelt; out vec3 w, n;
+  ${RUIS}${DEKKING}
+  void main() {
+    vec3 w0 = (stand * vec4(a, 1.0)).xyz, o = normalize(mat3(stand) * b);
+    float sm = smoothstep(0.78, 0.22, dekking(w0)) * smelt;      // half gezien: de software raadt, en het smelt
+    w = w0 + o * sm * (0.02 + 0.06 * ruis3(w0 * 5.0)) + (vec3(ruis3(w0 * 4.0 + 3.1), ruis3(w0 * 4.0 + 7.7), ruis3(w0 * 4.0 + 1.3)) - 0.5) * sm * 0.08;
+    n = o; gl_Position = m * vec4(w, 1.0);
+  }`);
+// het origineel, doorgelicht zoals in röntgen
+const echtProg = program(`
+  in vec3 n; uniform mat4 r; uniform float sterk; out vec4 uit;
+  void main() { float a = 0.02 + 0.2 * pow(1.0 - abs(normalize(mat3(r) * n).z), 2.6); uit = vec4(vec3(0.75, 0.88, 1.0) * a * sterk, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 n;
+  void main() { n = mat3(stand) * b; gl_Position = m * stand * vec4(a, 1.0); }`);
+const lijnProg = program(`in vec3 k; out vec4 uit; void main() { uit = vec4(k, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m; out vec3 k; void main() { k = b; gl_Position = m * vec4(a, 1.0); }`);
+const flitsProg = program(`uniform float sterk; void main() { float v = 1.0 - length(uv - 0.5) * 0.8; uit = vec4(vec3(sterk * v), 1.0); }`);
+const duimProg = program(`
+  uniform highp sampler2DArray foto; uniform int L; uniform float flits;
+  void main() { vec2 r = min(uv, 1.0 - uv); float rand = step(min(r.x, r.y), 0.045);
+    vec3 k = L < 0 ? vec3(0.07, 0.07, 0.08) : texture(foto, vec3(uv, float(L))).rgb;
+    k = mix(k, vec3(L < 0 ? 0.16 : 0.5 + flits * 0.5), rand); k = mix(k, vec3(1.0), flits * 0.6 * (1.0 - rand)); uit = vec4(k, 1.0); }`);
+
+/* ---------- de foto's: een stapel lagen ---------- */
+function stapel(fmt, filter) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, fmt, P, P, K);
+  [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v));
+  return { tex: t, kind: gl.TEXTURE_2D_ARRAY };
+}
+const plekTex = stapel(gl.RGBA16F, gl.NEAREST), fotoTex = stapel(gl.RGBA8, gl.LINEAR);
+const fb = gl.createFramebuffer(), diep = gl.createRenderbuffer();
+gl.bindRenderbuffer(gl.RENDERBUFFER, diep);
+gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, P, P);
+const dek = target(8 * G, 4 * G);
+const leeg = gl.createVertexArray();
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  [pos, nor].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw() { gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, n); gl.bindVertexArray(null); } };
+}
+let VLOER_Y = -0.62;
+const schijf = y => { const p = [], n = [], N = 72, R = 1.3; for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, b = (i + 1) / N * Math.PI * 2; p.push(0, y, 0, Math.cos(b) * R, y, Math.sin(b) * R, Math.cos(a) * R, y, Math.sin(a) * R); n.push(0, 1, 0, 0, 1, 0, 0, 1, 0); } return vorm(p, n); };
+let vloer = schijf(VLOER_Y);
+// camera's als draadpiramides: één dynamische lijst lijnen
+const lijnBuf = gl.createBuffer(), lijnVao = gl.createVertexArray(), lijnData = new Float32Array((K + 1) * 16 * 6);
+gl.bindVertexArray(lijnVao); gl.bindBuffer(gl.ARRAY_BUFFER, lijnBuf); gl.bufferData(gl.ARRAY_BUFFER, lijnData.byteLength, gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+gl.bindVertexArray(null);
+
+/* ---------- het model ---------- */
+const modellen = {};
+function laad(naam) {
+  return modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+    const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+    const mid = lo.map((v, a) => (v + hi[a]) / 2), half = lo.map((v, a) => (hi[a] - v) / 2), s = 0.92 / Math.hypot(...half);
+    const ty = VLOER_Y + 0.004 + half[1] * s, stand = new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, -mid[0] * s, ty - mid[1] * s, -mid[2] * s, 1]);
+    const wlo = [-half[0] * s, ty - half[1] * s, -half[2] * s].map(v => v - 0.06), whi = [half[0] * s, ty + half[1] * s, half[2] * s].map(v => v + 0.06);
+    return { m: mesh(ruw), stand, ty, wlo, whi, naam };
+  });
+}
+
+/* ---------- de opstelling ---------- */
+let nr = 0, mdl = null, plan = [], genomen = 0, klok = 0, td = 0, flits = 0, origineel = 0, origDoel = 0, rust = 0, tLees = 0, overgeslagen = 0;
+const camOp = (om, op, ver, hoogte) => {
+  const cam = Kit.camera({ om, op, ver, asp: 1, hoek: 0.78, hoogte });
+  return { m: cam.m, oog: [-Math.cos(op) * Math.sin(om) * ver, hoogte + Math.sin(op) * ver, Math.cos(op) * Math.cos(om) * ver] };
+};
+function maakPlan() {
+  const draai = Math.random() * 6.283, mis = Math.floor(Math.random() * RING), mis2 = Math.floor(Math.random() * RING);
+  plan = []; overgeslagen = 0;
+  [0.1, 0.5, 0.98].forEach((op, ri) => { for (let i = 0; i < RING; i++) {
+    // de fotograaf sloeg een paar hoeken over (en de onderkant ziet niemand: daar staat hij op)
+    if ((ri === 0 && (i === mis || i === (mis + 1) % RING)) || (ri === 1 && i === mis2)) { overgeslagen++; continue; }
+    const om = draai + (i + ri * 0.5) / RING * 6.2831853 + (Math.random() - 0.5) * 0.12;
+    plan.push(camOp(om, op + (Math.random() - 0.5) * 0.06, 2.7 + Math.random() * 0.25, mdl.ty * 0.6));
+  } });
+}
+async function begin(n) {
+  nr = (n + NAMEN.length) % NAMEN.length;
+  const naam = NAMEN[nr];
+  mdl = null;
+  const m = await laad(naam);
+  if (NAMEN[nr] !== naam) return;
+  mdl = m; maakPlan(); genomen = 0; klok = 0; td = 0;
+  into(dek); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  Kit.kick();
+}
+function neem() {
+  const j = genomen, cam = plan[j], [b1, b2] = KLEUREN[mdl.naam];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, plekTex.tex, 0, j);
+  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, fotoTex.tex, 0, j);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, diep);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.viewport(0, 0, P, P);
+  gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+  gl.clearBufferfv(gl.COLOR, 1, [0.06, 0.06, 0.065, 1]);
+  gl.clearBufferfv(gl.DEPTH, 0, [1]);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  const u = { m: cam.m, oog: cam.oog, basis: b1, tweede: b2 };
+  use(vangProg, { ...u, stand: mdl.stand, vloer: 0 }); mdl.m.draw();
+  use(vangProg, { ...u, stand: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), vloer: 1 }); vloer.draw();
+  gl.disable(gl.DEPTH_TEST);
+  // meetellen in het dekkingsraster
+  into(dek);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.bindVertexArray(leeg);
+  use(telProg, { plek: plekTex, P, L: j, lo: mdl.wlo, hi: mdl.whi, gewicht: 4096 / (P * P) * Math.pow(0.075 / ((mdl.whi[0] - mdl.wlo[0] + mdl.whi[1] - mdl.wlo[1] + mdl.whi[2] - mdl.wlo[2]) / 3 / G), 2) });   // grote vakjes vangen meer punten: dat rekenen we terug
+  gl.drawArrays(gl.POINTS, 0, P * P);
+  gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
+  genomen++; flits = 1;
+}
+function piramide(o, cam, kl, maat) {
+  const E = cam.oog, f = norm([-E[0], mdl.ty * 0.6 - E[1], -E[2]]), r = norm(kruis(f, [0, 1, 0])), u = kruis(r, f);
+  const hoek = s => [0, 1, 2].map(a => E[a] + f[a] * maat * 1.3 + r[a] * maat * s[0] + u[a] * maat * 0.75 * s[1]);
+  const H = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(hoek), L = [];
+  H.forEach((h, i) => { L.push(E, h, h, H[(i + 1) % 4]); });
+  L.forEach((p, i) => lijnData.set([...p, ...kl], (o + i) * 6));
+  return o + L.length;
+}
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const kruis = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+Kit.hint("beweeg om eromheen te kijken — klik voor het volgende model — wat geen camera zag, heeft de kopie niet");
+Kit.knop("volgend model", () => begin(nr + 1));
+const origKnop = Kit.knop("origineel", b => { origDoel = 1 - origDoel; b.textContent = origDoel ? "alleen de kopie" : "origineel"; });
+Kit.onTap(() => begin(nr + 1));
+addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === " " || e.key === "Enter") { begin(nr + 1); e.preventDefault(); } else if (e.key === "ArrowLeft") begin(nr - 1); });
+begin(NAMEN.includes(location.hash.slice(1)) ? NAMEN.indexOf(location.hash.slice(1)) : Math.floor(Math.random() * 3));   // #kasteel begint bij dat model
+
+let om = 0.6, op = 0.35;
+Kit.loop((t, dt) => {
+  if (!mdl) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h, N = plan.length;
+  rust = p.real ? 0 : rust + dt;
+  // foto's maken
+  const tussen = Kit.tile ? 0.13 : 0.24;
+  if (Kit.calm) while (genomen < N) neem();
+  else if (genomen < N && (klok += dt) > tussen) { klok = 0; neem(); }
+  if (genomen >= N) td += dt;
+  flits = Math.max(0, flits - dt * 4);
+  if (td > (Kit.tile ? 6.5 : 18) && (Kit.tile || rust > 6)) { begin(nr + 1); return; }
+  const ijl = genomen > 0 ? 1 : 0, dicht = Kit.calm ? 1 : smoothstep(0.2, 2.2, td), aan = Kit.calm ? 1 : smoothstep(2.2, 4.4, td);
+  origineel += (origDoel - origineel) * k;
+
+  om += ((p.x - 0.5) * 3.6 + (Kit.calm ? 0.6 : 0.6 + t * 0.08) - om) * k;
+  op += ((0.12 + (0.5 - p.y) * 1.1 + 0.25) - op) * k;
+  const ver = asp < 1 ? 3.5 : 2.85, hoogte = mdl.ty * 0.6 - 0.05, cam = Kit.camera({ om, op: Math.max(-0.15, Math.min(1.25, op)), ver, asp, hoek: 0.75, hoogte });
+  const opC = Math.max(-0.15, Math.min(1.25, op)), oog = [-Math.cos(opC) * Math.sin(om) * ver, hoogte + Math.sin(opC) * ver, Math.cos(opC) * Math.cos(om) * ver];
+
+  into(null);
+  gl.clearColor(0.03, 0.03, 0.035, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
+  const ogen = new Float32Array(K * 3), vps = new Float32Array(K * 16);
+  plan.forEach((q, j) => { ogen.set(q.oog, j * 3); vps.set(q.m, j * 16); });
+  if (aan > 0.001) { use(meshProg, { m: cam.m, stand: mdl.stand, foto: fotoTex, N: genomen, ogen, vps, oog, aan, smelt: aan, dek, lo: mdl.wlo, hi: mdl.whi }); mdl.m.draw(); }
+  if (genomen) {
+    gl.bindVertexArray(leeg);
+    use(wolkProg, { plek: plekTex, foto: fotoTex, m: cam.m, P, N: genomen, ijl, dicht, flits, maat: (Kit.tile ? 7 : klein ? 8 : 11) * c.dpr, weg: 1 - aan, ogen });
+    gl.drawArrays(gl.POINTS, 0, genomen * P * P);
+    gl.bindVertexArray(null);
+  }
+  // de camera's: genomen (grijs), de laatste (flits), de volgende die onderweg is (oranje)
+  let o = 0;
+  for (let j = 0; j < genomen; j++) { const f = j === genomen - 1 ? flits : 0; o = piramide(o, plan[j], [0.38 + f * 0.62, 0.39 + f * 0.61, 0.42 + f * 0.58], 0.1); }
+  if (genomen < N) { const a = plan[Math.max(0, genomen - 1)], b = plan[genomen], f = genomen ? Math.min(1, klok / (Kit.tile ? 0.13 : 0.24)) : 1;
+    o = piramide(o, { oog: a.oog.map((v, i) => v + (b.oog[i] - v) * f) }, [1, 0.55, 0.15], 0.12); }
+  if (o) { gl.bindBuffer(gl.ARRAY_BUFFER, lijnBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, lijnData, 0, o * 6);
+    use(lijnProg, { m: cam.m }); gl.bindVertexArray(lijnVao); gl.drawArrays(gl.LINES, 0, o); gl.bindVertexArray(null); }
+  // het origineel: tijdens het fotograferen zichtbaar, daarna alleen als je erom vraagt
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  const geest = Math.max(origineel, (1 - aan) * 0.55);
+  if (geest > 0.01) { use(echtProg, { m: cam.m, r: cam.r, stand: mdl.stand, sterk: geest }); mdl.m.draw(); }
+  if (flits > 0.01) draw(flitsProg, { sterk: flits * flits * 0.16 });
+  gl.disable(gl.BLEND);
+  // het contactvel onderaan
+  const cw = c.w / c.dpr, rijen = 2, per = Math.ceil(N / rijen), s = Math.max(10, Math.min(Kit.tile ? 26 : 50, (cw - 32 - (per - 1) * 2) / per)), x0 = (cw - (per * (s + 2) - 2)) / 2;
+  document.documentElement.style.setProperty("--onder", Math.round(12 + rijen * (s + 2) + 14) + "px");
+  use(duimProg, { foto: fotoTex, L: -1, flits: 0 });
+  for (let j = 0; j < N; j++) {
+    const x = x0 + (j % per) * (s + 2), y = 12 + (rijen - 1 - Math.floor(j / per)) * (s + 2);
+    gl.viewport(Math.round(x * c.dpr), Math.round(y * c.dpr), Math.round(s * c.dpr), Math.round(s * c.dpr));
+    use(duimProg, { foto: fotoTex, L: j < genomen ? j : -1, flits: j === genomen - 1 ? flits : 0 });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.viewport(0, 0, c.w, c.h);
+
+  if ((tLees -= dt) < 0) {
+    tLees = 0.15;
+    const fase = genomen < N ? "foto's maken · ijle wolk" : aan < 0.05 ? "dichte wolk" : aan < 0.99 ? "mesh bouwen" : "klaar";
+    lees.textContent = `FOTOGRAMMETRIE · ${mdl.naam.toUpperCase()}\nFOTO ${String(genomen).padStart(2, "0")} / ${N}\n${fase.toUpperCase()}` +
+      (genomen >= N ? `\nNIET GEZIEN: ONDERKANT${overgeslagen ? ` + ${overgeslagen} HOEKEN` : ""}` : "");
+  }
+});
+function smoothstep(a, b, x) { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }
+</script>
+</body>
+</html>

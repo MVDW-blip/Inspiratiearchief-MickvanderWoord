@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gietvorm</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .lees { position: fixed; right: 16px; bottom: 56px; z-index: 5; text-align: right; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #f0dcd8; background: rgba(0, 0, 0, 0.6); padding: 6px 9px; pointer-events: none; white-space: pre; }
+  html.tegel .lees { display: none; }
+  @media (max-width: 560px) { .lees { bottom: 100px; } }
+</style>
+</head>
+<body>
+<div class="lees" aria-live="polite"></div>
+<script>
+// Een mal van roze siliconen om een 3D-model uit dit archief. Houd ingedrukt om hars te gieten; laat los en het hardt uit, de mal klapt open en het afgietsel valt eruit.
+// Zo maak je er veel van één. Maar elk afgietsel draagt de naad van de mal en het stompje van het gietkanaal: je ziet altijd hoe het gemaakt is.
+const { gl, c, program, use, draw, mesh } = Kit.webgl({ max: 2, depth: true });
+const lees = document.querySelector(".lees");
+if (!gl.getExtension("EXT_color_buffer_half_float") && !gl.getExtension("EXT_color_buffer_float")) { Kit.melding("Deze test heeft een browser nodig die in kommagetallen kan tekenen."); throw new Error("geen float"); }
+const NAMEN = ["kasteel", "verbinding", "dagen", "code", "lijst", "pak", "container"];
+const HARS = [["oranje", [0.95, 0.36, 0.08]], ["blauw", [0.1, 0.34, 0.92]], ["geel", [0.98, 0.78, 0.1]], ["groen", [0.1, 0.62, 0.38]], ["roze", [0.96, 0.32, 0.58]], ["zwart", [0.07, 0.07, 0.08]], ["wit", [0.93, 0.91, 0.87]]];
+
+/* ---------- rekenen met 4 × 4 ---------- */
+const I4 = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+function mul(a, b) { const r = new Float32Array(16); for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) { let s = 0; for (let j = 0; j < 4; j++) s += a[j * 4 + i] * b[k * 4 + j]; r[k * 4 + i] = s; } return r; }
+const T = (x, y, z) => { const m = I4(); m[12] = x; m[13] = y; m[14] = z; return m; };
+const RZ = a => { const m = I4(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; };
+const RX = a => { const m = I4(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; };
+const RY = a => { const m = I4(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; };
+const ketting = (...ms) => ms.reduce(mul);
+
+/* ---------- programma's ---------- */
+const RUIS = `
+  float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float ruis3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
+const VS = `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand, plaats; out vec3 w, n, ms; out float vd;
+  void main() { vec4 q = stand * vec4(a, 1.0); ms = q.xyz; vec4 p = plaats * q; w = p.xyz; n = mat3(plaats) * mat3(stand) * b; gl_Position = m * p; vd = gl_Position.w; }`;
+// alles wat je ziet: de snijmat, de hars (nat en hard), de holte in de mal, het bekertje
+const vormProg = program(`
+  in vec3 w, n, ms; in float vd; uniform vec3 oog, kleur; uniform float niveau, golf, tijd, helft, glans, naad, modus, uithard, mat, vloeistof; out vec4 uit;
+  ${RUIS}
+  void main() {
+    if (helft != 0.0 && ms.x * helft < 0.0) discard;
+    float lv = niveau + golf * (sin(ms.x * 23.0 + tijd * 7.0) + sin(ms.z * 19.0 - tijd * 6.0)) * 0.006;
+    if (ms.y > lv) discard;
+    vec3 v = normalize(oog - w), o = normalize(n); bool voor = dot(o, v) > 0.0;
+    if (modus > 1.5 && voor) discard;                        // de holte: alleen de verre wand
+    if (!voor) o = -o;
+    vec3 L = normalize(vec3(-0.4, 1.0, 0.6)); float d = max(dot(o, L), 0.0);
+    vec3 kl;
+    if (mat > 0.5) {                                          // de groene snijmat
+      vec2 g = abs(fract(w.xz * 10.0) - 0.5), g2 = abs(fract(w.xz * 2.0) - 0.5);
+      kl = vec3(0.07, 0.12, 0.1) + vec3(0.06, 0.1, 0.08) * smoothstep(0.46, 0.5, max(g.x, g.y)) + vec3(0.14, 0.2, 0.17) * smoothstep(0.485, 0.5, max(g2.x, g2.y));
+      float r = length(w.xz - vec2(0.0, 0.2)); kl *= (0.5 + 0.5 * d) * (0.35 + 0.9 * exp(-r * r * 0.35));
+      uit = vec4(kl, 1.0); return;
+    }
+    if (!voor && vloeistof > 0.5) {                           // door de open bovenkant: het oppervlak
+      vec3 r = reflect(-L, vec3(0.0, 1.0, 0.0));
+      kl = kleur * (0.5 + 0.3 * uithard) + vec3(pow(max(dot(r, v), 0.0), 40.0)) * (0.4 + 0.4 * uithard);
+      uit = vec4(kl, 1.0); return;
+    }
+    kl = kleur * (0.2 + 0.8 * d);
+    if (modus > 0.5 && modus < 1.5) {                         // hars: nat is hij lichter en zitten er belletjes in
+      float bel = smoothstep(0.8, 0.9, ruis3(ms * 36.0 - vec3(0.0, tijd * 1.4, 0.0))) * (1.0 - uithard);
+      kl = mix(kl * 1.1 + kleur * 0.3, kl, uithard) + bel * 0.55;
+    }
+    if (modus > 1.5) kl = vec3(0.7, 0.42, 0.44) * (0.35 + 0.65 * d);
+    kl += pow(max(dot(reflect(-L, o), v), 0.0), 50.0) * glans + pow(1.0 - max(dot(o, v), 0.0), 4.0) * glans * 0.25;
+    if (naad > 0.5) kl = mix(kl, kl * 1.4 + 0.1, smoothstep(0.007, 0.0, abs(ms.x)));   // de naad van de mal
+    uit = vec4(kl, 1.0);
+  }`, VS);
+// de mal zelf: hoe dik is het siliconen langs elke kijkstraal? (achterkant optellen, voorkant aftrekken, de holte er weer af)
+const dikteProg = program(`
+  in vec3 w, n, ms; in float vd; uniform vec3 oog; uniform float helft, hol; out vec4 uit;
+  void main() {
+    if (hol > 0.5 && helft != 0.0 && ms.x * helft < 0.0) discard;
+    vec3 v = normalize(oog - w), o = normalize(n); bool voor = dot(o, v) > 0.0;
+    float s = (voor ? -vd : vd) * (hol > 0.5 ? -1.0 : 1.0), glim = 0.0;
+    if (hol < 0.5 && voor) { vec3 L = normalize(vec3(-0.4, 1.0, 0.6)); glim = pow(1.0 - dot(o, v), 4.0) * 0.3 + pow(max(dot(reflect(-L, o), v), 0.0), 70.0) * 0.8; }
+    uit = vec4(s, glim, 0.0, 0.0);
+  }`, VS);
+// alles samen: wat achter het siliconen zit, gekleurd en een beetje gebroken
+const samenProg = program(`
+  uniform sampler2D sc, dk; uniform vec2 px;
+  void main() {
+    vec4 d = texture(dk, uv); float th = max(d.r, 0.0);
+    float tx = texture(dk, uv + vec2(px.x * 3.0, 0.0)).r - texture(dk, uv - vec2(px.x * 3.0, 0.0)).r;
+    float ty = texture(dk, uv + vec2(0.0, px.y * 3.0)).r - texture(dk, uv - vec2(0.0, px.y * 3.0)).r;
+    vec2 af = clamp(vec2(tx, ty), -0.6, 0.6) * 0.018 * smoothstep(0.0, 0.05, th);
+    vec3 s = texture(sc, uv + af).rgb;
+    vec3 door = exp(-th * vec3(0.38, 1.6, 1.2));
+    vec3 kl = s * door + vec3(0.98, 0.46, 0.55) * (1.0 - exp(-th * 1.8)) * 0.52 + d.g * vec3(1.0, 0.96, 0.95);
+    uit = vec4(kl, 1.0);
+  }`);
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  [pos, nor].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw() { gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, n); gl.bindVertexArray(null); } };
+}
+function blok([x0, y0, z0], [x1, y1, z1]) {
+  const p = [], n = [], vlak = (A, B, C, D, nn) => { [A, B, C, A, C, D].forEach(q => p.push(...q)); for (let i = 0; i < 6; i++) n.push(...nn); };
+  vlak([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0]); vlak([x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0], [-1, 0, 0]);
+  vlak([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0]); vlak([x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [0, -1, 0]);
+  vlak([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]); vlak([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]);
+  return vorm(p, n);
+}
+// een buis van y0 tot y1, onderaan straal r0, bovenaan r1 (met een bodem als dat moet)
+function buis(r0, r1, y0, y1, bodem, N = 28) {
+  const p = [], n = [], hel = (r0 - r1) / (y1 - y0);
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2, b = (i + 1) / N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    const na = [ca, hel, sa], nb = [cb, hel, sb];
+    [[ca * r0, y0, sa * r0, na], [cb * r0, y0, sb * r0, nb], [cb * r1, y1, sb * r1, nb], [ca * r0, y0, sa * r0, na], [cb * r1, y1, sb * r1, nb], [ca * r1, y1, sa * r1, na]].forEach(([x, y, z, q]) => { p.push(x, y, z); n.push(...q); });
+    if (bodem) { p.push(0, y0, 0, cb * r0, y0, sb * r0, ca * r0, y0, sa * r0); n.push(0, -1, 0, 0, -1, 0, 0, -1, 0); }
+  }
+  return vorm(p, n);
+}
+const tafel = blok([-9, -0.2, -9], [9, 0, 9]);
+const beker = buis(0.1, 0.13, 0, 0.24, true), bekerHars = buis(0.11, 0.115, 0.02, 0.13, true), straal = buis(0.012, 0.016, 0, 1, false, 10);
+
+/* ---------- doeken: de scène, en de dikte van het siliconen (met dezelfde diepte) ---------- */
+let sc = null;
+function doeken() {
+  if (sc) { gl.deleteTexture(sc.kl); gl.deleteTexture(sc.dk); gl.deleteRenderbuffer(sc.rb); gl.deleteFramebuffer(sc.f1); gl.deleteFramebuffer(sc.f2); }
+  const tex = (fmt, type) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, fmt, c.w, c.h, 0, gl.RGBA, type, null);
+    [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v)); return t; };
+  const kl = tex(gl.RGBA8, gl.UNSIGNED_BYTE), dk = tex(gl.RGBA16F, gl.HALF_FLOAT), rb = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, c.w, c.h);
+  const fbo = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb); return f; };
+  sc = { kl, dk, rb, f1: fbo(kl), f2: fbo(dk) };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+doeken();
+c.onresize = doeken;
+
+/* ---------- de mal ---------- */
+const modellen = {};
+function laad(naam) {
+  return modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+    const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let top = 0;
+    for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; if (a === 1 && v > hi[1]) top = i; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+    const mid = lo.map((v, a) => (v + hi[a]) / 2), half = lo.map((v, a) => (hi[a] - v) / 2), s = 0.5 / Math.max(...half), M = 0.13;
+    const hw = half.map(v => v * s), topY = M + 2 * hw[1];
+    const stand = new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, -mid[0] * s, M + hw[1] - mid[1] * s, -mid[2] * s, 1]);
+    const sx = (p[top] / 32767 - mid[0]) * s, sz = (p[top + 2] / 32767 - mid[2]) * s;   // het gietkanaal komt op het hoogste punt
+    const W = hw[0] + M, D = hw[2] + M, H = topY + 0.2;
+    const kanaal = { vorm: [buis(0.038, 0.038, topY - 0.05, H - 0.06, true), buis(0.038, 0.1, H - 0.06, H + 0.002, false)], stand: T(sx, 0, sz) };
+    return { naam, m: mesh(ruw), stand, M, hw, topY, W, D, H, sx, sz, kanaal, links: blok([-W, 0.004, -D], [0, H, D]), rechts: blok([0, 0.004, -D], [W, H, D]) };
+  });
+}
+
+/* ---------- het verloop ---------- */
+// leeg → gieten (zolang je drukt) → uitharden → openen → vallen → liggen → (klik) sluiten → leeg
+let nr = 0, mal = null, fase = "leeg", ft = 0, niveau = 0, golf = 0, uithard = 0, open = 0, kleurNr = 0, los = 0, rij = [], giet = 0, rust = 0, tLees = 0, stuk = null, nummer = 0;
+async function kiesMal(n) {
+  nr = (n + NAMEN.length) % NAMEN.length;
+  const naam = NAMEN[nr], m = await laad(naam);
+  if (NAMEN[nr] !== naam) return;
+  mal = m; rij = []; nummer = 0; opnieuw();
+}
+function opnieuw() { fase = "leeg"; ft = 0; niveau = mal.M - 0.01; golf = 0; uithard = 0; open = 0; los = 0; stuk = null; Kit.kick(); }
+function volgende() {
+  if (!mal) return;
+  if (fase === "liggen") { rij.unshift({ ...stuk, rij: 0 }); rij = rij.slice(0, 5); kleurNr = (kleurNr + 1) % HARS.length; fase = "sluiten"; ft = 0; stuk = null; }
+}
+Kit.hint("houd ingedrukt om hars te gieten — laat los en het hardt uit — klik daarna voor het volgende afgietsel");
+Kit.knop("andere mal", () => kiesMal(nr + 1));
+Kit.knop("andere kleur", () => { if (fase === "leeg" || fase === "gieten") kleurNr = (kleurNr + 1) % HARS.length; });
+Kit.onTap(volgende);
+addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "ArrowRight") { volgende(); e.preventDefault(); } if (e.key === " ") { giet = 1; e.preventDefault(); } });
+addEventListener("keyup", e => { if (e.key === " ") giet = 0; });
+kiesMal(NAMEN.includes(location.hash.slice(1)) ? NAMEN.indexOf(location.hash.slice(1)) : 0);   // #verbinding begint met die mal
+
+const glad = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const stuiter = x => { x = Math.max(0, Math.min(1, x)); const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+let om = 0.4, op = 0.42, bhoek = 0;
+Kit.loop((t, dt) => {
+  if (!mal) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h, snel = Kit.calm ? 8 : 1, vol = mal.H - 0.03, bodem = mal.M;
+  rust = p.real || p.down ? 0 : rust + dt;
+  ft += dt * snel;
+  // vanzelf: als tegel, of als niemand iets doet
+  const auto = (Kit.tile || rust > 9) && !Kit.calm;
+  const drukt = (p.down && p.real) || giet || (auto && fase !== "liggen" && niveau < vol && (fase === "leeg" ? ft > 1.2 : fase === "gieten"));
+  if ((fase === "leeg" || fase === "gieten") && drukt && niveau < vol) { fase = "gieten"; los = 0; niveau = Math.min(vol, niveau + (vol - bodem) / (Kit.tile ? 2.6 : 4.2) * dt * snel); golf = Math.min(1, golf + dt * 3); }
+  if (fase === "gieten" && (!drukt || niveau >= vol)) { los += dt * snel; golf = Math.max(0.15, golf - dt * 0.6); if (los > 1.2 && niveau > bodem + (vol - bodem) * 0.12) { fase = "uitharden"; ft = 0; } }
+  if (fase === "uitharden") { uithard = glad(ft / 2.2); golf = Math.max(0, golf - dt * 1.5); if (ft > 2.4) { fase = "openen"; ft = 0; } }
+  if (fase === "openen") { open = glad(ft / 1.3); if (ft > 1.35) { fase = "vallen"; ft = 0; nummer++; stuk = { hars: HARS[kleurNr], niveau, nummer, spin: 0, draai: 0 }; } }
+  if (fase === "vallen") { if (ft > 1.4) { fase = "liggen"; ft = 0; stuk.draai = (Math.random() < 0.5 ? -1 : 1) * 5; } }
+  if (fase === "liggen") { stuk.draai *= Math.exp(-dt * 0.9); stuk.spin += stuk.draai * dt; if (auto && ft > (Kit.tile ? 2.5 : 4)) volgende(); }
+  if (fase === "sluiten") { open = 1 - glad(ft / 1.0); if (ft > 1.05) opnieuw(); }
+  rij.forEach(r => (r.rij = Math.min(1, r.rij + dt * 1.6)));
+  const kleur = HARS[kleurNr][1];
+
+  // camera
+  om += ((p.x - 0.5) * 1.3 + 0.25 * Math.sin(t * 0.12) - om) * k;
+  op += ((0.5 + (0.5 - p.y) * 0.35) - op) * k;
+  const groot = Math.max(mal.W * 1.25, mal.D, mal.H * 0.75), ver = groot * (asp < 1 ? 4.5 : 3.3) + 0.6, hoogte = mal.H * (asp < 1 ? 0.3 : 0.42);
+  const cam = Kit.camera({ om, op, ver, asp, hoek: 0.7, hoogte }), oog = [-Math.cos(op) * Math.sin(om) * ver, hoogte + Math.sin(op) * ver, Math.cos(op) * Math.cos(om) * ver];
+  const hoek = open * 1.85, links = ketting(T(-mal.W, 0, 0), RZ(hoek), T(mal.W, 0, 0)), rechts = ketting(T(mal.W, 0, 0), RZ(-hoek), T(-mal.W, 0, 0));
+  const U = { m: cam.m, oog, tijd: t };
+  const geen = { helft: 0, glans: 0, naad: 0, modus: 0, uithard: 0, mat: 0, vloeistof: 0, golf: 0, niveau: 99 };
+  // het afgietsel: valt naar voren om, op zijn voorkant, en tolt nog wat na
+  const gietsel = (s, plek) => { const tik = Kit.calm ? 1 : s === stuk && fase === "vallen" ? stuiter(ft / 1.2) : 1, zf = mal.hw[2] + 0.002;
+    const val = ketting(T(0, -mal.M * tik, 0), T(0, mal.M, zf), RX(tik * Math.PI / 2), T(0, -mal.M, -zf));
+    const midden = [0, 0, zf + mal.hw[1]];
+    return ketting(plek, T(midden[0], 0, midden[2]), RY(s.spin), T(-midden[0], 0, -midden[2]), val); };
+  const tekenGietsel = (s, plaats) => { const u = { ...U, ...geen, kleur: s.hars[1], modus: 1, uithard: 1, glans: 0.55, naad: 1, vloeistof: 1, niveau: s.niveau };
+    use(vormProg, { ...u, stand: mal.stand, plaats }); mal.m.draw();
+    mal.kanaal.vorm.forEach(v => { use(vormProg, { ...u, stand: mal.kanaal.stand, plaats }); v.draw(); }); };
+
+  // 1. wat buiten de mal is
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sc.f1); gl.viewport(0, 0, c.w, c.h);
+  gl.clearColor(0.03, 0.03, 0.035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  use(vormProg, { ...U, ...geen, mat: 1, kleur: [0, 0, 0], stand: I4(), plaats: I4() }); tafel.draw();
+  const breed = Math.max(0.75, mal.W * 1.15);
+  rij.forEach((r, i) => { const x = (i - (rij.length - 1) / 2) * breed * 1.6, z = -mal.D - 1.0 - (1 - glad(r.rij)) * 0.4; tekenGietsel(r, gietsel(r, ketting(T(x, 0, z), RY(i * 0.7 + 0.3), T(0, 0, -(mal.hw[2] + mal.hw[1]))))); });
+  if (stuk) tekenGietsel(stuk, gietsel(stuk, I4()));
+  // 2. de dikte van het siliconen, getest tegen wat ervoor staat
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sc.f2);
+  gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+  gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  [[mal.links, links, -1], [mal.rechts, rechts, 1]].forEach(([doos, plaats, kant]) => {
+    use(dikteProg, { m: cam.m, oog, stand: I4(), plaats, helft: 0, hol: 0 }); doos.draw();
+    use(dikteProg, { m: cam.m, oog, stand: mal.stand, plaats, helft: kant, hol: 1 }); mal.m.draw();
+    mal.kanaal.vorm.forEach(v => { use(dikteProg, { m: cam.m, oog, stand: mal.kanaal.stand, plaats, helft: kant, hol: 1 }); v.draw(); });
+  });
+  gl.disable(gl.BLEND); gl.depthMask(true);
+  // 3. wat binnen de mal is: de hars (zolang hij er nog in zit) en de verre wand van de holte
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sc.f1);
+  if (!stuk && fase !== "sluiten" && niveau > bodem - 0.005) {
+    const u = { ...U, ...geen, kleur, modus: 1, uithard, glans: 0.25 + 0.4 * uithard, niveau, golf, vloeistof: 1 };
+    const plaats = open > 0 ? null : I4();
+    if (plaats) { use(vormProg, { ...u, stand: mal.stand, plaats }); mal.m.draw(); mal.kanaal.vorm.forEach(v => { use(vormProg, { ...u, stand: mal.kanaal.stand, plaats }); v.draw(); }); }
+    else tekenGietsel({ hars: HARS[kleurNr], niveau, spin: 0 }, I4());
+  }
+  [[links, -1], [rechts, 1]].forEach(([plaats, kant]) => {
+    const u = { ...U, ...geen, modus: 2, helft: kant, kleur: [0, 0, 0], niveau: 99 };
+    use(vormProg, { ...u, stand: mal.stand, plaats }); mal.m.draw();
+    mal.kanaal.vorm.forEach(v => { use(vormProg, { ...u, stand: mal.kanaal.stand, plaats }); v.draw(); });
+  });
+  // 4. samen op het scherm
+  gl.disable(gl.DEPTH_TEST);
+  draw(samenProg, { sc: { tex: sc.kl }, dk: { tex: sc.dk }, px: [1 / c.w, 1 / c.h] });
+  // 5. het bekertje en de straal hars erbovenop
+  const bekerHoek = fase === "gieten" && drukt ? 1.05 : fase === "gieten" ? 0.6 : 0;
+  bhoek += (bekerHoek - bhoek) * (1 - Math.exp(-dt * 6));
+  const bh = bhoek, kop = [mal.sx, mal.H, mal.sz], bekerPlek = ketting(T(kop[0] + 0.03, kop[1] + 0.34, kop[2]), RZ(bh), T(0.13, -0.24, 0));
+  if (fase === "leeg" || fase === "gieten" || bh > 0.02) {
+    gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    use(vormProg, { ...U, ...geen, kleur: [0.86, 0.87, 0.9], glans: 0.6, stand: I4(), plaats: bekerPlek }); beker.draw();
+    use(vormProg, { ...U, ...geen, kleur, glans: 0.4, stand: I4(), plaats: ketting(bekerPlek, T(0, 0, 0)) }); bekerHars.draw();
+    if (fase === "gieten" && drukt) {
+      const lang = 0.36, wieg = Math.sin(t * 17) * 0.004;   // de straal valt recht naar beneden, in de trechter
+      const sP = ketting(T(kop[0] + 0.025 + wieg, kop[1] - 0.02, kop[2]), new Float32Array([1, 0, 0, 0, 0, lang, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+      use(vormProg, { ...U, ...geen, kleur, glans: 0.7, modus: 1, uithard: 0, stand: I4(), plaats: sP }); straal.draw();
+    }
+    gl.disable(gl.DEPTH_TEST);
+  }
+
+  if ((tLees -= dt) < 0) {
+    tLees = 0.15;
+    const pct = Math.round(Math.max(0, (niveau - bodem) / (vol - bodem)) * 100);
+    const zeg = { leeg: "klaar om te gieten", gieten: `gieten · ${pct}%`, uitharden: `uitharden · ${Math.round(uithard * 100)}%`, openen: "mal open", vallen: "lossen", liggen: stuk && stuk.niveau < vol - 0.02 ? "te weinig hars: een half afgietsel" : "naad en gietkanaal zichtbaar", sluiten: "mal dicht" }[fase];
+    lees.textContent = `MAL · ${mal.naam.toUpperCase()}\nHARS · ${HARS[kleurNr][0].toUpperCase()}\nAFGIETSEL ${String(nummer + (stuk || fase === "sluiten" ? 0 : 1)).padStart(2, "0")}\n${zeg.toUpperCase()}`;
+  }
+});
+</script>
+</body>
+</html>
