@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>koelkast</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .deur { position: fixed; inset: 0; display: grid; align-items: center; background: radial-gradient(120% 90% at 22% 8%, #2b2c30 0%, #111214 42%, #050506 100%); overflow: hidden; } .deur::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 18%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0.015) 36%, transparent 37%); } .greep { position: absolute; right: 2.2vw; top: 14%; height: 46%; width: max(14px, 1.5vw); border-radius: 99px; background: linear-gradient(90deg, #777, #e8e8e8 30%, #8a8a8a 62%, #3a3a3a); box-shadow: -10px 14px 24px rgba(0, 0, 0, 0.8); }
+  .tekst { position: relative; margin: 0; padding: 0 7vw 0 3vw; font: 600 40px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.02em; color: #111; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2em 0.16em; } .m { display: inline-block; padding: 0.17em 0.3em 0.2em; background: #f4f2ec; box-shadow: 0 1px 0 #fff inset, 0 -2px 0 #cfcbc0 inset, 0 2px 3px rgba(0, 0, 0, 0.7), 0 6px 12px rgba(0, 0, 0, 0.35); cursor: grab; touch-action: none; will-change: transform; white-space: nowrap; } .m.pak { cursor: grabbing; z-index: 5; box-shadow: 0 1px 0 #fff inset, 0 -2px 0 #cfcbc0 inset, 0 16px 22px rgba(0, 0, 0, 0.6); } .m.naam { background: #ff5a1f; box-shadow: 0 1px 0 #ff9a6f inset, 0 -2px 0 #b93a0c inset, 0 2px 3px rgba(0, 0, 0, 0.7), 0 6px 12px rgba(0, 0, 0, 0.35); } .m.foto { padding: 0.12em; } .m.foto img { display: block; height: 2.15em; width: auto; max-width: 3.2em; object-fit: cover; pointer-events: none; }
+  .tegel .tekst { padding: 0 4vw; } .tegel .greep { display: none; } .knoppen { z-index: 9; }
+</style>
+</head>
+<body>
+<div class="deur"><div class="greep"></div><p class="tekst"></p></div>
+<script>
+// Over mij: je tekst als magneten op de koelkast. Ze liggen door elkaar, leggen zichzelf goed, en daarna mag de bezoeker jou herschrijven.
+// De tekst komt uit WERK.over, met elk woord op zijn langst; {beeld.jpg} wordt een foto onder een magneet.
+const veld = document.querySelector(".tekst"); let s = WERK.over, v = ""; while (s !== v) { v = s; s = s.replace(/\[([^\[\]|]*)\|([^\[\]]*)\]/g, "$2"); }
+const ms = []; const erbij = (el, klas) => { el.className = "m " + klas; veld.append(el); veld.append(" "); ms.push({ el, x: 0, y: 0, vx: 0, vy: 0, dx: 0, dy: 0, r: 0, dr: 0, wacht: 0, hx: 0, hy: 0, b: 0, h: 0 }); };
+WERK.naam.split(" ").forEach(w => { const e = document.createElement("span"); e.textContent = w; erbij(e, "naam"); });
+(" Hoi. " + s).split(/(\{[^}]+\})/).forEach(d => { const m = d.match(/^\{([^}]+)\}$/); if (m) { const e = document.createElement("span"), i = document.createElement("img"); i.src = "assets/werk/" + m[1]; i.alt = ""; i.draggable = false; i.onload = () => past(); e.append(i); erbij(e, "foto"); } else d.split(/\s+/).filter(Boolean).forEach(w => { if (/^[.,?!]+$/.test(w)) { const l = [...ms].reverse().find(q => !q.el.classList.contains("foto")); l.el.textContent += w; } else { const e = document.createElement("span"); e.textContent = w; erbij(e, ""); } }); });
+let los = true, klok = 0, pak = null, gelegd = false;
+function past() { // zo groot mogelijk, maar alles op de deur
+  let lo = 8, hi = 120; for (let k = 0; k < 9; k++) { const f = (lo + hi) / 2; veld.style.fontSize = f + "px"; const vol = veld.offsetHeight < (Kit.tile ? innerHeight * 0.96 : innerHeight - 150) && ms.every(q => q.el.offsetWidth < innerWidth * 0.88); vol ? (lo = f) : (hi = f); } veld.style.fontSize = Math.floor(lo) + "px"; const o = veld.getBoundingClientRect(); ms.forEach(q => { q.b = q.el.offsetWidth; q.h = q.el.offsetHeight; q.hx = o.left + q.el.offsetLeft + q.b / 2; q.hy = o.top + q.el.offsetTop + q.h / 2; }); if (los) strooi(); Kit.kick(); }
+function strooi() { los = true; klok = 0; const kol = Math.ceil(Math.sqrt(ms.length * innerWidth / innerHeight * 0.55)), rij = Math.ceil(ms.length / kol), plek = ms.map((_, i) => i); for (let i = plek.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [plek[i], plek[j]] = [plek[j], plek[i]]; } ms.forEach((q, i) => { const p = plek[i], x = Math.max(q.b / 2 + 8, Math.min(innerWidth * 0.95 - q.b / 2, ((p % kol) + 0.3 + Math.random() * 0.4) / kol * innerWidth * 0.94)), y = (Math.floor(p / kol) + 0.3 + Math.random() * 0.4) / rij * innerHeight; q.dx = x - q.hx; q.dy = Math.max(q.h / 2, Math.min(innerHeight - q.h / 2, y)) - q.hy; q.dr = (Math.random() - 0.5) * 60; q.wacht = Math.random() * 0.25; if (!gelegd) { q.x = q.dx; q.y = q.dy; q.r = q.dr; } }); Kit.kick(); }
+function leg() { los = false; klok = 0; gelegd = true; ms.forEach((q, i) => { q.dx = q.dy = 0; q.dr = (Math.random() - 0.5) * 3.4; q.wacht = Kit.calm ? 0 : i * 0.03; }); Kit.kick(); }
+if (Kit.calm) { los = false; gelegd = true; } past(); addEventListener("resize", past); document.fonts?.ready.then(past);
+if (!Kit.tile) {
+  Kit.knop("door elkaar", strooi); Kit.knop("leg goed", leg);
+  veld.addEventListener("pointerdown", e => { const el = e.target.closest(".m"); if (!el) return; const q = ms.find(k => k.el === el); pak = { q, px: e.clientX, py: e.clientY, ox: q.x, oy: q.y }; gelegd = true; klok = -1e9; el.classList.add("pak"); try { el.setPointerCapture(e.pointerId); } catch {} Kit.kick(); });
+  addEventListener("pointermove", e => { if (!pak) return; pak.q.dx = pak.ox + e.clientX - pak.px; pak.q.dy = pak.oy + e.clientY - pak.py; }); ["pointerup", "pointercancel", "blur"].forEach(n => addEventListener(n, () => { if (!pak) return; pak.q.el.classList.remove("pak"); pak.q.dx += pak.q.vx * 0.06; pak.q.dy += pak.q.vy * 0.06; const q = pak.q; q.dx = Math.max(q.b / 2, Math.min(innerWidth - q.b / 2, q.hx + q.dx)) - q.hx; q.dy = Math.max(q.h / 2, Math.min(innerHeight - q.h / 2, q.hy + q.dy)) - q.hy; pak = null; }));
+}
+Kit.hint("sleep de woorden: schrijf zelf wie ik ben");
+function duw(a) { for (const q of ms) { if (q === a) continue; const x = q.hx + q.x - a.hx - a.x, y = q.hy + q.y - a.hy - a.y, ox = (q.b + a.b) / 2 - Math.abs(x), oy = (q.h + a.h) / 2 - Math.abs(y); if (ox <= 0 || oy <= 0) continue; if (ox < oy * 1.6) { q.dx = q.x + Math.sign(x || 1) * (ox + 2); q.dr += Math.sign(y) * 1.2; } else { q.dy = q.y + Math.sign(y || 1) * (oy + 2); q.dr += Math.sign(x) * 1.2; } q.dx = Math.max(q.b / 2, Math.min(innerWidth - q.b / 2, q.hx + q.dx)) - q.hx; q.dy = Math.max(q.h / 2, Math.min(innerHeight - q.h / 2, q.hy + q.dy)) - q.hy; } }
+Kit.loop((t, dt) => {
+  klok += dt; if (los && klok > (Kit.tile ? 1.6 : 1.4) && klok < 1e6 && (Kit.tile || !gelegd)) leg(); else if (Kit.tile && !los && klok > 6 && !Kit.calm) strooi(); if (pak) duw(pak.q);
+  for (const q of ms) { if ((q.wacht -= dt) > 0) continue; const vast = pak && pak.q === q, k = vast ? 900 : 170, d = vast ? 46 : 21; if (Kit.calm) { q.x = q.dx; q.y = q.dy; q.r = q.dr; } else { const n = 2; for (let i = 0; i < n; i++) { const e = dt / n; q.vx += ((q.dx - q.x) * k - q.vx * d) * e; q.vy += ((q.dy - q.y) * k - q.vy * d) * e; q.x += q.vx * e; q.y += q.vy * e; } q.r += ((vast ? Math.max(-14, Math.min(14, q.vx * 0.012)) : q.dr) - q.r) * Math.min(1, dt * 11); } const tr = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) rotate(${q.r.toFixed(2)}deg) scale(${vast ? 1.06 : 1})`; if (tr !== q.tr) q.el.style.transform = q.tr = tr; }
+});
+</script>
+</body>
+</html>

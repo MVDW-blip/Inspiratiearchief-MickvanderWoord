@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: tweeënzeventig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: zesenzeventig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -50,7 +50,7 @@ ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
   *rits* (overgang tussen projecten), *kortom* (over mij), *bel* (contact), *kookwekker* (rondleiding),
   *vacuüm* (opening met 3D-modellen), *lichtbak* (overzicht), *bon* (overzicht of slot), *stekker* (menu),
   *schaduw* (opening en overzicht), *vertrek* (menu en overzicht), *werktekening* (projectpagina voor 3D-werk), *rolgordijn* (overgang),
-  *uitklap* (projectpagina), *vlek* (overzicht), *beslagen* (contact), *afdruk* (over mij), *verdwaald* (404), *lont* (laadscherm), *duimboek* (projectpagina), *lint* (opening), *domino* (overgang), *knikkers* (overzicht) en *filament* (laadscherm). In *opstelling* zet je ze samen als één site.
+  *uitklap* (projectpagina), *vlek* (overzicht), *beslagen* (contact), *afdruk* (over mij), *verdwaald* (404), *lont* (laadscherm), *duimboek* (projectpagina), *lint* (opening), *domino* (overgang), *knikkers* (overzicht), *filament* (laadscherm), *kraslot* (contact), *spijkerbord* (menu), *koelkast* (over mij) en *nabeeld* (projectpagina). In *opstelling* zet je ze samen als één site.
   Ze lezen allemaal `werk.js`: je naam, per project een titel, beeld, zin en link, de tekst over jezelf en je contactgegevens (nu nog voorbeelden). Pas dat ene bestand aan (beelden in `assets/werk/`)
   en alle stukken veranderen mee. Nodig: het `.html`-bestand, `kit.js`, `werk.js` en `assets/werk/`.
 - **Als blok in een andere pagina:** `<iframe src="04-glasblazer.html"></iframe>`. Met `#tegel` achter het adres

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kraslot</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; }
+  body { cursor: grab; } body:active { cursor: grabbing; }
+  main a { position: fixed; pointer-events: none; border-radius: 16px; } main a.open[href] { pointer-events: auto; } main a:focus-visible { outline: 4px solid #111; outline-offset: 4px; }
+  .nieuw { position: fixed; right: 20px; top: 20px; font: 500 17px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; background: #111; border: 0; padding: 14px 18px; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0.5s; } .nieuw.aan { opacity: 1; visibility: visible; } .nieuw:focus-visible { outline: 3px solid #fff; } .tegel .nieuw, .tegel main { display: none; }
+</style>
+</head>
+<body>
+<main aria-label="contact"></main><button class="nieuw">nieuw lot</button>
+<script>
+// Een contactpagina: een kraslot. Onder de folie staan je gegevens, en je hebt altijd prijs. De folie glinstert mee met je muis.
+// De vakken komen uit WERK.contact. Met het toetsenbord: Tab naar een vak, Enter krast het open, nog een keer Enter gaat erheen.
+const { gl, c, program, draw, texture, into, use } = Kit.webgl({ max: 2 }), CT = WERK.contact, N = CT.length, main = document.querySelector("main"), knop = document.querySelector(".nieuw"), F = '"Helvetica Neue", Helvetica, Arial, sans-serif', GEEL = "#ffd400", ROZE = "#ff5fa2", ROOD = "#e3001b";
+const lot = program(`uniform sampler2D onder, masker, print; uniform vec2 maat, wijs; uniform float t;
+  float folie(vec2 u) { return step(0.04, texture(print, u).r) * (1.0 - smoothstep(0.3, 0.55, texture(masker, u).r + (ruis(u * maat * 0.11) - 0.5) * 0.22)); }
+  void main() { vec2 px = 1.0 / maat; vec3 k = texture(onder, uv).rgb; float f = folie(uv), sch = folie(uv + px * vec2(-4.0, 6.0)); k *= 1.0 - 0.28 * sch * (1.0 - f);
+    if (f > 0.01) { vec2 w = uv * maat / min(maat.x, maat.y); float p = texture(print, uv).r; vec2 cw = w * 74.0 + vec2(0.5 * mod(floor(w.y * 74.0), 2.0), 0), cel = floor(cw), cf = abs(fract(cw) - 0.5); float h = hash(cel); vec2 r = vec2(cos(h * 6.283), sin(h * 6.283)); float gl = dot(wijs - uv, vec2(1.4, 0.8)); float ho = dot(w, vec2(0.8, 1.1)) * 0.9 + gl * 1.1 + 0.16 * sin(w.x * 5.0 + w.y * 3.0) + 0.05 * h; vec3 regen = 0.5 + 0.5 * cos(6.28319 * (ho + vec3(0.0, 0.33, 0.67)));
+      float band = pow(0.5 + 0.5 * sin(6.28319 * (dot(w, vec2(0.5, 0.35)) + gl * 0.7)), 6.0), glim = pow(max(0.0, dot(r, normalize(wijs - uv + 0.001))), 24.0) * step(0.8, hash(cel + 3.1)) * smoothstep(0.1, 0.0, cf.x * cf.y * 4.0 - 0.02) * smoothstep(0.5, 0.2, length(cf)); vec3 z = mix(vec3(0.56, 0.57, 0.6), vec3(0.74, 0.75, 0.78), ruis(w * vec2(3.0, 160.0))); z = mix(z, z * (0.45 + 0.95 * regen), 0.62) + band * 0.24 + glim * 0.7; z *= 0.42 + 0.6 * p; float e = folie(uv + px * vec2(-2.0, 2.0)) - folie(uv + px * vec2(2.0, -2.0)); z -= e * 0.3; k = mix(k, z, f); }
+    uit = vec4(k, 1); }`);
+const stip = program(`in float l; in vec2 z; out vec4 uit; void main() { vec2 p = gl_PointCoord - 0.5; float a = z.x; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * p; if (abs(p.x) > 0.42 || abs(p.y) > 0.16 + 0.2 * abs(sin(z.y))) discard; uit = vec4(mix(vec3(0.45, 0.46, 0.5), vec3(0.95), abs(sin(z.y))), 1); }`, `layout(location = 0) in vec4 d; layout(location = 1) in float g; uniform vec2 doek; out float l; out vec2 z; void main() { gl_Position = vec4(d.x / doek.x * 2.0 - 1.0, 1.0 - d.y / doek.y * 2.0, 0, 1); gl_PointSize = g; z = d.zw; l = 1.0; }`), MAX = 320, kb = new Float32Array(MAX * 5), vb = gl.createBuffer(), vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, kb.byteLength, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, 16); gl.bindVertexArray(null);
+/* ---------- het lot: wat eronder staat, wat erop gedrukt is, en waar gekrast is ---------- */
+const mk = document.createElement("canvas"), m = mk.getContext("2d"), klein = document.createElement("canvas"); klein.width = 24; klein.height = 16; const kl = klein.getContext("2d", { willReadFrequently: true }); let onder = null, print = null, masker = null, vak = [], gemaakt = "", vers = true, open = [], snip = [], alles = 0, klok = 0, auto = 0, rust = 0, schoon = 0;
+const links = CT.map((w, i) => { const a = document.createElement("a"); a.setAttribute("aria-label", w.titel + ": " + w.tekst); a.tabIndex = 0; if (w.url) a.href = w.url; a.onclick = e => { if (!open[i]) { e.preventDefault(); kras(i); } }; a.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && !open[i]) { e.preventDefault(); kras(i); } }; main.append(a); return a; });
+function maak(nieuw) {
+  gemaakt = c.w + "x" + c.h; const w = c.w, h = c.h, u = Math.min(w, h), staand = w < h * 0.9, vier = Kit.tile, kol = staand && !vier ? 1 : Math.min(N, w > h * 2 ? 4 : 2), rij = Math.ceil(N / kol), pad = u * 0.05, kop = vier ? u * 0.05 : staand ? h * 0.22 : h * 0.3, gat = u * 0.035, B = (w - 2 * pad - gat * (kol - 1)) / kol, H = (h - kop - pad - gat * (rij - 1)) / rij; vak = CT.map((_, i) => [pad + (i % kol) * (B + gat), kop + Math.floor(i / kol) * (H + gat), B, H]);
+  const d = document.createElement("canvas"); d.width = w; d.height = h; let g = d.getContext("2d"); g.fillStyle = GEEL; g.fillRect(0, 0, w, h); g.fillStyle = ROZE; const mx = w * 0.5, my = h * 0.62; for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2; g.beginPath(); g.moveTo(mx, my); g.arc(mx, my, w + h, a, a + Math.PI / 22); g.fill(); }
+  if (!vier) { g.fillStyle = "#111"; g.textBaseline = "alphabetic"; g.font = `800 100px ${F}`; g.letterSpacing = "-5px"; const t1 = "Altijd prijs", px = Math.min(kop * 0.62, (w - 2 * pad) / g.measureText(t1).width * 100 * 0.98); g.font = `800 ${px}px ${F}`; g.letterSpacing = -px * 0.05 + "px"; g.fillText(t1, pad * 0.9, kop * 0.44 + px * 0.28); g.letterSpacing = "0px"; g.font = `500 ${Math.max(15 * c.dpr, px * 0.14)}px ${F}`; g.fillText("Kras en kom in contact met " + WERK.naam, pad, kop * 0.44 + px * 0.28 + Math.max(30 * c.dpr, px * 0.44)); }
+  const past = (q, s, b, px, st) => { q.font = `${st} ${px}px ${F}`; const z = q.measureText(s).width; return z > b ? px * b / z : px; };
+  vak.forEach(([x, y, b, z], i) => { g.fillStyle = "#fff"; g.beginPath(); g.roundRect(x, y, b, z, u * 0.022); g.fill(); const p1 = past(g, CT[i].titel, b * 0.86, z * 0.4, 800), p2 = past(g, CT[i].tekst, b * 0.86, z * 0.15, 500); g.textAlign = "center"; g.fillStyle = ROOD; g.font = `800 ${p1}px ${F}`; g.fillText(CT[i].titel, x + b / 2, y + z * 0.5); g.fillStyle = "#111"; g.font = `500 ${p2}px ${F}`; g.fillText(CT[i].tekst, x + b / 2, y + z * 0.76); g.textAlign = "left"; Object.assign(links[i].style, { left: x / c.dpr + "px", top: y / c.dpr + "px", width: b / c.dpr + "px", height: z / c.dpr + "px" }); });
+  const e = document.createElement("canvas"); e.width = w; e.height = h; g = e.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, w, h); vak.forEach(([x, y, b, z]) => { g.save(); g.beginPath(); g.roundRect(x + u * 0.008, y + u * 0.008, b - u * 0.016, z - u * 0.016, u * 0.016); g.clip(); g.fillStyle = "#e8e8e8"; g.fillRect(x, y, b, z); const px = u * 0.034; g.font = `700 ${px}px ${F}`; g.fillStyle = "#8a8a8a"; g.translate(x, y); g.rotate(-0.2); const s = g.measureText("kras hier  ").width; for (let q = -2; q < (z + b * 0.3) / (px * 1.7) + 1; q++) for (let k = -1; k < b / s + 2; k++) g.fillText("kras hier", k * s + (q % 2) * s / 2, q * px * 1.7); g.restore(); });
+  [onder, print].forEach(q => q && gl.deleteTexture(q.tex)); onder = texture(d); print = texture(e); mk.width = Math.ceil(w / 2); mk.height = Math.ceil(h / 2); m.fillStyle = "#000"; m.fillRect(0, 0, mk.width, mk.height); m.lineCap = m.lineJoin = "round"; m.strokeStyle = m.fillStyle = "#fff"; if (!nieuw) open.forEach((o, i) => o && m.fillRect(...vak[i].map(q => q / 2))); else { open = CT.map(() => 0); alles = 0; } vers = true; knop.classList.remove("aan"); links.forEach((a, i) => a.classList.toggle("open", !!open[i]));
+}
+function veeg(ax, ay, bx, by) { // één haal met de munt
+  const r = Math.min(c.w, c.h) * (Kit.tile ? 0.075 : 0.05) + 8 * c.dpr; m.lineWidth = r / 2; m.beginPath(); m.moveTo(ax / 2, ay / 2); m.lineTo(bx / 2, by / 2); m.stroke(); m.lineWidth = r * 0.1; for (let k = 0; k < 4; k++) { const q = (Math.random() - 0.5) * r * 0.75, l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l * q, ny = (bx - ax) / l * q; m.beginPath(); m.moveTo((ax + nx) / 2, (ay + ny) / 2); m.lineTo((bx + nx * 1.2) / 2, (by + ny * 1.2) / 2); m.stroke(); } vers = true;
+  const l = Math.hypot(bx - ax, by - ay); if (!Kit.calm && vak.some(([x, y, b, z], i) => open[i] < 1 && bx > x && bx < x + b && by > y && by < y + z)) for (let k = 0; k < Math.min(6, l / 14 / c.dpr); k++) if (snip.length < MAX) snip.push({ x: bx + (Math.random() - 0.5) * r, y: by + (Math.random() - 0.5) * r, vx: (bx - ax) * 8 + (Math.random() - 0.5) * 260 * c.dpr, vy: (by - ay) * 8 - Math.random() * 260 * c.dpr, a: Math.random() * 6, s: Math.random() * 6, va: (Math.random() - 0.5) * 14, g: (4 + Math.random() * 10) * c.dpr });
+}
+function kras(i) { if (open[i]) return; open[i] = 0.01; links[i].classList.add("open"); if (++alles === N) setTimeout(() => alles === N && !Kit.tile && knop.classList.add("aan"), 900); Kit.kick(); }
+knop.onclick = () => { maak(true); Kit.kick(); };
+if (!Kit.tile) { let v = null; const D = () => c.w / innerWidth; addEventListener("pointerdown", e => { if (e.target.closest(".nieuw, main a.open")) return; rust = 0; v = [e.clientX * D(), e.clientY * D()]; veeg(...v, v[0] + 1, v[1]); }); addEventListener("pointermove", e => { if (!v) return; rust = 0; const n = [e.clientX * D(), e.clientY * D()]; veeg(...v, ...n); v = n; }); ["pointerup", "pointercancel", "blur"].forEach(n => addEventListener(n, () => (v = null))); }
+Kit.hint("houd ingedrukt en kras");
+let ap = null; function vanzelf(dt) { // niemand krast: dan maar zelf
+  const i = open.findIndex(o => !o); if (i < 0) return; auto += dt * 0.75; const [x, y, b, z] = vak[i], f = auto % 1.6 / 1.6, p = [x + b * (0.5 + 0.44 * Math.sin(auto * 15)), y + z * (0.06 + 0.9 * f)]; if (ap && Math.hypot(p[0] - ap[0], p[1] - ap[1]) < b * 0.6) veeg(...ap, ...p); ap = p; }
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) maak(!open.length); rust += dt; klok += dt; if (!Kit.calm && (Kit.tile || (rust > 9 && alles === 0) || (rust > 14 && alles < N && rust < 60 && !Kit.pointer.real && auto > 0))) vanzelf(dt); if (alles === N) { schoon += dt; if (Kit.tile && schoon > 3.2) maak(true); } else schoon = 0;
+  open.forEach((o, i) => { if (o > 0 && o < 1) { open[i] = Math.min(1, o + dt * 1.6); m.globalAlpha = Kit.calm ? 1 : 0.07; m.fillRect(...vak[i].map(q => q / 2)); m.globalAlpha = 1; if (open[i] >= 1) m.fillRect(...vak[i].map(q => q / 2)); vers = true; } });
+  if (klok > 0.15) { klok = 0; vak.forEach(([x, y, b, z], i) => { if (open[i]) return; kl.drawImage(mk, x / 2, y / 2, b / 2, z / 2, 0, 0, 24, 16); const p = kl.getImageData(0, 0, 24, 16).data; let n = 0; for (let k = 0; k < 384; k++) n += p[k * 4] > 120; if (n > 384 * 0.52) kras(i); }); }
+  if (vers) { masker = texture(mk, { mip: false, ...(masker ? { tex: masker.tex } : {}) }); vers = false; }
+  const p = Kit.pointer; draw(lot, { onder, masker, print, maat: [c.w, c.h], wijs: [p.x, 1 - p.y], t });
+  snip = snip.filter(q => { q.vy += 1900 * c.dpr * dt; q.vx *= 1 - dt * 1.6; q.vy *= 1 - dt * 1.1; q.x += q.vx * dt; q.y += q.vy * dt; q.a += q.va * dt; q.s += q.va * dt * 1.3; return q.y < c.h + 30; }); if (snip.length) { snip.forEach((q, i) => kb.set([q.x, q.y, q.a, q.s, q.g], i * 5)); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, kb, 0, snip.length * 5); use(stip, { doek: [c.w, c.h] }); gl.bindVertexArray(vao); gl.drawArrays(gl.POINTS, 0, snip.length); gl.bindVertexArray(null); }
+});
+</script>
+</body>
+</html>

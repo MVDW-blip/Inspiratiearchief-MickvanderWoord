@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>spijkerbord</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; }
+  nav { position: fixed; left: 0; top: 0; bottom: 0; padding: 0 0 0 26px; display: flex; flex-direction: column; justify-content: center; pointer-events: none; } nav button { pointer-events: auto; appearance: none; border: 0; background: none; margin: 0; padding: 0 30px 0 0; text-align: left; cursor: pointer; font: 500 min(5.6vh, 4.4vw)/1.16 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.035em; color: #a2a2a2; transition: color 0.15s; } nav button.aan { color: #fff; } nav button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  @media (max-aspect-ratio: 99/100) { nav { top: auto; right: 0; bottom: 24px; padding: 0 22px; display: grid; grid-template-columns: 1fr 1fr; } nav button { font-size: 30px; line-height: 1.35; } }
+  .werk { position: fixed; inset: 0; border: 0; padding: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #000; color: #fff; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; cursor: pointer; } .werk::backdrop { background: #000; }
+  .werk img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .werk div { position: absolute; left: 0; right: 0; bottom: 0; padding: 80px 22px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.8)); } .werk h2 { margin: 0 0 8px; font-size: clamp(44px, 9vw, 120px); line-height: 0.95; letter-spacing: -0.035em; font-weight: 500; } .werk p { margin: 0 0 8px; max-width: 50ch; } .werk a { color: inherit; } .werk button { position: absolute; right: 16px; top: 16px; font: inherit; color: #fff; background: #000; border: 0; padding: 10px 14px; cursor: pointer; }
+  .tegel nav { display: none; }
+</style>
+</head>
+<body>
+<nav aria-label="werk"></nav>
+<dialog class="werk" aria-label="werk"><img alt=""><button>terug</button><div><h2></h2><p></p><a>bekijk</a></div></dialog>
+<script>
+// Een menu: een spijkerbord, met duizenden spelden. Ga over een titel en het werk duwt zich van achteren door de spelden heen. Je kunt er ook zelf met je hand in duwen.
+const { gl, c, program, use, into, texture, pair, draw } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, N = P.length, nav = document.querySelector("nav"), werk = document.querySelector(".werk");
+// hoe ver elke speld uitsteekt staat in een klein beeld: één pixel per speld
+const duw = program(`uniform sampler2D oud, s; uniform vec4 vak; uniform vec3 hand; uniform float asp, beeld, aan, dt, breed; uniform vec2 licht;
+  void main() { float h = texture(oud, uv).r; vec2 w = (uv * 2.0 - 1.0) * vec2(breed, 1.0); vec2 q = (w - vak.xy) / vak.zw; vec2 z = asp > 1.0 ? vec2(min(1.0, 1.25 / asp), 1.0) : vec2(1.0, min(1.0, asp * 1.25)); vec2 r = beeld > 0.5 ? q : q; float in_ = smoothstep(1.0, 0.86, max(abs(r.x), abs(r.y))); vec2 u = r * z * 0.5 + 0.5; vec3 k = textureLod(s, u, 2.8).rgb, kb = textureLod(s, u, 4.5).rgb; float l = dot(k, vec3(0.34, 0.52, 0.14)), lb = dot(kb, vec3(0.34, 0.52, 0.14)); float doel = smoothstep(licht.x, licht.y, l * 0.65 + lb * 0.35) * in_ * aan;
+    float d = length(w - hand.xy) / 0.2; doel = max(doel * (1.0 - 0.0 * d), hand.z * smoothstep(1.0, 0.25, d) * 0.95); float tempo = doel > h ? 9.0 : 4.5; h += (doel - h) * (1.0 - exp(-dt * tempo * (0.65 + 0.7 * hash(floor(uv * 900.0))))); uit = vec4(h, 0, 0, 1); }`);
+const KANT = 7, speld = program(`in vec3 no, w; in float hh; in vec2 veld; flat in float rnd; uniform vec3 oog; out vec4 uit; vec3 kamer(vec3 r) { float y = r.y * 0.5 + 0.5; vec3 k = mix(vec3(0.015, 0.016, 0.02), vec3(0.28, 0.3, 0.34), smoothstep(0.35, 1.0, y)); k += vec3(1.0, 0.97, 0.92) * smoothstep(0.78, 0.9, dot(r, normalize(vec3(-0.75, 0.55, 0.5)))) * 1.5; k += vec3(1.0, 0.45, 0.2) * smoothstep(0.82, 0.95, dot(r, normalize(vec3(0.85, -0.1, 0.45)))) * 0.75; return k; }
+  void main() { vec3 n = normalize(no), v = normalize(oog - w), r = reflect(-v, n); vec3 N = normalize(vec3(-veld * 1.5, 0.6)); float reli = max(0.0, dot(N, normalize(vec3(-0.6, 0.5, 0.62)))), tegen = max(0.0, dot(N, normalize(vec3(0.8, -0.2, 0.3)))); vec3 k = kamer(r) * (0.35 + 0.65 * hh) + vec3(0.16) * max(0.0, n.z); k *= 0.2 + 3.4 * reli * (0.22 + 0.78 * hh); k += vec3(1.0, 0.36, 0.1) * tegen * tegen * 0.9 * hh * max(0.0, n.z); k *= 0.85 + 0.3 * rnd; uit = vec4(k / (1.0 + 0.18 * k), 1); }`,
+  `uniform sampler2D staat; uniform mat4 m; uniform vec2 rooster; uniform float breed, R, H, rond; out vec3 no, w; out float hh; out vec2 veld; flat out float rnd;
+  void main() { int kol = int(rooster.x), i = gl_InstanceID % kol, j = gl_InstanceID / kol; vec2 t = (vec2(i, j) + 0.5) / rooster; ivec2 p = ivec2(i, j), mx = ivec2(rooster) - 1; float h = texelFetch(staat, p, 0).r; veld = vec2(texelFetch(staat, min(p + ivec2(1, 0), mx), 0).r - texelFetch(staat, max(p - ivec2(1, 0), ivec2(0)), 0).r, texelFetch(staat, min(p + ivec2(0, 1), mx), 0).r - texelFetch(staat, max(p - ivec2(0, 1), ivec2(0)), 0).r); hh = h; rnd = fract(sin(float(i) * 12.9 + float(j) * 78.2) * 43758.5); vec2 o = (t * 2.0 - 1.0) * vec2(breed, rond); if (j % 2 == 1) o.x += breed / rooster.x;
+    int q = gl_VertexID / 6, k = gl_VertexID % 6, r = q / ${KANT}, a = q % ${KANT}; if (k == 1 || k > 3) a++; if (k == 2 || k == 3 || k == 5) r++; float g = float(a) / ${KANT}.0 * 6.28319; vec2 pr = r == 0 ? vec2(0.02, 0.5) : r == 1 ? vec2(0.62, 0.36) : r == 2 ? vec2(1.0, -0.08) : r == 3 ? vec2(0.46, -0.5) : vec2(0.4, -0.5); float z = r == 4 ? -0.02 : h * H + R * pr.y; vec2 d = vec2(cos(g), sin(g)); float nz = r == 0 ? 1.0 : r == 1 ? 0.8 : r == 2 ? 0.25 : r == 3 ? -0.2 : 0.0; no = normalize(vec3(d * sqrt(max(0.0, 1.0 - nz * nz)), nz)); w = vec3(o + d * R * pr.x, z); gl_Position = m * vec4(w, 1); }`);
+/* ---------- beelden en menu ---------- */
+const leeg = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })), beelden = [];
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { let van = 0.08, tot = 0.85; try { const d = document.createElement("canvas"); d.width = d.height = 40; const q = d.getContext("2d", { willReadFrequently: true }); q.drawImage(im, 0, 0, 40, 40); const p = q.getImageData(0, 0, 40, 40).data, l = []; for (let k = 0; k < 1600; k++) l.push((p[k * 4] * 0.34 + p[k * 4 + 1] * 0.52 + p[k * 4 + 2] * 0.14) / 255); l.sort((a, b) => a - b); van = l[130]; tot = Math.max(van + 0.12, l[1540]); } catch {} beelden[i] = Object.assign(texture(im), { licht: [van, tot] }); Kit.kick(); }));
+let nu = 0, aan = 1, rust = 9, klok = 0, gemaakt = "", K = 1, J = 1, staat = null, breed = 1, rond = 1, R = 0.01;
+const VER = 4, HOEK = 0.52; function kies(i, zelf) { if (!zelf) rust = 0; if (i === nu) return; nu = i; klok = 0; [...nav.children].forEach((b, k) => b.classList.toggle("aan", k === i)); Kit.kick(); }
+P.forEach((w, i) => { const b = document.createElement("button"); b.textContent = w.titel; b.onmouseenter = b.onfocus = () => kies(i); b.onclick = () => { if (Kit.touch && nu !== i) return kies(i); kies(i); werk.querySelector("img").src = "assets/werk/" + w.beeld; werk.querySelector("h2").textContent = w.titel; werk.querySelector("p").textContent = w.zin; const a = werk.querySelector("a"); a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; } werk.showModal(); }; if (!i) b.className = "aan"; nav.append(b); });
+let tik = -1; nav.addEventListener("pointerdown", e => { tik = e.pointerType !== "mouse" ? nu : -1; }, true); nav.addEventListener("click", e => { if (tik >= 0) { const i = [...nav.children].indexOf(e.target.closest("button")); if (i >= 0 && i !== tik) { e.stopPropagation(); kies(i); } tik = -1; } }, true); // op een telefoon: eerste tik kijkt, tweede tik opent
+werk.onclick = e => { if (!e.target.closest("a")) werk.close(); };
+addEventListener("keydown", e => { if (werk.open) return; if (e.key === "ArrowDown" || e.key === "ArrowUp") { const i = (nu + (e.key === "ArrowDown" ? 1 : N - 1)) % N; nav.children[i].focus(); e.preventDefault(); } });
+function bouw() { gemaakt = c.w + "x" + c.h; const asp = c.w / c.h, f = VER * Math.tan(HOEK / 2) / Math.min(1, asp * 1.18) * 1.2; rond = f; breed = f * asp; const css = Math.max(Kit.tile ? 9 : Kit.touch ? 8.5 : 9.5, Math.sqrt(innerWidth * innerHeight / 10500)); K = Math.ceil(innerWidth * 1.2 / css); J = Math.ceil(innerHeight * 1.2 / css / 0.9); R = breed / K * 0.95; if (staat) staat.free(); staat = pair(K, J, { filter: gl.NEAREST }); }
+let hx = 0, hy = 0, hz = 0, om = 0, op = 0; Kit.hint("ga over een titel — of duw zelf in de spelden"); gl.enable(gl.DEPTH_TEST);
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) bouw(); rust += dt; klok += dt; if (!Kit.calm && rust > 8 && klok > (Kit.tile ? 3 : 4)) kies((nu + 1) % N, true);
+  const asp = c.w / c.h, b = beelden[nu] || leeg, p = Kit.pointer, staand = asp < 1, B = breed / rond; om += ((p.x - 0.5) * (Kit.calm ? 0 : -0.45) + (staand || Kit.tile ? 0 : 0.1) - om) * Math.min(1, dt * 3); op += ((p.y - 0.5) * (Kit.calm ? 0 : 0.45) - op) * Math.min(1, dt * 3);
+  const vak = Kit.tile ? [0, 0, 0.82, 0.82] : staand ? [0, 0.3, B * 0.84, Math.min(0.56, B * 1.05)] : [B * 0.28, 0, Math.min(0.78, B * 0.6), 0.8]; hx = (p.x * 2 - 1) * B * 0.9; hy = (1 - p.y * 2) * 0.9; hz += ((p.real && !nav.matches(":hover") ? 1 : 0) - hz) * Math.min(1, dt * 6); if (Kit.calm) hz = 0; gl.disable(gl.DEPTH_TEST); staat.pass(duw, { oud: staat.read, s: b, vak, hand: [hx, hy, hz], asp: (b.asp || 1) / (vak[2] / vak[3]), beeld: 1, aan, dt: Kit.calm ? 1 : dt, breed: B, licht: b.licht || [0.1, 0.9] }); gl.enable(gl.DEPTH_TEST);
+  const cam = Kit.camera({ om, op, ver: VER, asp, hoek: HOEK }), oog = [Math.sin(om) * -VER, Math.sin(op) * VER, VER * Math.cos(om) * Math.cos(op)]; into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); use(speld, { staat: staat.read, m: cam.m, rooster: [K, J], breed, rond, R, H: rond * 0.46, oog }); gl.drawArraysInstanced(gl.TRIANGLES, 0, KANT * 4 * 6, K * J);
+});
+</script>
+</body>
+</html>
