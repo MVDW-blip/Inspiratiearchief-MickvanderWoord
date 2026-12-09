@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>wildplak</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; } .doek.vast { cursor: grabbing; }
+  .kwast { position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none; display: none; transform-origin: 50% 0; }
+  .kwast .kop { height: 64px; border-radius: 6px 6px 3px 3px; background: linear-gradient(#3a2c1e 0 26%, #c9b48d 26% 32%, #e9dcc0 32%), #ddd;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); position: relative; }
+  .kwast .kop::after { content: ""; position: absolute; left: 0; right: 0; bottom: -10px; height: 14px; opacity: 0.85;
+    background: repeating-linear-gradient(90deg, #efe6cf 0 2px, #cdbb93 2px 3px, #f6efdc 3px 5px); border-radius: 0 0 4px 4px; }
+  .kwast .steel { width: 14px; height: 120vh; margin: 0 auto; background: linear-gradient(90deg, #6b4a2b, #a77a4c 40%, #5b3d22); }
+  .laag { position: fixed; right: 16px; bottom: 16px; z-index: 5; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #b0b0b0; pointer-events: none; }
+  html.tegel .laag { display: none; }
+</style>
+</head>
+<body>
+<div class="kwast" aria-hidden="true"><div class="kop"></div><div class="steel"></div></div>
+<div class="laag" aria-live="polite"></div>
+<script>
+// Een muur waar al jaren overheen geplakt wordt: elke laag affiches is een stuk werk uit werk.js, met hier en daar een snipper uit het archief.
+// Trek aan de bovenste en hij scheurt echt: het papier is een net van punten dat loslaat waar de lijm zwak is en breekt waar het te ver rekt.
+// Is er genoeg weg, dan komt de plakker en gaat er een nieuwe laag overheen. Zo is de straat een archief: elke laag zit er nog.
+const { gl, c, program, use, into, draw, target, texture } = Kit.webgl({ max: 2, depth: true });
+const P = WERK.projecten, ARCH = Kit.archief([]).slice(0, 8), kwast = document.querySelector(".kwast"), bord = document.querySelector(".laag");
+const INKT = [["#ff4fa0", "#111"], ["#ffe14d", "#111"], ["#2b59ff", "#f4f1ea"], ["#18d68f", "#111"], ["#ff7a1a", "#111"], ["#efe9dc", "#111"], ["#161616", "#efe9dc"], ["#e8322b", "#f4f1ea"], ["#b9a6ff", "#111"]];
+const F = (w, px) => `${w} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+const zaad = s => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+const doek = (w, h) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+const werkBeeld = [], archBeeld = [];
+const geladen = Promise.race([Promise.all(P.map((w, i) => Kit.image("werk/" + w.beeld).then(im => (werkBeeld[i] = im)))), new Promise(r => setTimeout(r, 2500))]);
+ARCH.forEach((p, i) => Kit.image(p).then(im => (archBeeld[i] = im)));
+
+/* ---------- affiches tekenen ---------- */
+function vul(g, im, x, y, w, h, filter) {
+  if (!im) return;
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(w / iw, h / ih), sw = w / s, sh = h / s;
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); if (filter) g.filter = filter;
+  g.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h); g.restore();
+}
+const past = (g, t, w, gew, max) => { g.font = F(gew, 100); return Math.min(max, 100 * w / Math.max(1, g.measureText(t).width)); };
+function zin(g, t, x, y, w, px) {
+  g.font = F(500, px); let r = "", yy = y;
+  for (const wd of t.split(" ")) { if (r && g.measureText(r + " " + wd).width > w) { g.fillText(r, x, yy); r = wd; yy += px * 1.25; } else r = r ? r + " " + wd : wd; }
+  if (r) g.fillText(r, x, yy);
+}
+function stippen(g, im, x, y, w, h, kleur) { // het beeld als rasterpunten, zoals uit de zeefdruk
+  if (!im) return;
+  try {
+    const kol = 30, rij = Math.max(4, Math.round(kol * h / w)), k = doek(kol, rij), q = k.getContext("2d"); vul(q, im, 0, 0, kol, rij, "grayscale(1) contrast(1.4)");
+    const d = q.getImageData(0, 0, kol, rij).data, cw = w / kol, ch = h / rij; g.fillStyle = kleur;
+    for (let j = 0; j < rij; j++) for (let i = 0; i < kol; i++) { const l = d[(j * kol + i) * 4] / 255, r = Math.sqrt(1 - l) * Math.min(cw, ch) * 0.62; if (r > 0.4) { g.beginPath(); g.arc(x + (i + 0.5) * cw, y + (j + 0.5) * ch, r, 0, 7); g.fill(); } }
+  } catch { g.globalCompositeOperation = "multiply"; vul(g, im, x, y, w, h, "grayscale(1)"); g.globalCompositeOperation = "source-over"; }
+}
+let volgnr = Math.floor(Math.random() * 50);
+function affiche(g, x, y, w, h, k, r) {
+  const p = P[k % P.length], im = werkBeeld[k % P.length], [bg, ink] = INKT[Math.floor(r() * INKT.length)], m = w * 0.06, soort = Math.floor(r() * 4);
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.fillStyle = bg; g.fillRect(x, y, w, h); g.fillStyle = ink; g.strokeStyle = ink; g.textBaseline = "alphabetic"; g.textAlign = "left";
+  if (soort === 0) { // de titel over de hele breedte, het beeld eronder
+    const T = p.titel.toUpperCase(), s = past(g, T, w - 2 * m, 900, h * 0.28); g.font = F(900, s); g.fillText(T, x + m, y + m + s * 0.76);
+    const by = y + m + s * 0.92, bh = h * 0.5;
+    g.globalCompositeOperation = "multiply"; vul(g, im, x + m, by, w - 2 * m, bh, "grayscale(1) contrast(1.35)"); g.globalCompositeOperation = "source-over";
+    zin(g, p.zin, x + m, by + bh + w * 0.07, (w - 2 * m) * 0.64, w * 0.034);
+    g.fillRect(x + m, y + h - m - w * 0.1, w - 2 * m, Math.max(2, w * 0.006));
+    g.font = F(800, w * 0.06); g.textAlign = "right"; g.fillText(String(2019 + k % 8), x + w - m, y + h - m); g.textAlign = "left";
+  } else if (soort === 1) { // vol beeld, titel staand langs de rand, een rond nummer
+    g.globalCompositeOperation = "multiply"; vul(g, im, x, y, w, h, "grayscale(1) contrast(1.5) brightness(1.15)"); g.globalCompositeOperation = "source-over";
+    g.save(); g.translate(x + m * 0.5, y + h - m); g.rotate(-Math.PI / 2); const s = past(g, p.titel, h - 2 * m, 900, w * 0.45); g.font = F(900, s); g.fillText(p.titel, 0, s * 0.76); g.restore();
+    const R = w * 0.16; g.beginPath(); g.arc(x + w - m - R, y + m + R, R, 0, 7); g.fill();
+    g.fillStyle = bg; g.font = F(800, R * 0.9); g.textAlign = "center"; g.fillText(String(k % P.length + 1).padStart(2, "0"), x + w - m - R, y + m + R * 1.32); g.textAlign = "left";
+    g.fillRect(x + w * 0.4, y + h - m - w * 0.22, w * 0.6 - m, w * 0.22); g.fillStyle = ink; zin(g, p.zin, x + w * 0.43, y + h - m - w * 0.22 + w * 0.065, w * 0.54 - m, w * 0.031);
+  } else if (soort === 2) { // raster: de letters onder elkaar, een vierkant beeld, een blok
+    g.globalAlpha = 0.35; g.lineWidth = 1; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(x + i * w / 4, y); g.lineTo(x + i * w / 4, y + h); g.stroke(); } g.globalAlpha = 1;
+    const L = [...p.titel.toUpperCase()], cel = Math.min((h - 2 * m) / L.length, w * 0.44); g.font = F(900, cel * 1.04);
+    L.forEach((l, i) => g.fillText(l, x + m, y + m + cel * (i + 0.84)));
+    const vs = w * 0.5 - m; g.globalCompositeOperation = "multiply"; vul(g, im, x + w * 0.5, y + m, vs, vs, "grayscale(1) contrast(1.3)"); g.globalCompositeOperation = "source-over";
+    const [bg2] = INKT[(INKT.findIndex(q => q[0] === bg) + 3) % INKT.length]; g.fillStyle = bg2 === bg ? ink : bg2; g.fillRect(x + w * 0.5, y + m + vs + m * 0.5, vs, w * 0.3);
+    g.fillStyle = "#111"; zin(g, p.zin, x + w * 0.5 + m * 0.4, y + m + vs + m * 0.5 + w * 0.06, vs - m * 0.8, w * 0.03);
+    g.fillStyle = ink; g.font = F(800, w * 0.09); g.textAlign = "right"; g.fillText("№" + (k % P.length + 1), x + w - m, y + h - m); g.textAlign = "left";
+  } else { // het beeld in stippen, de titel herhaald
+    stippen(g, im, x + m, y + m, w - 2 * m, h * 0.55, ink);
+    const s = past(g, p.titel, w - 2 * m, 900, h * 0.12); g.font = F(900, s); g.lineWidth = Math.max(1.5, s * 0.03);
+    for (let i = 0; i < 4; i++) { const yy = y + h * 0.55 + m + s * (i + 0.9) * 0.92; if (yy > y + h - m * 0.5) break; i % 2 ? g.strokeText(p.titel, x + m, yy) : g.fillText(p.titel, x + m, yy); }
+  }
+  g.restore();
+}
+// een gat met een rafelige witte rand, zoals papier scheurt
+function gat(g, cx, cy, rx, ry, r) {
+  const N = 72, f1 = r() * 6, f2 = r() * 6, bin = [], uit = [];
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2, b = 1 + 0.22 * Math.sin(a * 3 + f1) + 0.12 * Math.sin(a * 7 + f2) + (r() - 0.5) * 0.1, w = b * (1.025 + r() * 0.07);
+    bin.push([cx + Math.cos(a) * rx * b, cy + Math.sin(a) * ry * b]); uit.push([cx + Math.cos(a) * rx * w, cy + Math.sin(a) * ry * w]);
+  }
+  const pad = q => { g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  g.globalCompositeOperation = "source-atop"; g.fillStyle = "#f2eee4"; pad(uit); g.fill();
+  g.globalCompositeOperation = "destination-out"; pad(bin); g.fill();
+  g.globalCompositeOperation = "source-over";
+}
+
+/* ---------- de muur en zijn lagen ---------- */
+let W = 2, H = 2, S = 1, TW = 2, TH = 2;
+function laag(r) {
+  const t = doek(TW, TH), g = t.getContext("2d"); g.scale(S, S);
+  const pw = Math.min(H / 1.414, W * 0.96), ph = pw * 1.414;
+  for (let y = ph >= H - 1 ? (r() - 0.5) * 0.04 * H : -r() * ph * 0.4; y < H; y += ph + (r() - 0.7) * 5)
+    for (let x = -r() * pw * 0.9; x < W; x += pw + (r() - 0.7) * 5) affiche(g, x, y, pw, ph, volgnr++, r);
+  return t;
+}
+function muur(r) {
+  const u = doek(TW, TH), g = u.getContext("2d"); g.scale(S, S);
+  g.fillStyle = "#5d5a55"; g.fillRect(0, 0, W, H);                                   // beton
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < 0.5 ? "0,0,0" : "255,255,255"},${0.03 + r() * 0.06})`; g.fillRect(r() * W, r() * H, 1 + r() * 3, 1 + r() * 3); }
+  g.strokeStyle = "rgba(0,0,0,.25)"; for (let y = 90; y < H; y += 180) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  for (let l = 0; l < 4; l++) {
+    const t = laag(r), q = t.getContext("2d"); q.setTransform(S, 0, 0, S, 0, 0);
+    if (l === 1 || l === 2) for (let i = 0; i < 3; i++) { // snippers uit het archief
+      const im = archBeeld[(l * 3 + i) % Math.max(1, archBeeld.length)]; if (!im) continue;
+      const bw = Math.min(W, H) * (0.28 + r() * 0.16), bh = bw * 1.3, x = r() * (W - bw), y = r() * (H - bh);
+      q.save(); q.translate(x + bw / 2, y + bh / 2); q.rotate((r() - 0.5) * 0.08); q.fillStyle = "#f3f0e8"; q.fillRect(-bw / 2, -bh / 2, bw, bh);
+      vul(q, im, -bw / 2 + bw * 0.05, -bh / 2 + bw * 0.05, bw * 0.9, bh - bw * 0.2, "contrast(1.1)"); q.fillStyle = "#111"; q.font = F(700, bw * 0.06); q.fillText("archief", -bw / 2 + bw * 0.05, bh / 2 - bw * 0.04); q.restore();
+    }
+    const n = 3 + Math.floor(r() * 4);
+    for (let i = 0; i < n; i++) gat(q, r() * W, H * (0.25 + r() * 0.85), W * (0.05 + r() * 0.17), H * (0.07 + r() * 0.26), r);
+    q.globalCompositeOperation = "source-atop"; q.fillStyle = `rgba(236,228,208,${0.22 - l * 0.05})`; q.fillRect(0, 0, W, H);   // verbleekt door de zon
+    g.drawImage(t, 0, 0, W, H);
+  }
+  return u;
+}
+
+/* ---------- shaders ---------- */
+const RUIS = `
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float ruis(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+  // plooien van het plakken: lange van boven naar beneden, en hier en daar een luchtbel
+  float kreuk(vec2 p, float z) { vec2 q = p / 800.0; float h = (1.0 - abs(ruis(q * vec2(3.0, 16.0) + z) * 2.0 - 1.0)) * 0.6;
+    h += ruis(q * 9.0 + z * 2.0) * 0.35; h += smoothstep(0.6, 0.95, ruis(q * 5.0 + 7.0 + z)) * 0.35; return h; }`;
+const plak = program(`${""}
+  uniform sampler2D s; uniform vec2 maat; uniform float z;
+  float kreuk2(vec2 p) { vec2 q = p / 800.0; float h = (1.0 - abs(ruis(q * vec2(3.0, 16.0) + z) * 2.0 - 1.0)) * 0.6; h += ruis(q * 9.0 + z * 2.0) * 0.35; h += smoothstep(0.6, 0.95, ruis(q * 5.0 + 7.0 + z)) * 0.35; return h; }
+  void main() { vec2 p = vec2(uv.x, 1.0 - uv.y) * maat; float h = kreuk2(p), hx = kreuk2(p + vec2(2.0, 0.0)) - h, hy = kreuk2(p + vec2(0.0, 2.0)) - h;
+    vec3 k = texture(s, uv).rgb * (1.0 + (-hx * 0.7 - hy) * 2.2) * (0.97 + 0.04 * h);
+    uit = vec4(k * (1.0 - 0.25 * smoothstep(0.4, 1.4, length((uv - 0.5) * vec2(1.4, 1.0)))), 1.0); }`);
+const kopie = program(`uniform sampler2D s; void main() { uit = vec4(texture(s, uv).rgb, 1.0); }`);
+const papier = program(`
+  uniform sampler2D s; uniform vec2 maat; uniform float z0, nat, schaduw, veeg, tijd; in vec2 tu; in vec3 n; in float raf, z; out vec4 uit;
+  ${RUIS}
+  void main() {
+    vec2 q = vec2(tu.x, 1.0 - tu.y) * maat;
+    if (q.y > veeg) discard;
+    if (schaduw > 0.5) { uit = vec4(0.0, 0.0, 0.0, clamp(z / 70.0, 0.0, 0.55)); return; }
+    vec3 kl = textureLod(s, tu, 0.0).rgb;                                               // het vel is precies zo groot als het scherm (en na een discard weet de gpu de maat niet meer)
+    float h = kreuk(q, z0), hx = kreuk(q + vec2(2.0, 0.0), z0) - h, hy = kreuk(q + vec2(0.0, 2.0), z0) - h, plat = 1.0 - smoothstep(2.0, 30.0, z);
+    vec3 N = normalize(n); if (!gl_FrontFacing) { N = -N; kl = mix(vec3(0.93, 0.9, 0.83), kl.bgr, 0.12) * (0.9 + 0.1 * ruis(q * 0.08)); }
+    float l = 0.5 + 0.55 * max(dot(N, normalize(vec3(-0.35, -0.55, 0.76))), 0.0);
+    l *= 1.0 + (-hx * 0.7 - hy) * 2.2 * plat * (1.0 + nat * 1.2);
+    float vez = ruis(q * vec2(0.7, 0.3) + 3.0) * 0.6 + ruis(q * 2.1) * 0.4;           // vezels aan de scheurrand
+    if (raf > 0.84 + vez * 0.22) discard;                                               // de scheur is niet recht
+    if (raf > 0.6 + vez * 0.3) kl = vec3(0.95, 0.93, 0.87);
+    float vlek = ruis(q * 0.012 + z0) * 0.6 + ruis(q * 0.05) * 0.4;
+    kl *= mix(1.0, 0.8, nat * smoothstep(0.25, 0.75, vlek));                          // nat plaksel maakt het papier donker
+    float glim = pow(max(0.0, 1.0 - abs(hx * 30.0 + hy * 40.0 - 0.3)), 8.0) * nat * plat * 0.11;
+    float rand = smoothstep(80.0, 0.0, veeg - q.y) * step(veeg, maat.y * 1.2) * 0.25;   // vlak achter de kwast glimt het
+    uit = vec4(kl * l + glim + rand, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 nr; layout(location = 2) in vec2 t; layout(location = 3) in float rf;
+  uniform vec2 maat, schuif; uniform float schaduw; out vec2 tu; out vec3 n; out float raf, z;
+  void main() { tu = t; n = nr; raf = rf; z = a.z; vec2 q = a.xy + schuif * a.z;
+    gl_Position = vec4(q.x / maat.x * 2.0 - 1.0, 1.0 - q.y / maat.y * 2.0, -a.z / 3000.0, 1.0); }`);
+
+/* ---------- het papier als net ---------- */
+let GX, GY, N, X, Y, Z, OX, OY, OZ, RX, RY, LIJM, PEEL, WEG, RAF, HAND;
+let ACT, EA, EB, ER, EK, EL, EC1, EC2, NE, CA, CE, NC, dirty = true, idx = new Uint16Array(0), nIdx = 0;
+const vao = gl.createVertexArray(), bPos = gl.createBuffer(), bNor = gl.createBuffer(), bUv = gl.createBuffer(), bRaf = gl.createBuffer(), bIdx = gl.createBuffer();
+let POS, NOR;
+function net(r) {
+  const cel = Kit.tile ? Math.max(W, H) / 20 : Math.max(W, H) / (Kit.touch ? 40 : 50);
+  GX = Math.max(8, Math.round(W / cel) + 1); GY = Math.max(8, Math.round(H / cel) + 1); N = GX * GY;
+  [X, Y, Z, OX, OY, OZ, RX, RY, PEEL] = Array.from({ length: 9 }, () => new Float32Array(N)); LIJM = new Uint8Array(N); WEG = new Uint8Array(N); RAF = new Float32Array(N); HAND = new Uint8Array(N);
+  const uvs = new Float32Array(N * 2), zwak = (x, y) => Math.sin(x * 0.011 + r() * 0) * 0.5 + Math.sin(y * 0.017 + x * 0.006) * 0.5;
+  const f1 = r() * 9, f2 = r() * 9;
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    const k = j * GX + i, x = i / (GX - 1) * W, y = j / (GY - 1) * H; X[k] = OX[k] = RX[k] = x; Y[k] = OY[k] = RY[k] = y; LIJM[k] = 1;
+    // de lijm is ongelijk gesmeerd: op sommige plekken laat het makkelijk los, op andere breekt eerder het papier
+    const v = 0.5 + 0.5 * Math.sin(x * 0.009 + f1) * Math.sin(y * 0.012 + f2) + (r() - 0.5) * 0.35;
+    PEEL[k] = v > 0.8 ? 99 : 1.015 + Math.max(0, v) * 0.3; /* meestal laat het los; een dikke klodder laat nooit los: daar scheurt het papier en blijft er een snipper hangen */ uvs[k * 2] = i / (GX - 1); uvs[k * 2 + 1] = 1 - j / (GY - 1);
+  }
+  const ea = [], eb = [], ek = [], ec1 = [], ec2 = [], hor = new Int32Array(N).fill(-1), ver = new Int32Array(N).fill(-1);
+  const rand = (a, b, k) => { ea.push(a); eb.push(b); ek.push(k); ec1.push(-1); ec2.push(-1); return ea.length - 1; };
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { const k = j * GX + i;
+    if (i < GX - 1) hor[k] = rand(k, k + 1, 1.45 + r() * 0.35);            // papier heeft een draad: dwars scheurt het makkelijker
+    if (j < GY - 1) ver[k] = rand(k, k + GX, 1.6 + r() * 0.4); }
+  NC = (GX - 1) * (GY - 1); CA = new Uint8Array(NC).fill(1); CE = new Int32Array(NC * 6);
+  for (let j = 0; j < GY - 1; j++) for (let i = 0; i < GX - 1; i++) {
+    const cI = j * (GX - 1) + i, a = j * GX + i, top = hor[a], bot = hor[a + GX], lft = ver[a], rgt = ver[a + 1];
+    const d1 = rand(a, a + GX + 1, 99), d2 = rand(a + 1, a + GX, 99);
+    [top, bot, lft, rgt].forEach(e => (ec1[e] < 0 ? (ec1[e] = cI) : (ec2[e] = cI)));
+    CE.set([top, bot, lft, rgt, d1, d2], cI * 6);
+  }
+  NE = ea.length; ACT = new Int32Array(NE); EA = Int32Array.from(ea); EB = Int32Array.from(eb); EK = Float32Array.from(ek); EC1 = Int32Array.from(ec1); EC2 = Int32Array.from(ec2); EL = new Uint8Array(NE).fill(1);
+  ER = new Float32Array(NE); for (let e = 0; e < NE; e++) ER[e] = Math.hypot(RX[EA[e]] - RX[EB[e]], RY[EA[e]] - RY[EB[e]]);
+  POS = new Float32Array(N * 3); NOR = new Float32Array(N * 3);
+  gl.bindVertexArray(vao);
+  [[bPos, 0, 3], [bNor, 1, 3], [bUv, 2, 2], [bRaf, 3, 1]].forEach(([b, l, n]) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 0, 0); });
+  gl.bindBuffer(gl.ARRAY_BUFFER, bUv); gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.bufferData(gl.ARRAY_BUFFER, POS.byteLength, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bNor); gl.bufferData(gl.ARRAY_BUFFER, NOR.byteLength, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bRaf); gl.bufferData(gl.ARRAY_BUFFER, RAF.byteLength, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
+  gl.bindVertexArray(null);
+  dirty = true;
+}
+function celWeg(cI) {
+  if (!CA[cI]) return; CA[cI] = 0; const o = cI * 6; EL[CE[o + 4]] = EL[CE[o + 5]] = 0;
+  for (let s = 0; s < 4; s++) { const e = CE[o + s], d = EC1[e] === cI ? EC2[e] : EC1[e]; if (d < 0 || !CA[d]) EL[e] = 0; }
+  dirty = true;
+}
+function breek(e) { EL[e] = 0; const a = EC1[e], b = EC2[e]; const kies = a < 0 ? b : b < 0 ? a : Math.random() < 0.5 ? a : b; if (kies >= 0) celWeg(kies); }
+function bouwIndex() {
+  const l = []; RAF.fill(0);
+  for (let j = 0; j < GY - 1; j++) for (let i = 0; i < GX - 1; i++) {
+    const cI = j * (GX - 1) + i, a = j * GX + i, b = a + 1, cc = a + GX, d = cc + 1;
+    if (!CA[cI] || WEG[a] || WEG[b] || WEG[cc] || WEG[d]) { RAF[a] = RAF[b] = RAF[cc] = RAF[d] = 1; continue; }
+    l.push(a, cc, b, b, cc, d);
+  }
+  // de rand van het vel zelf is geen scheur
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { const k = j * GX + i; let dood = 0;
+    for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const ci = i + di, cj = j + dj; if (ci >= 0 && cj >= 0 && ci < GX - 1 && cj < GY - 1) { const cI = cj * (GX - 1) + ci; if (!CA[cI] || WEG[cj * GX + ci] || WEG[cj * GX + ci + 1] || WEG[(cj + 1) * GX + ci] || WEG[(cj + 1) * GX + ci + 1]) dood = 1; } }
+    RAF[k] = dood; }
+  idx = Uint16Array.from(l); nIdx = idx.length;
+  gl.bindVertexArray(vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.DYNAMIC_DRAW); gl.bindVertexArray(null);
+  dirty = false;
+}
+
+/* ---------- natuurkunde ---------- */
+const hand = { aan: false, x: 0, y: 0, tx: 0, ty: 0, sx: 0, sy: 0, lijst: [], dx: [], dy: [], los: 0 };
+function grijp(px, py) {
+  const R = Math.max(W, H) / (GX - 1) * 2.1; hand.lijst = []; hand.dx = []; hand.dy = [];
+  for (let k = 0; k < N; k++) if (!WEG[k] && Math.hypot(X[k] - px, Y[k] - py) < R) { hand.lijst.push(k); hand.dx.push(X[k] - px); hand.dy.push(Y[k] - py); }
+  if (!hand.lijst.length) return false;
+  hand.lijst.forEach(k => { LIJM[k] = 0; HAND[k] = 1; });
+  Object.assign(hand, { aan: true, x: px, y: py, tx: px, ty: py, sx: px, sy: py }); c.el.classList.add("vast"); return true;
+}
+function laat() { hand.lijst.forEach(k => (HAND[k] = 0)); hand.lijst = []; hand.aan = false; hand.los = 0; c.el.classList.remove("vast"); }
+function stap(h) {
+  const g = 900, curl = 220, damp = 0.992;
+  if (hand.aan) { const k = 1 - Math.exp(-h * 9); hand.x += (hand.tx - hand.x) * k; hand.y += (hand.ty - hand.y) * k; }
+  const hz = Math.min(110, 14 + Math.hypot(hand.x - hand.sx, hand.y - hand.sy) * 0.3);
+  for (let k = 0; k < N; k++) {
+    if (LIJM[k] || WEG[k] || HAND[k]) continue;
+    const vx = (X[k] - OX[k]) * damp, vy = (Y[k] - OY[k]) * damp, vz = (Z[k] - OZ[k]) * damp;
+    OX[k] = X[k]; OY[k] = Y[k]; OZ[k] = Z[k];
+    X[k] += vx; Y[k] += vy + g * h * h; Z[k] += vz + (Z[k] < 70 ? curl : 0) * h * h;
+    if (Z[k] < 0) { Z[k] = 0; X[k] -= vx * 0.5; Y[k] -= vy * 0.3; }                                // tegen de muur: nat plaksel remt
+    if (Y[k] > H + 400) WEG[k] = 1, dirty = true;
+  }
+  hand.lijst.forEach((k, i) => { OX[k] = X[k]; OY[k] = Y[k]; OZ[k] = Z[k]; X[k] = hand.x + hand.dx[i]; Y[k] = hand.y + hand.dy[i]; Z[k] = hz; });
+  // alleen de randen met een los punt doen mee, maar dan wel vaak: zo blijft papier papier en geen elastiek
+  let na = 0; for (let e = 0; e < NE; e++) { if (!EL[e]) continue; const a = EA[e], b = EB[e]; if ((LIJM[a] || HAND[a] || WEG[a]) && (LIJM[b] || HAND[b] || WEG[b])) continue; ACT[na++] = e; }
+  for (let it = 0; it < 16; it++) for (let q = 0; q < na; q++) {
+    const e = ACT[q], a = EA[e], b = EB[e], va = LIJM[a] || HAND[a] || WEG[a], vb = LIJM[b] || HAND[b] || WEG[b];
+    const dx = X[b] - X[a], dy = Y[b] - Y[a], dz = Z[b] - Z[a], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4, f = (d - ER[e]) / d;
+    const wa = va ? 0 : vb ? 1 : 0.5, wb = vb ? 0 : va ? 1 : 0.5;
+    X[a] += dx * f * wa; Y[a] += dy * f * wa; Z[a] += dz * f * wa; X[b] -= dx * f * wb; Y[b] -= dy * f * wb; Z[b] -= dz * f * wb;
+  }
+  // eerst laat de lijm los waar hij zwak is, pas daarna scheurt het papier zelf
+  let los = 0;
+  for (let e = 0; e < NE; e++) {
+    if (!EL[e]) continue; const a = EA[e], b = EB[e]; if (WEG[a] || WEG[b]) { EL[e] = 0; continue; }
+    if (LIJM[a] === LIJM[b]) continue; const v = LIJM[a] ? a : b;
+    if (Math.hypot(X[b] - X[a], Y[b] - Y[a], Z[b] - Z[a]) / ER[e] > PEEL[v]) { LIJM[v] = 0; OX[v] = X[v]; OY[v] = Y[v]; OZ[v] = Z[v]; los++; }
+  }
+  if (los) return;
+  for (let e = 0; e < NE; e++) {
+    if (!EL[e] || EK[e] > 50) continue; const a = EA[e], b = EB[e]; if (LIJM[a] && LIJM[b]) continue;
+    if (Math.hypot(X[b] - X[a], Y[b] - Y[a], Z[b] - Z[a]) / ER[e] > EK[e] * (HAND[a] || HAND[b] ? 1.7 : 1)) breek(e);   // tussen je vingers scheurt het niet
+  }
+}
+function normalen() {
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    const k = j * GX + i, l = i > 0 ? k - 1 : k, r = i < GX - 1 ? k + 1 : k, u = j > 0 ? k - GX : k, d = j < GY - 1 ? k + GX : k;
+    const ax = X[r] - X[l], ay = Y[r] - Y[l], az = Z[r] - Z[l], bx = X[d] - X[u], by = Y[d] - Y[u], bz = Z[d] - Z[u];
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const m = Math.hypot(nx, ny, nz) || 1;
+    NOR[k * 3] = nx / m; NOR[k * 3 + 1] = ny / m; NOR[k * 3 + 2] = nz / m; POS[k * 3] = X[k]; POS[k * 3 + 1] = Y[k]; POS[k * 3 + 2] = Z[k];
+  }
+}
+
+/* ---------- tekenen ---------- */
+let A = null, B = null, onder = null, poster = null, z0 = 0, nat = 0.3, veeg = 1e9, laagNr = 5, stand = "rust", st = 0, bovenK = 0, klaar = false;
+function papierTekenen(doel, diepte) {
+  if (dirty) bouwIndex();
+  normalen();
+  gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, POS);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bNor); gl.bufferSubData(gl.ARRAY_BUFFER, 0, NOR);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bRaf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, RAF);
+  into(doel); gl.bindVertexArray(vao);
+  const u = { s: poster, maat: [W, H], z0, nat, veeg, tijd: 0 };
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  use(papier, { ...u, schaduw: 1, schuif: [0.45, 0.7] }); gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+  gl.disable(gl.BLEND); if (diepte) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.clear(gl.DEPTH_BUFFER_BIT); }
+  use(papier, { ...u, schaduw: 0, schuif: [0, 0] }); gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+  gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(null);
+}
+function nieuweBovenste(r) { const t = laag(r); bovenK = (volgnr - 1) % P.length; poster = texture(t, { tex: poster ? poster.tex : undefined }); net(r); z0 = r() * 50; }
+function zeg() { bord.textContent = `laag ${laagNr} · ${P[bovenK].titel}`; }
+function bouw() {
+  W = innerWidth; H = innerHeight; S = Math.min(Kit.tile ? 1 : c.dpr, 2048 / Math.max(W, H)); TW = Math.round(W * S); TH = Math.round(H * S);
+  const r = zaad(Math.floor(Math.random() * 1e9));
+  [A, B].forEach(x => x && x.free()); A = target(TW, TH); B = target(TW, TH); onder = A;
+  const m = texture(muur(r), { mip: false }); draw(plak, { s: m, maat: [W, H], z: r() * 40 }, A); gl.deleteTexture(m.tex);
+  nieuweBovenste(r); nat = 0.25; veeg = 1e9; stand = "rust"; kwast.style.display = "none"; klaar = true; zeg(); Kit.kick();
+}
+function bak() { const nieuw = onder === A ? B : A; draw(kopie, { s: onder }, nieuw); papierTekenen(nieuw, false); onder = nieuw; }
+function plakker() {
+  if (stand !== "rust" || !klaar) return; laat(); bak(); laagNr++;
+  nieuweBovenste(zaad(Math.floor(Math.random() * 1e9))); nat = 1; veeg = -10; zeg();
+  if (Kit.calm) { veeg = 1e9; return; }
+  stand = "komt"; st = 0; kwast.style.display = "block"; Kit.kick();
+}
+function kwastStand(x, y, hoek) { const b = Math.min(W * 0.62, 460); kwast.style.width = b + "px"; kwast.style.transform = `translate(${x - b / 2}px, ${y - 20}px) rotate(${hoek}deg)`; }
+
+/* ---------- handen ---------- */
+let rust = 0, auto = null, autoWacht = 2;
+c.el.addEventListener("pointerdown", e => { if (stand !== "rust" || !klaar || e.button > 0) return; auto = null; laat(); if (grijp(e.clientX, e.clientY)) { rust = 0; c.el.setPointerCapture(e.pointerId); } });
+c.el.addEventListener("pointermove", e => { if (hand.aan && !auto) { hand.tx = e.clientX; hand.ty = e.clientY; rust = 0; } });
+["pointerup", "pointercancel"].forEach(n => c.el.addEventListener(n, () => { if (!auto) laat(); }));
+Kit.hint("sleep aan de bovenste affiche om hem eraf te scheuren — is er genoeg weg, dan komt de plakker");
+Kit.knop("plakken", plakker);
+addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { plakker(); e.preventDefault(); } });
+let maatKlok = 0; addEventListener("resize", () => { clearTimeout(maatKlok); maatKlok = setTimeout(() => { if (innerWidth !== W || innerHeight !== H) bouw(); }, 300); });
+geladen.then(bouw);
+
+function zelf(dt) { // als niemand iets doet scheurt er vanzelf iemand aan
+  if (!auto) {
+    if (Kit.calm || stand !== "rust" || hand.aan || (autoWacht -= dt) > 0 || (!Kit.tile && rust < 9)) return;
+    let k = -1; for (let n = 0; n < 40 && k < 0; n++) { const q = Math.floor(Math.random() * N); if (!WEG[q] && LIJM[q] && Y[q] > H * 0.3) k = q; }
+    if (k < 0) return; laat(); if (!grijp(X[k], Y[k])) return;
+    const hoek = -Math.PI / 2 + (Math.random() - 0.5) * 1.6; auto = { t: 0, x: X[k], y: Y[k], dx: Math.cos(hoek), dy: Math.sin(hoek), d: Math.min(W, H) * (0.35 + Math.random() * 0.35) };
+  }
+  auto.t += dt; const f = Math.min(1, auto.t / 1.6), e = f * f * (3 - 2 * f);
+  hand.tx = auto.x + auto.dx * auto.d * e + Math.sin(auto.t * 4) * 6; hand.ty = auto.y + auto.dy * auto.d * e;
+  if (auto.t > 1.8) { laat(); auto = null; autoWacht = Kit.tile ? 1.2 : 2.5; }
+}
+
+Kit.loop((t, dt) => {
+  if (!klaar) return;
+  rust += dt; zelf(dt);
+  if (stand === "rust") {
+    const n = Math.max(1, Math.min(2, Math.round(dt * 120))); for (let i = 0; i < n; i++) stap(dt / n);
+    let vast = 0, dood = 0; for (let k = 0; k < N; k++) vast += LIJM[k]; for (let k = 0; k < NC; k++) dood += 1 - CA[k];
+    if (!hand.aan && (vast / N < 0.5 || dood / NC > 0.22)) { if ((hand.los += dt) > (Kit.tile ? 0.8 : 1.6)) plakker(); } else hand.los = 0;
+  } else {
+    st += dt; const b = Math.min(W * 0.62, 460);
+    if (stand === "komt") { const f = Math.min(1, st / 0.7), e = 1 - (1 - f) ** 3; kwastStand(W * 0.3, H * (1.1 - e * 1.13), -6 + e * 4); if (f >= 1) { stand = "veeg"; st = 0; } }
+    else if (stand === "veeg") { const f = Math.min(1, st / (Kit.tile ? 1.6 : 2.4)), y = -H * 0.03 + f * H * 1.08; veeg = y + 10;
+      kwastStand(W / 2 + Math.sin(f * Math.PI * 5) * (W - b) * 0.42, y, Math.sin(f * Math.PI * 5 + 1) * 4); if (f >= 1) { stand = "weg"; st = 0; veeg = 1e9; } }
+    else { const f = Math.min(1, st / 0.5); kwastStand(W / 2, H * (1.05 + f * 0.3), 0); if (f >= 1) { stand = "rust"; kwast.style.display = "none"; rust = 0; autoWacht = 2; } }
+  }
+  nat = Math.max(0, nat - dt / 28);
+  draw(kopie, { s: onder });
+  papierTekenen(null, true);
+});
+</script>
+</body>
+</html>

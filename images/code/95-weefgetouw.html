@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>weefgetouw</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .doek { cursor: crosshair; }
+  .label { position: fixed; right: 16px; bottom: 16px; z-index: 5; max-width: 52vw; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #a0a0a0;
+    font: 10px/1.4 "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0.04em; text-align: right; pointer-events: none; }
+  html.tegel .label { display: none; }
+</style>
+</head>
+<body>
+<div class="label" aria-live="polite"></div>
+<script>
+// Een jacquard-weefgetouw: twee beelden uit het archief worden één doek. De schering (verticaal) is geverfd met het ene beeld, de inslag met het andere,
+// zoals bij ikat, waar het patroon al in de draad zit voor er geweven wordt. Per kruising beslist het beeld welke draad boven ligt. Elk werk is geweven uit twee andere.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 });
+const label = document.querySelector(".label");
+const prog = program(`
+  uniform sampler2D A, B; uniform vec2 doek, P, D, G; uniform float pitch, x0, y0, N, M, fell, sx, dir, val, komt, lodA, lodB, aspA, aspB, lens, R, Z, t;
+  vec3 kleurA(float i, float y) { vec2 s = cover(vec2((i + 0.5) / N, y / M), N / M, aspA); return textureLod(A, s, lodA).rgb; }
+  vec3 kleurB(float j, float i) { vec2 s = cover(vec2(i / N, (j + 0.5) / M), N / M, aspB); return textureLod(B, s, lodB).rgb; }
+  float lum(vec3 k) { return dot(k, vec3(0.299, 0.587, 0.114)); }
+  // licht op een ronde, gedraaide draad: n is de plek over de breedte (-1 tot 1), helling langs de draad, streep voor de twist
+  vec3 draad(vec3 k, float n, float helling, float streep, float schaduw) {
+    vec3 N3 = normalize(vec3(n, helling, sqrt(max(1.0 - n * n, 0.0)) + 0.15));
+    float d = max(dot(N3, normalize(vec3(-0.45, 0.55, 0.75))), 0.0);
+    float glans = exp(-n * n * 9.0) * 0.16;
+    vec3 uitk = k * (0.28 + 0.85 * d) * (0.86 + 0.14 * streep) + glans * (0.6 + 0.4 * k);
+    return uitk * schaduw;
+  }
+  void main() {
+    vec2 q = gl_FragCoord.xy;
+    // het vergrootglas en het trekken aan het doek
+    float dl = length(q - P), inL = smoothstep(R, R * 0.86, dl) * lens;
+    q = mix(q, P + (q - P) / Z, inL);
+    q -= D * exp(-dot(q - G, q - G) / (R * R * 1.6));
+    vec3 achter = vec3(0.025, 0.022, 0.02);
+    vec3 k = achter;
+    float cx = (q.x - x0) / pitch;
+    float ww = 0.42;
+    if (cx >= 0.0 && cx < N) {
+      float i = floor(cx), fx = fract(cx), h = hash(vec2(i, 3.7));
+      // de schering valt weg (val) of zakt erin (komt): elke draad op zijn eigen moment
+      float dy = val > 0.0 ? pow(max(val * 1.7 - h * 0.7, 0.0), 2.0) * doek.y * 1.4 : -pow(max((1.0 - komt) * 1.6 - h * 0.6, 0.0), 2.0) * doek.y * 1.2;
+      float yw = q.y + dy;                        // waar je op de draad zit
+      float cyw = (yw - y0) / pitch;
+      bool wbody = abs(fx - 0.5) < ww && yw >= y0 - pitch * 2.0 && yw < doek.y + 4.0 * pitch;
+      float cy = (q.y - y0) / pitch, j = floor(cy), fy = fract(cy);
+      bool geweven = cy >= 0.0 && j < floor(fell) && val <= 0.0 && komt >= 1.0;
+      bool bezig = cy >= 0.0 && j == floor(fell) && val <= 0.0 && komt >= 1.0 && (dir > 0.0 ? cx < sx : cx > sx);
+      bool inslag = (geweven || bezig) && abs(fy - 0.5) < ww;
+      float jitter = (hash(vec2(i, 9.1)) - 0.5) * 1.6;       // ikat: de verf loopt een beetje uit langs de draad
+      vec3 cA = kleurA(i, cyw + jitter), cB = kleurB(j, cx + (hash(vec2(j, 2.3)) - 0.5) * 1.2);
+      float tw = (mod(i + j, 4.0) + 0.5) / 4.0;               // keper: de schuine ribbels
+      float m = clamp(0.5 + (lum(kleurA(i, j + 0.5)) - lum(kleurB(j, i + 0.5))) * 1.8, 0.07, 0.93);
+      bool boven = m > tw;                                     // ligt de schering hier boven?
+      float nw = (fx - 0.5) / ww, nf = (fy - 0.5) / ww;
+      float rw = 0.5 + 0.5 * sin((fract(cyw) * 6.0 + nw * 1.7 + h * 6.0) * 3.14159), rf = 0.5 + 0.5 * sin((fract(cx) * 6.0 - nf * 1.7 + j * 1.3) * 3.14159);
+      float pluis = (hash(floor(q * 0.9)) - 0.5) * 0.06;
+      if (wbody && inslag) {
+        if (boven) k = draad(cA, nw, -(fy - 0.5) * 1.4, rw, 1.0);
+        else k = draad(cB, nf, (fx - 0.5) * 1.4, rf, 1.0);
+      } else if (wbody) {
+        float sch = geweven ? 0.75 : 0.92;                      // tussen twee inslagen ligt de schering in de schaduw; nog niet geweven: strak gespannen
+        k = draad(cA, nw, 0.0, rw, sch);
+      } else if (inslag) {
+        k = draad(cB, nf, 0.0, rf, 0.62);
+      } else if (geweven) k = achter * 0.6;
+      k += pluis * step(0.04, lum(k));
+    }
+    // de lat (riet) net boven de rand van het doek en de schietspoel
+    if (val <= 0.0 && komt >= 1.0 && fell < M) {
+      float ry = y0 + (fell + 1.25) * pitch;
+      float in1 = step(x0 - pitch * 4.0, q.x) * step(q.x, x0 + N * pitch + pitch * 4.0);
+      float bar = smoothstep(pitch * 0.55, 0.0, abs(q.y - ry)) * in1;
+      vec3 metaal = mix(vec3(0.35, 0.36, 0.38), vec3(0.85, 0.86, 0.88), 0.5 + 0.5 * (q.y - ry) / (pitch * 0.55));
+      k = mix(k, metaal, bar * 0.9);
+      float sy = y0 + (floor(fell) + 0.5) * pitch, sxp = x0 + sx * pitch;
+      float L = max(doek.x, doek.y) * 0.045 + pitch * 3.0, H = L * 0.2;
+      vec2 l = vec2((q.x - sxp) / L, (q.y - sy) / H);
+      float rand = H * pow(max(1.0 - pow(abs(l.x), 2.2), 0.0), 0.7);
+      if (abs(l.x) < 1.0 && abs(q.y - sy) < rand) {
+        float nn = (q.y - sy) / max(rand, 1.0);
+        vec3 hout = mix(vec3(0.42, 0.24, 0.1), vec3(0.7, 0.45, 0.22), 0.5 + 0.5 * sin(l.x * 40.0 + sin(l.y * 5.0) * 2.0));
+        hout *= 0.55 + 0.6 * sqrt(max(1.0 - nn * nn, 0.0)) * (0.8 - 0.3 * nn);
+        if (abs(l.x) > 0.8) hout = vec3(0.75) * (0.6 + 0.5 * (1.0 - abs(nn)));                       // metalen punten
+        if (abs(l.x) < 0.32 && abs(nn) < 0.45) hout = kleurB(floor(fell), floor(sx)) * (0.6 + 0.4 * sin(l.x * 90.0) * 0.5 + 0.2); // het klosje met garen
+        k = hout;
+      }
+    }
+    // de rand van het vergrootglas
+    k += vec3(0.9) * smoothstep(2.0, 0.0, abs(length(gl_FragCoord.xy - P) - R)) * lens * 0.5;
+    k *= 1.0 - 0.35 * pow(length(uv - 0.5) * 1.3, 2.0);
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- beelden ---------- */
+const lijst = Kit.archief(["raam.jpg", "gezicht.jpg", "koplamp.jpg", "lamp.jpg", "masker.jpg", "achterlicht.jpg"]), klaar = {};
+const laad = i => (klaar[i % lijst.length] = klaar[i % lijst.length] || Kit.image(lijst[i % lijst.length]).then(im => texture(im)));
+const naam = p => { let s = decodeURIComponent(p.split("/").pop()).replace(/\.[a-z0-9]+$/i, ""); if (/^[0-9a-f_-]{16,}$/i.test(s) || /^download/i.test(s)) s = "zonder naam"; return s.length > 34 ? s.slice(0, 32) + "…" : s; };
+let paar = 0, tA = null, tB = null;
+async function neem(i) { const [a, b] = await Promise.all([laad(i * 2), laad(i * 2 + 1)]); laad(i * 2 + 2); laad(i * 2 + 3); return [a, b]; }
+
+/* ---------- het weven ---------- */
+let fase = "laden", fell = 0, val = 0, komt = 0, wacht = 0, rust = 0, lensA = 0;
+let D = [0, 0], V = [0, 0], G = [0, 0], grab = null;
+const zeg = () => { label.textContent = `schering: ${naam(lijst[(paar * 2) % lijst.length])} · inslag: ${naam(lijst[(paar * 2 + 1) % lijst.length])}`; };
+neem(0).then(([a, b]) => { tA = a; tB = b; zeg(); fase = "komen"; komt = 0; if (Kit.calm) { komt = 1; fase = "vol"; fell = 1e9; } Kit.kick(); });
+function uithalen() { if (fase === "weven" || fase === "vol") { fase = "uithalen"; if (Kit.calm) volgende(); } Kit.kick(); }
+async function volgende() {
+  fase = "vallen"; val = 0; fell = 0;
+  const p = paar + 1, [a, b] = await neem(p);
+  const wachten = () => (fase === "vallen" && val < 1 && !Kit.calm ? new Promise(r => setTimeout(r, 60)).then(wachten) : null);
+  await wachten();
+  paar = p; tA = a; tB = b; zeg(); val = 0; komt = Kit.calm ? 1 : 0; fase = Kit.calm ? "vol" : "komen"; if (Kit.calm) fell = 1e9; Kit.kick();
+}
+Kit.onTap(uithalen);
+Kit.knop("uithalen en opnieuw", uithalen);
+Kit.hint("beweeg over het doek om de draden te zien — sleep om eraan te trekken — klik om het uit te halen en een nieuw paar te weven");
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { uithalen(); e.preventDefault(); } });
+c.el.addEventListener("pointerdown", e => { grab = [e.clientX * c.dpr, (innerHeight - e.clientY) * c.dpr]; G = grab.slice(); rust = 0; });
+addEventListener("pointerup", () => { grab = null; });
+addEventListener("pointercancel", () => { grab = null; });
+
+Kit.loop((t, dt) => {
+  const W = c.w, H = c.h, p = Kit.pointer, staand = H > W;
+  // het doek: een marge rondom, onderaan iets meer (daar zit de doekboom)
+  const N = Kit.tile ? 56 : Math.round(Math.min(170, Math.max(60, W / c.dpr / 7.5)));
+  const m = Math.min(W, H) * (Kit.tile ? 0.06 : 0.08), pitch = (W - 2 * m) / N, y0 = m * (staand ? 1.6 : 1.1), M = Math.floor((H - y0 - m * 0.4) / pitch);
+  rust += dt;
+  if (tA && tB) {
+    if (fase === "komen") { komt = Math.min(1, komt + dt / 1.1); if (komt >= 1) { fase = "weven"; fell = 0; } }
+    else if (fase === "weven") { fell += dt * (Kit.tile ? 26 : staand ? 14 : 12); if (fell >= M) { fell = M; fase = "vol"; wacht = 0; } }
+    else if (fase === "vol") { wacht += dt; if ((Kit.tile && wacht > 2.2) || (!Kit.tile && wacht > 9 && rust > 9)) uithalen(); fell = Math.min(fell, M); }
+    else if (fase === "uithalen") { fell -= dt * (Kit.tile ? 90 : 60); if (fell <= 0) { fell = 0; volgende(); } }
+    else if (fase === "vallen") { val = Math.min(1, val + dt / 1.2); }
+  }
+  // het schietspoeltje gaat heen en weer, elke rij de andere kant op
+  const rij = Math.floor(fell), f = fell - rij, dir = rij % 2 ? -1 : 1, sx = dir > 0 ? -2 + f * (N + 4) : N + 2 - f * (N + 4);
+  // trekken: een veer die terugspringt
+  const P = [p.x * W, (1 - p.y) * H];
+  const T = grab ? [Math.max(-W * 0.2, Math.min(W * 0.2, P[0] - G[0])) * 0.7, Math.max(-H * 0.2, Math.min(H * 0.2, P[1] - G[1])) * 0.7] : [0, 0];
+  for (let a = 0; a < 2; a++) { V[a] += ((T[a] - D[a]) * 60 - V[a] * 7) * dt; D[a] += V[a] * dt; }
+  if (grab) rust = 0;
+  const wilLens = !grab && (p.real ? !Kit.touch : !Kit.calm) ? 1 : 0;
+  lensA += (wilLens - lensA) * (1 - Math.exp(-dt * 6));
+  const R = Math.min(W, H) * (Kit.tile ? 0.2 : 0.15);
+  draw(prog, { A: tA || leeg, B: tB || leeg, doek: [W, H], P, D, G, pitch, x0: m, y0, N, M, fell: fase === "vallen" || fase === "komen" ? 0 : fell, sx, dir, val: fase === "vallen" ? val : 0, komt: fase === "komen" ? komt : fase === "laden" ? 0 : 1,
+    lodA: Math.max(0, Math.log2(((tA || leeg).w || 2) / N) - 0.5), lodB: Math.max(0, Math.log2(((tB || leeg).w || 2) / N) - 0.5), aspA: (tA || leeg).asp || 1, aspB: (tB || leeg).asp || 1, lens: lensA, R, Z: 3.4, t });
+});
+const leeg = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })); leeg.asp = 1;
+</script>
+</body>
+</html>

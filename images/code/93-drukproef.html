@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>drukproef</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .vel { position: fixed; pointer-events: none; mix-blend-mode: multiply; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .laag { position: absolute; inset: 0; will-change: transform; }
+  .kop { position: absolute; margin: 0; font-weight: 800; line-height: 0.86; letter-spacing: -0.045em; color: #ff48b0; white-space: nowrap; }
+  .zin { position: absolute; margin: 0; color: #0078bf; font-weight: 500; line-height: 1.25; }
+  .colofon { position: absolute; margin: 0; color: #0078bf; font: 400 10px/1.55 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.04em; white-space: pre; }
+  .colofon a { color: inherit; pointer-events: auto; }
+  html.tegel .zin, html.tegel .colofon { display: none; }
+</style>
+</head>
+<body>
+<div class="vel" aria-live="polite">
+  <div class="laag roze"><h1 class="kop"></h1></div>
+  <div class="laag blauw"><p class="zin"></p><p class="colofon"></p></div>
+</div>
+<script>
+// Een projectpagina als risodruk: het beeld wordt gescheiden in drie steunkleuren, elk met zijn eigen raster onder zijn eigen hoek.
+// Beweeg je snel, dan schuiven de platen uit register, elk met zijn eigen traagheid. Misregistratie is de hand van de machine.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten;
+const vel = document.querySelector(".vel"), kop = vel.querySelector(".kop"), zin = vel.querySelector(".zin"), colofon = vel.querySelector(".colofon");
+const lagen = [vel.querySelector(".roze"), vel.querySelector(".blauw")];
+
+/* ---------- de inkten en de scheiding ---------- */
+// doorlaat van elke inkt (rood, groen, blauw): fluorroze, blauw, geel
+const INKT = [[0.99, 0.30, 0.66], [0.05, 0.47, 0.76], [1.0, 0.9, 0.06]], NAAM = ["fluorroze", "blauw", "geel"], HOEK = [15, 75, 0];
+const PAPIER = [0.955, 0.94, 0.9];
+// in dichtheid (−log doorlaat) tellen inkten op: los per beeldpunt op hoeveel van elke inkt er nodig is
+const D = INKT.map(t => t.map(v => -Math.log(Math.max(v, 0.04))));
+const inv = (() => { // 3 × 3 omkeren; kolommen zijn de inkten
+  const m = [[D[0][0], D[1][0], D[2][0]], [D[0][1], D[1][1], D[2][1]], [D[0][2], D[1][2], D[2][2]]];
+  const [a, b, cc] = m[0], [d, e, f] = m[1], [g, h, i] = m[2], det = a * (e * i - f * h) - b * (d * i - f * g) + cc * (d * h - e * g);
+  return [[(e * i - f * h) / det, (cc * h - b * i) / det, (b * f - cc * e) / det], [(f * g - d * i) / det, (a * i - cc * g) / det, (cc * d - a * f) / det], [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]];
+})();
+
+const prog = program(`
+  uniform sampler2D oud, nieuw; uniform float aOud, aNieuw, cel, dpr, t, rol;
+  uniform vec2 doek; uniform vec4 vel, beeld;
+  uniform vec2 off[3]; uniform float draai[3], lijn[3], hoek[3];
+  uniform vec3 i0, i1, i2, m0, m1, m2, papier;
+  vec3 inkt(int i) { return i == 0 ? i0 : i == 1 ? i1 : i2; }
+  float dekking(int i, vec2 p) {
+    vec2 m = beeld.xy + beeld.zw * 0.5, q = p - m;
+    float s = sin(draai[i]), co = cos(draai[i]);
+    q = mat2(co, -s, s, co) * q + m - off[i];
+    vec2 u = (q - beeld.xy) / beeld.zw;
+    if (any(lessThan(u, vec2(0.0))) || any(greaterThan(u, vec2(1.0)))) return 0.0;
+    bool isNieuw = q.y < lijn[i];
+    vec2 w = cover(vec2(u.x, 1.0 - u.y), beeld.z / beeld.w, isNieuw ? aNieuw : aOud);
+    vec3 k = isNieuw ? texture(nieuw, w, 1.2).rgb : texture(oud, w, 1.2).rgb;
+    vec3 d = -log(max(k / papier, vec3(0.03)));
+    vec3 c = vec3(dot(m0, d), dot(m1, d), dot(m2, d));
+    float v = clamp(i == 0 ? c.x : i == 1 ? c.y : c.z, 0.0, 1.0);
+    v = pow(v, 0.85) * 1.05;
+    // de riso: inkt die niet overal even goed pakt, strepen in de looprichting, vezels die wit blijven
+    float korrel = 0.78 + 0.32 * ruis(q * 0.55 + float(i) * 17.0) + 0.12 * (ruis(q * 2.3 + float(i) * 5.0) - 0.5);
+    korrel *= 0.9 + 0.12 * ruis(vec2(q.x * 0.015 + float(i) * 3.0, q.y * 0.9));
+    v *= korrel;
+    // het raster: een punt per cel, onder de hoek van deze plaat
+    float a = radians(hoek[i]), sa = sin(a), ca = cos(a);
+    vec2 g = mat2(ca, -sa, sa, ca) * (q * dpr) / cel;
+    float f = 0.5 + 0.25 * (cos(6.28318 * g.x) + cos(6.28318 * g.y));
+    float aa = 0.5 * fwidth(f) + 0.04;
+    float dek = smoothstep(f - aa, f + aa, v);
+    // stofjes en een vezel: daar is geen inkt
+    dek *= step(0.035, hash(floor(q * dpr * 0.55) + float(i) * 31.0)) * (0.82 + 0.18 * hash(floor(q * dpr * 1.7) + float(i)));
+    return dek;
+  }
+  void main() {
+    vec2 p = vec2(gl_FragCoord.x, doek.y * dpr - gl_FragCoord.y) / dpr;
+    vec2 v0 = p - vel.xy;
+    bool op = all(greaterThanEqual(v0, vec2(0.0))) && all(lessThanEqual(v0, vel.zw));
+    if (!op) { // de tafel, met de schaduw van het vel
+      vec2 dd = max(max(vel.xy - p, p - vel.xy - vel.zw), vec2(0.0));
+      float sch = exp(-length(dd + vec2(0.0, -6.0)) / 22.0);
+      uit = vec4(vec3(0.02, 0.02, 0.022) * (1.0 - 0.7 * sch) + 0.015 * hash(gl_FragCoord.xy), 1.0); return; }
+    vec3 k = papier * (0.975 + 0.035 * ruis(p * vec2(0.08, 0.9)) + 0.02 * (hash(floor(p * dpr)) - 0.5));
+    for (int i = 0; i < 3; i++) { float d = dekking(i, p); k *= mix(vec3(1.0), inkt(i), d * 0.93); }
+    // de rol die net over het vel gaat
+    for (int i = 0; i < 3; i++) k *= 1.0 - 0.16 * rol * exp(-pow((p.y - lijn[i]) / 9.0, 2.0));
+    // een zweem afgedrukte inkt van het vel erboven, gespiegeld
+    k *= 1.0 - 0.025 * dekking(0, vec2(vel.x * 2.0 + vel.z - p.x, p.y + 7.0));
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- beelden ---------- */
+const leeg = Object.assign(texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })), { asp: 1 }), beelden = [];
+const laad = i => beelden[i] || (beelden[i] = Kit.image("werk/" + P[i].beeld).then(im => (beelden[i] = texture(im))));
+let n = 0, oud = leeg, nieuw = leeg, gang = -1, rol = 0;
+laad(0).then(b => { oud = nieuw = b; zet(); Kit.kick(); });
+if (P.length > 1) laad(1);
+
+/* ---------- de platen: elk met zijn eigen traagheid ---------- */
+const plaat = [0, 1, 2].map(i => ({ x: 0, y: 0, vx: 0, vy: 0, r: 0, vr: 0, gevoel: [1.0, 0.62, 1.35][i], veer: [34, 52, 26][i] }));
+function duw(dx, dy) { plaat.forEach((q, i) => { const j = (Math.random() - 0.5) * 0.6; q.vx += dx * q.gevoel * (1 + j); q.vy += dy * q.gevoel * (1 - j); q.vr += (dx - dy) * 0.0016 * q.gevoel * (i - 1 || 0.5); }); }
+addEventListener("wheel", e => { duw(e.deltaX * 2.2 + e.deltaY * 0.4, e.deltaY * 2.6); Kit.kick(); }, { passive: true });
+
+/* ---------- opmaak ---------- */
+let L = null;
+const langst = Math.max(...P.map(w => w.titel.length), 4);
+function opmaak() {
+  const W = innerWidth, H = innerHeight, staand = H > W * 1.05, m = Kit.tile ? 0 : Math.min(W, H) * 0.04;
+  const v = { x: m, y: m, w: W - 2 * m, h: H - 2 * m - (Kit.tile ? 0 : 40) }, pad = Math.min(v.w, v.h) * (Kit.tile ? 0.06 : 0.07);
+  let b, tekst;
+  if (Kit.tile) { b = { x: v.x + pad, y: v.y + pad, w: v.w - 2 * pad, h: v.h - 2 * pad }; tekst = { x: b.x, y: b.y, w: b.w }; }
+  else if (staand) { b = { x: v.x + pad, y: v.y + pad, w: v.w - 2 * pad, h: v.h * 0.56 }; tekst = { x: b.x, y: b.y + b.h + pad * 0.7, w: b.w }; }
+  else { b = { x: v.x + pad, y: v.y + pad, w: v.w * 0.6 - pad, h: v.h - 2 * pad }; tekst = { x: b.x + b.w + pad, y: b.y, w: v.x + v.w - pad - (b.x + b.w + pad) }; }
+  L = { v, b, tekst, staand };
+  Object.assign(vel.style, { left: v.x + "px", top: v.y + "px", width: v.w + "px", height: v.h + "px" });
+  const fs = Math.min(tekst.w / (langst * 0.56), (staand ? v.h * 0.09 : v.h * 0.16)) * (Kit.tile ? 0.9 : 1);
+  Object.assign(kop.style, { left: tekst.x - v.x + "px", top: (Kit.tile ? b.y + b.h - fs * 0.86 - pad * 0.3 : tekst.y) - v.y + "px", fontSize: fs + "px" });
+  const zt = tekst.y - v.y + fs * 1.05;
+  Object.assign(zin.style, { left: tekst.x - v.x + "px", top: zt + "px", width: Math.min(staand ? tekst.w * 0.52 : tekst.w, 420) + "px", fontSize: Math.max(13, Math.min(19, fs * 0.2)) + "px" });
+  if (staand) Object.assign(colofon.style, { left: tekst.x - v.x + tekst.w * 0.58 + "px", top: zt + 3 + "px", bottom: "auto" });
+  else Object.assign(colofon.style, { left: tekst.x - v.x + "px", top: "auto", bottom: pad + "px" });
+}
+const lpi = () => Math.round(96 * 2 / cel() * 0.75) * 2;
+const cel = () => Math.max(3.5, Math.min(c.w, c.h) / (Kit.tile ? 95 : 150));
+function zet() {
+  const w = P[n];
+  kop.textContent = w.titel;
+  zin.textContent = w.zin;
+  colofon.textContent = `drukproef ${n + 1} / ${P.length}\n${NAAM.map((x, i) => `${x.padEnd(9)} ${String(HOEK[i]).padStart(2)}°`).join("\n")}\n${lpi()} lpi · riso · 80 g/m²\n${WERK.naam}`;
+  if (w.url) { const a = document.createElement("a"); a.href = w.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "\nbekijk ↗"; colofon.append(a); }
+}
+c.onresize = () => { opmaak(); Kit.kick(); };
+opmaak(); zet();
+
+/* ---------- een nieuwe drukgang ---------- */
+let begin = 0, klaar = true;
+async function volgende() {
+  if (!klaar || P.length < 2) return;
+  klaar = false;
+  const k = (n + 1) % P.length, b = await laad(k);
+  laad((k + 1) % P.length);
+  nieuw = b; n = k; gang = 0; begin = performance.now(); zet();
+  duw((Math.random() - 0.5) * 90, 60);
+  Kit.kick();
+}
+Kit.onTap(p => { if (Kit.tile) return; volgende(); });
+Kit.knop("volgende drukgang", volgende);
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight" && !Kit.embedded) { volgende(); e.preventDefault(); } });
+Kit.hint("sleep of scroll: de platen schuiven uit register — klik voor de volgende drukgang");
+
+let wacht = 4, vorig = { x: 0.5, y: 0.5 };
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  // slepen duwt hard, snel bewegen een beetje
+  if (p.real && !Kit.calm) { const dx = (p.x - vorig.x) * innerWidth, dy = (p.y - vorig.y) * innerHeight; const k = p.down ? 1.6 : 0.18; duw(dx * k, dy * k); }
+  vorig = { x: p.x, y: p.y };
+  if ((Kit.tile || !p.real) && !Kit.calm && (wacht -= dt) < 0) { wacht = 2.2 + Math.random() * 2.5; duw((Math.random() - 0.5) * 260, (Math.random() - 0.5) * 200); if (Kit.tile && Math.random() < 0.5) volgende(); }
+  plaat.forEach(q => { // een veer terug naar register, met wat naslingeren
+    const d = 6.5;
+    q.vx += (-q.veer * q.x - d * q.vx) * dt; q.vy += (-q.veer * q.y - d * q.vy) * dt; q.vr += (-q.veer * q.r - d * q.vr) * dt;
+    q.x += q.vx * dt; q.y += q.vy * dt; q.r += q.vr * dt;
+    const maxv = Math.min(innerWidth, innerHeight) * 0.12; q.x = Math.max(-maxv, Math.min(maxv, q.x)); q.y = Math.max(-maxv, Math.min(maxv, q.y)); q.r = Math.max(-0.06, Math.min(0.06, q.r));
+  });
+  // de drukgang: roze, dan blauw, dan geel, elk een keer onder de rol door
+  const lijn = [1e5, 1e5, 1e5];
+  if (gang >= 0) {
+    gang = (performance.now() - begin) / 1000 * (Kit.calm ? 4 : 1);
+    const v = L.v; let bezig = false;
+    for (let i = 0; i < 3; i++) { const f = (gang - i * 0.55) / 0.95; lijn[i] = f <= 0 ? v.y - 20 : f >= 1 ? 1e5 : v.y - 20 + (v.h + 40) * f * f * (3 - 2 * f); if (f < 1) bezig = true; }
+    rol = bezig ? 1 : 0;
+    if (!bezig) { gang = -1; oud = nieuw; klaar = true; rol = 0; }
+  }
+  lagen.forEach((l, i) => { const q = plaat[i]; l.style.transform = `translate(${q.x.toFixed(2)}px, ${q.y.toFixed(2)}px) rotate(${q.r.toFixed(4)}rad)`; });
+  const b = L.b, v = L.v;
+  draw(prog, {
+    oud, nieuw, aOud: oud.asp, aNieuw: nieuw.asp, cel: cel(), dpr: c.dpr, t, rol,
+    doek: [c.w / c.dpr, c.h / c.dpr], vel: [v.x, v.y, v.w, v.h], beeld: [b.x, b.y, b.w, b.h],
+    off: new Float32Array(plaat.flatMap(q => [q.x, q.y])), draai: new Float32Array(plaat.map(q => q.r)), lijn: new Float32Array(lijn), hoek: new Float32Array(HOEK),
+    i0: INKT[0], i1: INKT[1], i2: INKT[2], m0: inv[0], m1: inv[1], m2: inv[2], papier: PAPIER
+  });
+});
+</script>
+</body>
+</html>

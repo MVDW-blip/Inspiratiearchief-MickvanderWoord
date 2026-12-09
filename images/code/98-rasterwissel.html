@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rasterwissel</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .tekst { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: end; gap: 12px; pointer-events: none;
+    color: #fff; font: 15px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .tekst section { background: #000; padding: 14px 18px 14px; max-width: min(46ch, 70vw); pointer-events: auto; }
+  .tekst canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; margin-bottom: 8px; max-width: 100%; }
+  .tekst p { margin: 0; }
+  .tekst .soort { margin-top: 6px; font: 10px/1.3 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em; color: #8a8a8a; }
+  .tekst a { color: inherit; }
+  .tekst nav { display: flex; gap: 2px; padding: 0 16px 16px 0; pointer-events: auto; }
+  .tekst button { font: 10px/1 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em; color: #bbb; background: #000; border: 0; padding: 11px 13px; cursor: pointer; }
+  .tekst button:hover { background: #222; color: #fff; }
+  .tekst button:focus-visible, .tekst a:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html.tegel .tekst { display: none; }
+  @media (max-width: 560px) { .tekst { flex-direction: column; align-items: stretch; gap: 0; } .tekst section { max-width: none; } .tekst nav { padding: 0; justify-content: flex-end; background: #000; } }
+</style>
+</head>
+<body>
+<div class="tekst">
+  <section aria-live="polite"><canvas class="kop" aria-hidden="true"></canvas><h1 class="sr"></h1><p><span class="zin"></span> <a hidden>bekijk</a></p><p class="soort"></p></section>
+  <nav><button class="terug">vorige</button><button class="door">volgende</button></nav>
+</div>
+<script>
+// Een overgang tussen projecten: het beeld valt uiteen in het raster van het scherm, met alleen de kleuren van het volgende werk,
+// en zo komt het volgende werk stip voor stip tevoorschijn. Elk beeld gaat door het raster van het scherm; hier zie je het even.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten;
+const SOORTEN = ["bayer 8 × 8", "blauwe ruis", "witte ruis", "rasterpunt 45°"];
+const prog = program(`
+  uniform sampler2D A, B; uniform float aspA, aspB, doek, f, groot; uniform int soort; uniform vec2 res, o; uniform vec3 pal[4];
+  // de bekende 8 × 8 drempels van Bayer: elk getal een keer, zo ver mogelijk uit elkaar
+  float bayer8(ivec2 p) { int x = p.x & 7, y = p.y & 7, xy = x ^ y;
+    return float(((xy & 1) << 5) | ((x & 1) << 4) | ((xy & 2) << 2) | ((x & 2) << 1) | ((xy & 4) >> 1) | ((x & 4) >> 2)) / 64.0 + 1.0 / 128.0; }
+  float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }   // ruis zonder klonten
+  vec3 pak(sampler2D s, float asp, vec2 u) { return texture(s, cover(u, doek, asp)).rgb; }
+  void main() {
+    vec2 fc = gl_FragCoord.xy;
+    float r = length(fc - o) / length(res);
+    float u = clamp(f * 1.6 - r * 0.6, 0.0, 1.0);                       // de golf begint waar je klikte
+    float dith = smoothstep(0.0, 0.24, u) * (1.0 - smoothstep(0.76, 1.0, u));
+    float wissel = smoothstep(0.3, 0.7, u);
+    float cs = max(1.0, floor(mix(1.0, groot, pow(dith, 0.75)) + 0.5));
+    vec2 mid; float th, tc;
+    if (soort == 3) {
+      float hs = max(cs, 4.0);
+      vec2 q = mat2(0.7071, 0.7071, -0.7071, 0.7071) * fc / hs, cel = floor(q), l = fract(q) - 0.5;
+      mid = mat2(0.7071, -0.7071, 0.7071, 0.7071) * ((cel + 0.5) * hs);
+      th = clamp(length(l) * 1.3, 0.0, 1.0); tc = bayer8(ivec2(cel));
+    } else {
+      vec2 cel = floor(fc / cs); mid = (cel + 0.5) * cs;
+      tc = soort == 0 ? bayer8(ivec2(cel)) : soort == 1 ? ign(cel) : hash(cel * 1.37 + 3.1);
+      th = tc;
+    }
+    bool nieuw = tc < wissel;
+    vec2 um = clamp(mid / res, 0.0, 1.0);
+    vec3 k = nieuw ? pak(B, aspB, um) : pak(A, aspA, um);
+    vec3 vol = nieuw ? pak(B, aspB, uv) : pak(A, aspA, uv);
+    float l = dot(k, vec3(0.299, 0.587, 0.114));
+    int i = int(clamp(floor(l * 3.0 + th), 0.0, 3.0));
+    float aan = step(ign(floor(fc / cs) + 11.0) * 0.98 + 0.01, dith * 1.25);
+    uit = vec4(mix(vol, pal[i], aan), 1.0);
+  }`);
+
+/* ---------- beelden en hun kleuren ---------- */
+const L = p => p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114;
+// vier kleuren die het beeld het best samenvatten (k-means op een klein beeldje), van donker naar licht
+function palet(im) {
+  try {
+    const d = document.createElement("canvas"); d.width = d.height = 40;
+    const g = d.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, 40, 40);
+    const px = g.getImageData(0, 0, 40, 40).data, pts = [];
+    for (let i = 0; i < px.length; i += 4) pts.push([px[i] / 255, px[i + 1] / 255, px[i + 2] / 255]);
+    pts.sort((a, b) => L(a) - L(b));
+    let m = [0.06, 0.35, 0.65, 0.94].map(q => pts[Math.floor(q * (pts.length - 1))].slice());
+    for (let it = 0; it < 8; it++) {
+      const som = m.map(() => [0, 0, 0, 0]);
+      pts.forEach(p => { let b = 0, bd = 9; m.forEach((q, j) => { const dd = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (dd < bd) { bd = dd; b = j; } }); const s = som[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; });
+      m = m.map((q, j) => som[j][3] ? som[j].slice(0, 3).map(v => v / som[j][3]) : q);
+    }
+    m.sort((a, b) => L(a) - L(b));
+    // genoeg contrast: de donkerste richting inkt, de lichtste richting papier
+    m[0] = m[0].map((v, k) => v * 0.45 + [0.03, 0.03, 0.04][k] * 0.55);
+    m[3] = m[3].map((v, k) => v * 0.6 + [0.96, 0.95, 0.91][k] * 0.4);
+    return m.flat();
+  } catch { return [0.04, 0.04, 0.05, 0.33, 0.33, 0.35, 0.66, 0.65, 0.62, 0.96, 0.95, 0.91]; }
+}
+const werk = [];
+function laad(i) {
+  if (werk[i]) return werk[i];
+  const w = werk[i] = { klaar: false };
+  Kit.image("werk/" + P[i].beeld).then(im => { w.tex = texture(im); w.pal = palet(im); w.klaar = true; if (i === nu && !getoond) zeg(nu); Kit.kick(); });
+  return w;
+}
+
+/* ---------- de titel als bitmap ---------- */
+const kop = document.querySelector(".kop"), tekst = document.querySelector(".tekst");
+function bitmap(woord, kleur) {
+  const t = document.createElement("canvas"), g = t.getContext("2d"), px = 12;
+  g.font = `bold ${px}px Arial, Helvetica, sans-serif`;
+  const w = Math.ceil(g.measureText(woord).width) + 2, h = px + 4;
+  t.width = w; t.height = h;
+  g.font = `bold ${px}px Arial, Helvetica, sans-serif`; g.textBaseline = "top"; g.fillStyle = "#fff"; g.fillText(woord, 1, 2);
+  const d = g.getImageData(0, 0, w, h); for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 100 ? 255 : 0;   // geen grijze randjes: aan of uit
+  g.putImageData(d, 0, 0);
+  const s = Math.max(2, Math.min(9, Math.floor(Math.min(innerWidth * 0.62, 560) / w)));
+  kop.width = w * s; kop.height = h * s;
+  const k = kop.getContext("2d"); k.imageSmoothingEnabled = false; k.clearRect(0, 0, kop.width, kop.height); k.drawImage(t, 0, 0, w * s, h * s);
+  k.globalCompositeOperation = "source-in"; k.fillStyle = kleur; k.fillRect(0, 0, kop.width, kop.height); k.globalCompositeOperation = "source-over";
+}
+let getoond = false;
+function zeg(i) {
+  const w = P[i], a = tekst.querySelector("a"), pal = werk[i]?.pal;
+  getoond = !!pal;
+  bitmap(w.titel, pal ? `rgb(${pal.slice(9, 12).map(v => Math.round(v * 255)).join(",")})` : "#fff");
+  tekst.querySelector("h1").textContent = w.titel;
+  tekst.querySelector(".zin").textContent = w.zin;
+  a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; }
+  tekst.querySelector(".soort").textContent = "raster: " + SOORTEN[soort];
+}
+
+/* ---------- wisselen ---------- */
+let nu = 0, naar = -1, f = 0, D = 1.7, soort = 0, o = [0, 0], vaart = 0, rust = 0, nogEen = 0, wacht = 0, laatst = 0, gewisseld = false;
+laad(0); laad(1);
+function verder(stap = 1) {
+  if (naar >= 0) { nogEen = Math.min(nogEen + 1, 3); D = Math.max(0.6, D * 0.6); return; }
+  const j = (nu + stap + P.length) % P.length;
+  laad(j); laad((j + stap + P.length) % P.length);
+  if (!werk[j].klaar || !werk[nu].klaar) { wacht = stap; return; }
+  wacht = 0; naar = j; f = 0; gewisseld = false;
+  soort = (soort + 1 + Math.floor(Math.random() * 3)) % 4;
+  o = [Kit.pointer.x * c.w, (1 - Kit.pointer.y) * c.h];
+  D = Kit.calm ? 0.01 : nogEen ? 0.9 : 1.7;
+  Kit.kick();
+}
+const knop = (sel, stap) => { const b = tekst.querySelector(sel); b.addEventListener("pointerdown", e => e.stopPropagation()); b.onclick = () => { rust = 0; verder(stap); }; };
+knop(".door", 1); knop(".terug", -1);
+tekst.querySelector("a").addEventListener("pointerdown", e => e.stopPropagation());
+Kit.onTap(() => { rust = 0; verder(1); });
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("button, a")) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " " || e.key === "Enter") { rust = 0; verder(1); e.preventDefault(); }
+  if (e.key === "ArrowLeft" || e.key === "ArrowUp") { rust = 0; verder(-1); e.preventDefault(); }
+});
+Kit.hint("klik voor het volgende werk — het raster begint waar je klikt — beweeg snel en de stippen worden groter");
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  const v = Math.hypot(p.dx * c.w, p.dy * c.h) / c.dpr / Math.max(dt, 1e-3);
+  vaart += (Math.min(v, 4000) - vaart) * (1 - Math.exp(-dt * 4));
+  rust += dt; if (p.real && (p.dx || p.dy)) rust = Math.min(rust, 2);
+  if (wacht && werk[nu].klaar && werk[(nu + wacht + P.length) % P.length].klaar) verder(wacht);
+  if (naar < 0 && !Kit.calm && (Kit.tile ? t - laatst > 3.4 : rust > 9)) { rust = 0; verder(1); }
+  if (naar >= 0) {
+    f += dt / D;
+    if (f >= 0.5 && !gewisseld) { gewisseld = true; zeg(naar); }
+    if (f >= 1) { nu = naar; naar = -1; f = 0; laatst = t; laad((nu + 1) % P.length); if (nogEen > 0) { nogEen--; verder(1); } }
+  }
+  const a = werk[nu], b = naar >= 0 ? werk[naar] : a;
+  if (!a || !a.klaar) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+  const groot = Math.min(96, Math.max(6, Math.min(c.w, c.h) / 46 * (1 + vaart / 700) * Math.sqrt(1.7 / D)));
+  draw(prog, { A: a.tex, B: b.tex, aspA: a.tex.asp, aspB: b.tex.asp, doek: c.w / c.h, f: naar >= 0 ? f : 0, groot, soort, res: [c.w, c.h], o, pal: new Float32Array(b.pal) });
+});
+</script>
+</body>
+</html>
