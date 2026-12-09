@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>kaarsen</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -13,7 +14,7 @@
 const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
 const doek = (w, h, f) => { const k = document.createElement("canvas"); k.width = Math.max(1, Math.ceil(w)); k.height = Math.max(1, Math.ceil(h)); if (f) f(k.getContext("2d"), k.width, k.height); return k; };
 const r = (a, b) => a + Math.random() * (b - a);
-const beelden = ["gezicht.jpg", "masker.jpg", "lamp.jpg", "raam.jpg"];
+const beelden = Kit.archief(["gezicht.jpg", "masker.jpg", "lamp.jpg", "raam.jpg"]);
 let nr = 0, foto = null, kaars = [], rook = [], licht = null, vol = 0, mic = null, vlaag = -1, aan = 0.3;
 async function toon(i) {
   nr = i % beelden.length;

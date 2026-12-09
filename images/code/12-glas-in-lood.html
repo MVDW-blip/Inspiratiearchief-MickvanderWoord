@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>glas in lood</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -58,7 +59,7 @@ const prog = program(`
     uit = vec4(1.0 - exp(-k * 1.25), 1.0);
   }`);
 
-const beelden = ["gezicht.jpg", "raam.jpg", "koplamp.jpg", "achterlicht.jpg", "lamp.jpg"], klaar = {};
+const beelden = Kit.archief(["gezicht.jpg", "raam.jpg", "koplamp.jpg", "achterlicht.jpg", "lamp.jpg"]), klaar = {};
 let nr = 1, nu = null, straks = null, golf = 0, klik = [0.5, 0.5], mx = 0.5, my = 0.5, fijn = 6;
 const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
 laad(nr).then(x => { nu = x; Kit.kick(); });

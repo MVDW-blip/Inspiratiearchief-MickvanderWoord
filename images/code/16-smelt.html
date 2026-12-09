@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>smelt</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -12,7 +13,7 @@
 // Er verdwijnt niets: alle pixels zijn er nog, ze staan alleen ergens anders. Daarna kruipen ze terug.
 const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
 const klein = document.createElement("canvas"), k = klein.getContext("2d", { willReadFrequently: true });
-const beelden = ["koplamp2.jpg", "gezicht.jpg", "raam.jpg", "achterlicht.jpg", "asbak.jpg", "lamp.jpg"];
+const beelden = Kit.archief(["koplamp2.jpg", "gezicht.jpg", "raam.jpg", "achterlicht.jpg", "asbak.jpg", "lamp.jpg"]);
 let W = 2, H = 2, beeld = null, data = null, nu, echt, licht, nr = 0, drempel = 60, liggend = false, img = null, straks = null;
 
 function licht_(p) { return (p & 255) * 0.3 + (p >> 8 & 255) * 0.6 + (p >> 16 & 255) * 0.1; }

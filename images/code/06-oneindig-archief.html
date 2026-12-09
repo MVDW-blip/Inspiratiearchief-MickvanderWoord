@@ -6,6 +6,7 @@
 <title>oneindig archief</title>
 <script src="kit.js"></script>
 <script src="assets/atlas.js"></script>
+<script src="assets/atlas-match.js"></script>
 </head>
 <body>
 <script>
@@ -13,12 +14,13 @@
 // Truc: er bestaan altijd maar drie lagen. Vult een beeld het hele scherm, dan wordt dat het nieuwe begin.
 const { gl, c, program, draw, atlas } = Kit.webgl({ max: 1.5 });
 const { n: N, grid: G, match } = window.ATLAS;
-const tabel = Uint8Array.from(atob(match), ch => ch.charCodeAt(0));   // welk beeld past op welk vakje
+const ruw = Uint8Array.from(atob(match), ch => ch.charCodeAt(0)), breed = window.ATLAS.bytes === 2;
+const tabel = breed ? new Uint16Array(ruw.buffer) : ruw;   // welk beeld past op welk vakje
 
 const past = { tex: gl.createTexture() };
 gl.bindTexture(gl.TEXTURE_2D, past.tex);
-gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, G * G, N, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, tabel);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, breed ? 2 : 1);
+gl.texImage2D(gl.TEXTURE_2D, 0, breed ? gl.R16UI : gl.R8UI, G * G, N, 0, gl.RED_INTEGER, breed ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE, tabel);
 [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
 
 const prog = program(`

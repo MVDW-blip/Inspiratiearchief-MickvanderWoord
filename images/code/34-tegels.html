@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>tegels</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
 // Een vloer zonder einde die zichzelf nooit herhaalt: Penrose-tegels, gelegd met de methode van De Bruijn.
 // Elke tegel is het kruispunt van twee lijnen uit een onzichtbaar rooster. Verschuif het rooster een haar en er klappen tegels om.
 const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
-const beelden = ["koplamp.jpg", "gezicht.jpg", "achterlicht.jpg", "lamp.jpg", "raam.jpg", "masker.jpg"];
+const beelden = Kit.archief(["koplamp.jpg", "gezicht.jpg", "achterlicht.jpg", "lamp.jpg", "raam.jpg", "masker.jpg"]);
 let nr = 0, kleur = null, oud = null, over = 1, N = 5, gam = [], px = 0.37, py = 1.21, vx = 0.5, vy = 0.22, duw = [0, 0], wacht = 10;
 const K = 72;
 async function toon(i) {

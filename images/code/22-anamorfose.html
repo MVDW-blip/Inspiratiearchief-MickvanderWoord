@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>anamorfose</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -44,7 +45,7 @@ const prog = program(`
     if (dot(k, vec3(0.34)) < 0.045) gl_Position = vec4(9.0);           // zwart is gewoon leeg
   }`);
 const leeg = gl.createVertexArray();
-const beelden = ["lamp.jpg", "gezicht.jpg", "koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg"], klaar = {};
+const beelden = Kit.archief(["lamp.jpg", "gezicht.jpg", "koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg"]), klaar = {};
 let nr = 0, nu = null, straks = null, meng = 0, uiteen = 0, dx = 0.5, dy = 0.2;
 const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
 laad(0).then(x => { nu = x; Kit.kick(); });
