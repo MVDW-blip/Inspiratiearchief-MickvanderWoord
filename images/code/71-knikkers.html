@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>knikkers</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; }
+  nav { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .naam { position: fixed; pointer-events: none; transform: translate(-50%, -50%); font: 500 18px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.01em; color: #fff; background: #000; padding: 6px 9px; opacity: 0; transition: opacity 0.15s; } .naam.aan { opacity: 1; }
+  .info { position: fixed; right: 5vw; top: 50%; width: min(38vw, 560px); transform: translateY(-50%); color: #fff; font: 17px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s; pointer-events: none; } .info.aan { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0.25s; }
+  .info h1 { margin: 0 0 14px; font-size: clamp(48px, 8vw, 132px); line-height: 0.9; letter-spacing: -0.045em; font-weight: 500; } .info p { margin: 0 0 16px; max-width: 34ch; } .info div { display: flex; gap: 20px; } .info a, .info button { font: inherit; color: #fff; background: none; border: 0; padding: 6px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; } .info :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  @media (max-aspect-ratio: 1/1) { .info { left: 22px; right: 22px; width: auto; top: auto; bottom: 26px; transform: none; } .info h1 { font-size: 64px; margin-bottom: 8px; } .info p { margin-bottom: 8px; } }
+  .tegel .info, .tegel .naam, .tegel nav { display: none; }
+</style>
+</head>
+<body>
+<nav aria-label="werk"></nav>
+<div class="naam" aria-hidden="true"></div>
+<section class="info" aria-live="polite"><h1></h1><p></p><div><a>bekijk</a><button>terug</button></div></section>
+<script>
+// Een overzicht: elk werk zit in een glazen knikker. De tafel helt naar je muis; pak er een en gooi hem weg, of klik en hij wordt groot.
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten, N = P.length, nav = document.querySelector("nav"), naam = document.querySelector(".naam"), info = document.querySelector(".info");
+const VSQ = `uniform vec2 doek; uniform vec4 plek; out vec2 p; void main() { p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec2 w = plek.xy + vec2(p.x, -p.y) * plek.z * plek.w; p *= plek.w; gl_Position = vec4(w.x / doek.x * 2.0 - 1.0, 1.0 - w.y / doek.y * 2.0, 0, 1); }`;
+const BEELD = `uniform sampler2D s; uniform float asp; vec2 vul(vec2 q) { q *= asp > 1.0 ? vec2(1.0 / asp, 1.0) : vec2(1.0, asp); return q * 0.5 + 0.5; }`;
+// het licht dat door de knikker heen op tafel valt
+const gloed = program(`in vec2 p; out vec4 uit; uniform float sterk; ${BEELD} void main() { vec2 q = p - vec2(0.42, -0.5); float d = length(q * mat2(0.8, 0.5, -0.6, 0.75)), f = exp(-d * d * 2.6) * 0.5 + exp(-d * d * 22.0) * 0.9; vec3 k = textureLod(s, vul(-q * 0.5), 6.0).rgb; k = pow(k, vec3(1.2)) * 1.5; uit = vec4(k * f * sterk, 1); }`, VSQ);
+const glas = program(`in vec2 p; out vec4 uit; uniform float open, dof, aa, hover; uniform vec2 rol; ${BEELD}
+  vec3 haal(vec2 q, float z) { return texture(s, vul(q * z + rol)).rgb; }
+  void main() { float d = length(p); if (d > 1.0 + aa) discard; float e = min(d, 0.9995); vec2 u = d > 0.0 ? p / d : vec2(0); vec3 n = vec3(u * e, sqrt(1.0 - e * e));
+    float bol = e * (0.5 + 0.12 * e + 0.5 * pow(e, 5.0)), r = mix(bol, e * (0.9 + 0.1 * pow(e, 6.0)), open); vec2 q = u * r; float br = 0.035 * e * e * (1.0 - 0.6 * open);
+    vec3 k = vec3(haal(q, 1.0 - br).r, haal(q, 1.0).g, haal(q, 1.0 + br).b); float diep = textureLod(s, vul(q), 7.0).g;
+    k *= mix(1.0, 0.26, smoothstep(0.72, 1.0, e) * (1.0 - 0.55 * open)); // dikker glas aan de rand
+    vec3 bodem = textureLod(s, vul(-n.xy * 0.4), 6.0).rgb; k += bodem * pow(max(0.0, dot(n, normalize(vec3(0.5, -0.72, 0.45)))), 5.0) * (0.95 - 0.6 * open); // het licht verzamelt zich onderin
+    vec3 R = reflect(vec3(0, 0, -1), n); float F = 0.04 + 0.7 * pow(1.0 - n.z, 4.0); vec2 w = R.xy / (1.15 + R.z); vec2 raam = abs(mat2(0.94, 0.34, -0.34, 0.94) * (w - vec2(-0.43, 0.5))); float lamp = (1.0 - smoothstep(0.13, 0.15, raam.x)) * (1.0 - smoothstep(0.17, 0.19, raam.y)) * smoothstep(0.004, 0.016, raam.x) * smoothstep(0.004, 0.016, raam.y); // een raam in de kamer
+    float lucht = smoothstep(-0.2, 1.0, R.y) * 0.5 + 0.12; k = mix(k, vec3(lucht), F) + lamp * (0.62 - 0.2 * open) * vec3(1.0, 0.98, 0.94) + pow(max(0.0, dot(n, normalize(vec3(0.35, 0.8, 0.5)))), 90.0) * 0.5;
+    k = k * dof + hover * F * 0.5; float al = 1.0 - smoothstep(1.0 - aa, 1.0 + aa * 0.2, d); uit = vec4(k * al, al); }`, VSQ);
+/* ---------- de knikkers ---------- */
+const ks = P.map((w, i) => ({ i, x: 0, y: 0, vx: 0, vy: 0, r: 10, groot: 0, maat: 0.8 + 0.42 * ((i * 0.618 + 0.2) % 1), rx: 0, ry: 0, beeld: null, dof: 1 })); ks.forEach(k => Kit.image("werk/" + P[k.i].beeld).then(im => { k.beeld = texture(im, { wrap: gl.MIRRORED_REPEAT }); Kit.kick(); }));
+let basis = 60, gemaakt = "", open = -1, pak = null, hover = -1, focus = -1, start = null, stil = 0;
+const D = () => c.w / innerWidth, staand = () => c.w < c.h;
+function leg() { const eerst = !gemaakt; gemaakt = c.w + "x" + c.h; basis = Math.sqrt(c.w * c.h / N) * (Kit.tile ? 0.4 : staand() ? 0.39 : 0.37); if (eerst) { const kol = Math.ceil(Math.sqrt(N * c.w / c.h)); ks.forEach((k, i) => { k.r = basis * k.maat; k.x = (i % kol + 0.5 + Math.random() * 0.1) / kol * c.w; k.y = (Math.floor(i / kol) + 0.5 + Math.random() * 0.1) / Math.ceil(N / kol) * c.h; }); } }
+const onderMuis = (x, y) => { let b = -1, bd = 1; ks.forEach((k, i) => { const d = Math.hypot(k.x - x, k.y - y) / k.r; if (d < bd) { bd = d; b = i; } }); return b; };
+function kies(i) { open = i; info.classList.toggle("aan", i >= 0); nav.inert = i >= 0; if (i >= 0) { const w = P[i], a = info.querySelector("a"); info.querySelector("h1").textContent = w.titel; info.querySelector("p").textContent = w.zin; a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; } } Kit.kick(); }
+function sluit() { const i = open; kies(-1); if (i >= 0 && focus >= 0) nav.children[i].focus(); }
+P.forEach((w, i) => { const b = document.createElement("button"); b.textContent = w.titel; b.onfocus = () => { focus = i; Kit.kick(); }; b.onblur = () => (focus = focus === i ? -1 : focus); b.onclick = () => { kies(i); focus = i; setTimeout(() => info.querySelector("button").focus(), 300); }; nav.append(b); });
+info.querySelector("button").onclick = sluit; addEventListener("keydown", e => { if (e.key === "Escape" && open >= 0) { e.stopPropagation(); sluit(); } });
+if (!Kit.tile) {
+  c.el.addEventListener("pointerdown", e => { const x = e.clientX * D(), y = e.clientY * D(), i = onderMuis(x, y); start = { x: e.clientX, y: e.clientY, i, t: performance.now() }; stil = 0; if (i >= 0 && i !== open) { pak = { k: ks[i], dx: ks[i].x - x, dy: ks[i].y - y, x, y }; try { c.el.setPointerCapture(e.pointerId); } catch {} } });
+  addEventListener("pointermove", e => { stil = 0; if (pak) { pak.x = e.clientX * D(); pak.y = e.clientY * D(); } });
+  addEventListener("pointerup", e => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8 && performance.now() - start.t < 450) start.i >= 0 && start.i !== open ? kies(start.i) : open >= 0 && sluit(); pak = start = null; }); ["pointercancel", "blur"].forEach(n => addEventListener(n, () => (pak = start = null)));
+}
+Kit.hint("de tafel helt naar je muis — gooi een knikker, of klik erop");
+function stap(dt, t) {
+  const p = Kit.pointer, d = c.dpr, hx = Kit.calm ? 0 : (p.x - 0.5) * 1150 * d, hy = Kit.calm ? 0 : (p.y - 0.5) * 1150 * d;
+  for (const k of ks) { const o = k.i === open; k.groot += ((o ? 1 : 0) - k.groot) * (Kit.calm ? 1 : Math.min(1, dt * 5)); const R = Math.min(staand() ? c.w * 0.43 : c.w * 0.25, c.h * (staand() ? 0.27 : 0.42)); k.r = basis * k.maat + (R - basis * k.maat) * k.groot;
+    if (o) { const tx = staand() ? c.w / 2 : c.w * 0.29, ty = staand() ? c.h * 0.34 : c.h / 2, f = Kit.calm ? 1 : Math.min(1, dt * 5), nx = k.x + (tx - k.x) * f, ny = k.y + (ty - k.y) * f; k.vx = k.vy = 0; k.rx += (nx - k.x) / k.r * 0.4; k.ry += (ny - k.y) / k.r * 0.4; k.x = nx; k.y = ny; }
+    else { if (pak && pak.k === k) { const f = 14; k.vx = (pak.x + pak.dx - k.x) * f; k.vy = (pak.y + pak.dy - k.y) * f; } else { k.vx += hx * dt; k.vy += hy * dt; const w = Math.exp(-dt * 0.9); k.vx *= w; k.vy *= w; } k.x += k.vx * dt; k.y += k.vy * dt; k.rx += k.vx * dt / k.r * 0.45; k.ry += k.vy * dt / k.r * 0.45; }
+    k.x < k.r && ((k.x = k.r), (k.vx = Math.abs(k.vx) * 0.6)); k.x > c.w - k.r && ((k.x = c.w - k.r), (k.vx = -Math.abs(k.vx) * 0.6)); k.y < k.r && ((k.y = k.r), (k.vy = Math.abs(k.vy) * 0.6)); k.y > c.h - k.r && ((k.y = c.h - k.r), (k.vy = -Math.abs(k.vy) * 0.6)); const v = Math.exp(-dt * 1.5); k.rx *= v; k.ry *= v; }
+  for (let n = 0; n < 3; n++) for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const a = ks[i], b = ks[j], x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1, s = a.r + b.r - l; if (s <= 0) continue; const nx = x / l, ny = y / l, ma = a.i === open ? 0 : 1 / (a.r * a.r), mb = b.i === open ? 0 : 1 / (b.r * b.r), m = ma + mb || 1; a.x -= nx * s * ma / m; a.y -= ny * s * ma / m; b.x += nx * s * mb / m; b.y += ny * s * mb / m; const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; if (rv < 0) { const q = -1.75 * rv / m; a.vx -= nx * q * ma; a.vy -= ny * q * ma; b.vx += nx * q * mb; b.vy += ny * q * mb; } }
+}
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) leg(); stil += dt; stap(dt / 2, t); stap(dt / 2, t); if (Kit.calm) for (let q = 0; q < 6; q++) stap(0.002, t);
+  const p = Kit.pointer, h = focus >= 0 ? focus : p.real && !Kit.touch ? onderMuis(p.x * c.w, p.y * c.h) : -1; if (h !== hover) { hover = h; if (h >= 0) naam.textContent = P[h].titel; } naam.classList.toggle("aan", hover >= 0 && open < 0 && !Kit.tile); if (hover >= 0) { naam.style.left = ks[hover].x / D() + "px"; naam.style.top = ks[hover].y / D() + "px"; } c.el.style.cursor = pak ? "grabbing" : hover >= 0 && hover !== open ? "pointer" : "default";
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); const doek = [c.w, c.h], rij = ks.filter(k => k.beeld).sort((a, b) => a.groot - b.groot);
+  gl.blendFunc(gl.ONE, gl.ONE); for (const k of rij) { k.dof += ((open >= 0 && k.i !== open ? 0.2 : 1) - k.dof) * Math.min(1, dt * 5); use(gloed, { doek, plek: [k.x, k.y, k.r, 2.1], s: k.beeld, asp: k.beeld.asp, sterk: 0.42 * k.dof }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); for (const k of rij) { use(glas, { doek, plek: [k.x, k.y, k.r, 1.02], s: k.beeld, asp: k.beeld.asp, open: k.groot, dof: k.dof, aa: 1.6 / k.r, rol: [-k.rx, k.ry], hover: k.i === hover && open < 0 ? 1 : 0 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  gl.disable(gl.BLEND);
+});
+</script>
+</body>
+</html>

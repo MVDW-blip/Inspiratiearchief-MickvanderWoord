@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>domino</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: pointer; }
+  .onder { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: end; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; } .onder section { background: #000; padding: 14px 20px 16px; max-width: min(46ch, 62vw); } .onder h1 { margin: 0 0 4px; font-size: clamp(30px, 4.4vw, 64px); line-height: 1; letter-spacing: -0.035em; font-weight: 500; } .onder p { margin: 0; } .onder a { color: inherit; pointer-events: auto; text-underline-offset: 3px; } .onder div { display: flex; background: #000; } .onder button { font: inherit; font-size: 20px; color: #fff; background: none; border: 0; padding: 12px 16px; cursor: pointer; pointer-events: auto; } .onder button:hover { background: #222; } .onder :focus-visible { outline: 2px solid #fff; outline-offset: -2px; } .tegel .onder { display: none; }
+</style>
+</head>
+<body>
+<div class="onder"><section aria-live="polite"><h1></h1><p><span></span> <a>bekijk</a></p></section><div><button aria-label="vorige werk">←</button><button aria-label="volgende werk">→</button></div></div>
+<script>
+// Een overgang tussen twee werken: het beeld is een zaal vol dominostenen. Klik, en ze vallen om vanaf waar je klikte; op hun achterkant staat het volgende werk.
+// Nog een klik en ze gaan weer overeind staan, met het werk daarna op hun voorkant. Zo gaat het eeuwig door. Voor je eigen site: naar(n) is de hele overgang.
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, N = P.length, onder = document.querySelector(".onder"), KIJK = 0.7; // hoe schuin je van boven kijkt
+const steen = program(`in vec2 a, b; in vec3 no, bi; flat in vec2 vlak; in float om; uniform sampler2D voor, achter; uniform vec3 asp; out vec4 uit;
+  vec2 cover(vec2 p, float d, float i) { vec2 s = d > i ? vec2(1.0, i / d) : vec2(d / i, 1.0); return (p - 0.5) * s + 0.5; }
+  void main() { vec3 A = texture(voor, cover(a, asp.x, asp.y)).rgb, B = texture(achter, cover(b, asp.x, asp.z)).rgb, k; float l = dot(normalize(no), normalize(vec3(-0.34, 0.74, 0.58)));
+    if (vlak.x > 1.5) { k = vlak.y > 0.5 ? A : B; k *= 0.12 + 0.88 * clamp(l / 0.58, 0.0, 1.06); k *= mix(0.55, 1.0, smoothstep(0.1, 0.75, vlak.y > 0.5 ? bi.y : 1.0 - bi.y * 0.6)); vec2 r = min(bi.xy, 1.0 - bi.xy); k = mix(k, k * 1.35 + 0.04, 1.0 - smoothstep(0.0, 0.03, r.y)); } // de bedrukte kanten
+    else { k = mix(A, B, smoothstep(0.3, 0.7, om)); k = vlak.x > 0.5 ? mix(k, vec3(1), 0.05) * (0.45 + 0.8 * max(l, 0.0)) : k * 0.28; }
+    uit = vec4(k, 1); }`,
+  `uniform vec2 doek, rooster, muis; uniform vec4 maat, golf; uniform float e, leun, marge, tril; out vec2 a, b; out vec3 no, bi; flat out vec2 vlak; out float om;
+  vec3 kantel(vec3 p, float o) { return vec3(p.x, p.y * cos(o) - p.z * sin(o), p.y * sin(o) + p.z * cos(o)); }
+  vec2 scherm(vec3 w) { return vec2(w.x, w.y * cos(e) - w.z * sin(e) + marge); }
+  float val(float t) { float u = t / 0.4; return u <= 0.0 ? 0.0 : u < 1.0 ? pow(u, 2.3) : 1.0 - 0.07 * abs(sin((u - 1.0) * 7.0)) * exp(-(u - 1.0) * 4.0); }
+  float op(float t) { float u = clamp(t / 0.5, 0.0, 1.0); return u * u * (3.0 - 2.0 * u); }
+  void main() { int f = gl_VertexID / 6, k = gl_VertexID % 6, x = f / 2; vec2 q = vec2(k == 1 || k > 3 ? 1.0 : 0.0, k == 2 || k == 3 || k == 5 ? 1.0 : 0.0); float s = float(f % 2); vec3 p = x == 0 ? vec3(s, q) : x == 1 ? vec3(q.y, s, q.x) : vec3(q, s); no = vec3(0); no[x] = s * 2.0 - 1.0; vlak = vec2(x, s); bi = p;
+    float i = float(gl_InstanceID % int(rooster.x)), j = float(gl_InstanceID / int(rooster.x)); vec3 voet = vec3((i - (rooster.x - 1.0) * 0.5) * maat.x, 0, j * maat.y), w = vec3((p.x - 0.5) * maat.x * 0.9, p.y * maat.z, (p.z - 1.0) * maat.w); float g = (fract(sin(i * 41.3 + j * 17.7) * 9137.1) - 0.5) * 0.09, cg = cos(g), sg = sin(g); voet.x += g * maat.x * 0.2;
+    vec2 d = vec2(i - golf.x, j - golf.y); float t = golf.z - length(d * vec2(0.75, 1.0)) * 0.042 - fract(sin(i * 12.9 + j * 78.2) * 43758.5) * 0.03; om = golf.w < 0.5 ? val(t) : 1.0 - op(t);
+    float o = om * leun, r = length(scherm(voet) + vec2(0, maat.z * 0.3) - muis) / (maat.z * 1.7), h = tril * exp(-r * r); o += mix(h, -h, om); vec3 v = kantel(w, o), z = kantel(w, leun); no = kantel(no, o); w.xz = mat2(cg, sg, -sg, cg) * w.xz; v.xz = mat2(cg, sg, -sg, cg) * v.xz; z.xz = mat2(cg, sg, -sg, cg) * z.xz; no.xz = mat2(cg, sg, -sg, cg) * no.xz;
+    a = scherm(voet + w) / doek + 0.5; b = scherm(voet + z) / doek + 0.5; vec3 W = voet + v; gl_Position = vec4(scherm(W) / doek * 2.0, -(W.y * sin(e) + W.z * cos(e)) / 9000.0, 1); }`);
+/* ---------- beelden ---------- */
+const leeg = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })), beeld = []; leeg.asp = 1;
+const laad = i => beeld[i] || (beeld[i] = { klaar: Kit.image("werk/" + P[i].beeld).then(im => { Object.assign(beeld[i], texture(im, { wrap: gl.CLAMP_TO_EDGE })); Kit.kick(); }) }), zien = i => laad(i).tex ? beeld[i] : leeg;
+/* ---------- vallen en opstaan ---------- */
+let nu = 0, fase = 0, voor = 0, achter = 1 % N, golf = { x: 0, y: 0, t: 99 }, K = 1, R = 1, W = 40, V = 40, duur = 2, wacht = 0, rust = 0, gemaakt = "", mx = 0, my = 0, beef = 0; // fase 0 = ze staan, 1 = ze liggen
+const bezig = () => golf.t < duur;
+async function naar(n, x = Math.random(), y = Math.random() * 0.5) {
+  n = (n + N) % N; if (bezig() || n === nu || wacht) return; wacht = 1; await laad(n).klaar; wacht = 0; nu = n; laad((n + 1) % N); if (fase) voor = n; else achter = n; fase = 1 - fase; golf = { x: x * K, y: y * R, t: Kit.calm ? 99 : 0 }; duur = Math.hypot(Math.max(x, 1 - x) * K * 0.75, Math.max(y, 1 - y) * R) * 0.042 + 0.6; klok = 0; zeg(); Kit.kick();
+}
+let klok = 0; function zeg() { const w = P[nu], a = onder.querySelector("a"); onder.querySelector("h1").textContent = w.titel; onder.querySelector("span").textContent = w.zin; a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; } }
+zeg(); laad(0); laad(1 % N); const [links, rechts] = onder.querySelectorAll("button"); links.onclick = () => { rust = 0; naar(nu - 1, 0, 0.5); }; rechts.onclick = () => { rust = 0; naar(nu + 1, 1, 0.5); };
+if (!Kit.tile) {
+  Kit.onTap(p => { rust = 0; naar(nu + 1, p.x, p.y); }); let duw = 0; addEventListener("wheel", e => { rust = 0; if (bezig()) return (duw = 0); duw += e.deltaY; if (Math.abs(duw) > 50) { naar(nu + Math.sign(duw), 0.5, duw > 0 ? 0 : 1); duw = 0; } }, { passive: true });
+  addEventListener("keydown", e => { if (e.target.closest?.("button, a") && (e.key === "Enter" || e.key === " ")) return; const r = e.key === "ArrowDown" || e.key === " " || e.key === "Enter" || (e.key === "ArrowRight" && !Kit.embedded) ? 1 : e.key === "ArrowUp" || (e.key === "ArrowLeft" && !Kit.embedded) ? -1 : 0; if (r) { rust = 0; naar(nu + r); e.preventDefault(); } });
+}
+Kit.hint("klik ergens: geef een zetje — scroll kan ook");
+gl.enable(gl.DEPTH_TEST);
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) { gemaakt = c.w + "x" + c.h; W = Math.max(Kit.tile ? 34 : 36, Math.min(64, innerWidth / (Kit.tile ? 11 : 22))) * c.dpr; W = c.w / Math.ceil(c.w / W); V = W * 1.25; K = Math.round(c.w / W) + 2; R = Math.ceil(c.h / V) + 5; if (golf.t > 9) duur = 1; }
+  golf.t += dt; rust += dt; klok += dt; if (!Kit.calm && klok > (Kit.tile ? 4.2 : 6) && (Kit.tile || rust > 6) && !bezig()) naar(nu + 1);
+  const p = Kit.pointer, f = Math.min(1, dt * 10), hard = Math.hypot(p.dx * c.w, p.dy * c.h) / c.dpr; mx += ((p.x - 0.5) * c.w - mx) * f; my += ((0.5 - p.y) * c.h - my) * f; beef += (Math.min(0.3, p.real ? 0.12 + hard * 0.02 : 0.14) * (Kit.calm ? 0 : 1) - beef) * Math.min(1, dt * 5);
+  const s = V / Math.sin(KIJK), h = s * 1.45, d = h * 0.15, leun = Math.PI / 2 - Math.asin(d / s), v = zien(voor), a = zien(achter);
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  use(steen, { voor: v, achter: a, asp: [c.w / c.h, v.asp, a.asp], doek: [c.w, c.h], rooster: [K, R], muis: [mx, my], maat: [W, s, h, d], golf: [golf.x, golf.y, golf.t, fase ? 0 : 1], e: KIJK, leun, marge: c.h / 2 + V * 1.2, tril: beef }); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, K * R);
+});
+</script>
+</body>
+</html>

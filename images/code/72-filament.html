@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>filament</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: pointer; }
+  .klaar { position: fixed; left: 0; right: 0; bottom: 34px; display: flex; gap: 24px; justify-content: center; font: 17px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; opacity: 0; visibility: hidden; transition: opacity 0.8s, visibility 0.8s; } .klaar.aan { opacity: 1; visibility: visible; } .klaar a, .klaar button { font: inherit; color: #fff; background: none; border: 0; padding: 8px 2px; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; } .klaar :focus-visible { outline: 2px solid #ff7a2a; }
+  .stand { position: fixed; right: 18px; top: 16px; font: 11px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; color: #a0a0a0; pointer-events: none; } .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .tegel .klaar, .tegel .stand { display: none; }
+</style>
+</head>
+<body>
+<h1 class="alleen"></h1><div class="alleen" role="progressbar" aria-label="laden" aria-valuemin="0" aria-valuemax="100"></div>
+<div class="stand" aria-hidden="true"></div>
+<div class="klaar"><a>ga verder</a><button>print nog eens</button></div>
+<script>
+// Een laadscherm: je naam wordt geprint, laag voor laag, in oranje filament. Is alles geladen, dan gaat het licht aan.
+// Houd ingedrukt om sneller te printen. Voor je eigen site: zet in LADEN wat er binnen moet zijn.
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, balk = document.querySelector("[role=progressbar]"), eind = document.querySelector(".klaar"), stand = document.querySelector(".stand"); let binnen = 0;
+const LADEN = P.map(w => Kit.image("werk/" + w.beeld)); LADEN.forEach(b => b.then(() => binnen++));
+document.querySelector("h1").textContent = WERK.naam; eind.querySelector("a").href = WERK.thuis; eind.querySelector("button").onclick = e => { opnieuw(); e.target.blur(); };
+/* ---------- één streng: een afgeronde staaf, uit hoekpuntnummers ---------- */
+const RING = 10, STUK = 5, draad = program(`in vec3 no, w; flat in float laag; uniform float P, aan, spiegel; uniform vec3 oog; out vec4 uit;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
+  void main() { vec3 n = normalize(no), v = normalize(oog - w), L = normalize(vec3(-0.5, 0.8, 0.6)); float d = max(0.0, dot(n, L)), g = pow(max(0.0, dot(reflect(-L, n), v)), 26.0), rand = pow(1.0 - max(0.0, dot(n, v)), 2.5); vec3 oranje = vec3(1.0, 0.27, 0.03);
+    vec3 k = oranje * (0.09 + 0.62 * d) + vec3(1.0, 0.7, 0.5) * (g * 0.42 + rand * 0.16); float heet = exp(-max(0.0, P - laag) * 1.3); k += vec3(1.0, 0.4, 0.1) * heet * 0.8;
+    float dik = 0.62 + 0.38 * pow(max(0.0, abs(n.z)), 1.3); vec3 licht = mix(vec3(0.95, 0.13, 0.0), vec3(1.0, 0.4, 0.07), dik * dik) * (0.8 + 0.35 * dik) + 0.06 * hash(floor(w.xy * 60.0)) + g * 0.2; k = mix(k, licht, aan);
+    if (spiegel < 0.0) k *= 0.3 * exp(w.y * 1.6); uit = vec4(k, 1); }`,
+  `layout(location = 0) in vec4 s; uniform mat4 m; uniform float P, dikte, hoog, breed, spiegel; out vec3 no, w; flat out float laag;
+  void main() { int q = gl_VertexID / 6, k = gl_VertexID % 6, r = q / ${RING}, h = q % ${RING}; if (k == 1 || k > 3) h += 1; if (k == 2 || k == 3 || k == 5) r += 1; laag = s.w; float a = float(h) / ${RING}.0 * 6.28319, ca = cos(a), sa = sin(a), f = clamp(P - s.w, 0.0, 1.0), x0 = s.x, x1 = s.y; bool terug = mod(s.w, 2.0) > 0.5; float kop = mix(-breed, breed, terug ? 1.0 - f : f); if (terug) x0 = max(x0, kop); else x1 = min(x1, kop); if (x1 <= x0 || f <= 0.0) { gl_Position = vec4(2, 2, 2, 1); return; }
+    float o = min(hoog * 0.6, (x1 - x0) * 0.5), t = float(r), u = t < 0.5 ? 0.0 : t < 1.5 ? 0.45 : t < 2.5 ? 1.0 : t < 3.5 ? 1.0 : t < 4.5 ? 0.45 : 0.0; float x = t < 0.5 ? x0 : t < 1.5 ? x0 + o * 0.12 : t < 2.5 ? x0 + o : t < 3.5 ? x1 - o : t < 4.5 ? x1 - o * 0.12 : x1; float rr = t < 0.5 || t > 4.5 ? 0.3 : u < 0.9 ? 0.82 : 1.0; float z = sign(ca) * pow(abs(ca), 0.4) * dikte * rr, y = sa * hoog * 0.56 * rr; float kant = t < 1.5 ? -1.0 : t > 3.5 ? 1.0 : 0.0; no = normalize(vec3(kant * (t < 0.5 || t > 4.5 ? 2.0 : 0.6), sa, ca)); w = vec3(x, s.z + y + 0.06 * hoog * sin(x * 31.0 + s.w * 2.3), z); w.y *= spiegel; no.y *= spiegel; gl_Position = m * vec4(w, 1); }`);
+const kist = program(`in vec3 no; uniform vec3 kl; out vec4 uit; void main() { uit = vec4(kl * (0.3 + 0.9 * max(0.0, dot(no, normalize(vec3(-0.5, 0.8, 0.6))))), 1); }`, `uniform mat4 m; uniform vec3 van, tot; uniform float spits; out vec3 no; void main() { int f = gl_VertexID / 6, k = gl_VertexID % 6, x = f / 2; vec2 q = vec2(k == 1 || k > 3 ? 1.0 : 0.0, k == 2 || k == 3 || k == 5 ? 1.0 : 0.0); float s = float(f % 2); vec3 p = x == 0 ? vec3(s, q) : x == 1 ? vec3(q.y, s, q.x) : vec3(q, s); no = vec3(0); no[x] = s * 2.0 - 1.0; p.xz = mix(vec2(0.5), p.xz, mix(1.0, p.y * 0.85 + 0.15, spits)); gl_Position = m * vec4(mix(van, tot, p), 1); }`);
+// de gloed: dezelfde tekst, wazig, er achter
+const gloed = program(`in vec2 u; uniform sampler2D s; uniform float aan; out vec4 uit; void main() { float a = 0.0; for (float l = 3.0; l < 8.0; l++) a += textureLod(s, u, l).r * 0.2; vec2 r = min(u, 1.0 - u); a *= smoothstep(0.0, 0.14, r.x) * smoothstep(0.0, 0.2, r.y); uit = vec4(vec3(1.0, 0.28, 0.04) * a * aan * 0.8, 1); }`, `uniform mat4 m; uniform vec4 vak; out vec2 u; void main() { u = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = m * vec4(vak.xy + u * vak.zw, -0.12, 1); }`);
+/* ---------- de slicer: van letters naar strengen ---------- */
+let strengen = 0, lagen = 1, hoog = 0.04, breed = 1, kruin = 1, wolk = null, vak = [0, 0, 1, 1], ys = [], gemaakt = "", p = 0, snel = 0, na = -1, aan = 0, rust = 0; const VER = 6, HOEK = 0.6, vb = gl.createBuffer(), vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(0, 1); gl.bindVertexArray(null);
+function slice() {
+  gemaakt = c.w + "x" + c.h; const asp = c.w / c.h, woorden = WERK.naam.split(" "), half1 = Math.ceil(woorden.length / 2), regels = asp > 2.1 || woorden.length < 2 ? [WERK.naam] : asp > 1.1 ? [woorden.slice(0, half1).join(" "), woorden.slice(half1).join(" ")] : woorden.reduce((r, w) => { const l = r.length - 1; l >= 0 && r[l].length + w.length < 8 && (w[0] === w[0].toLowerCase() || r[l][0] === r[l][0].toLowerCase()) && r[l] !== woorden[0] ? (r[l] += " " + w) : r.push(w); return r; }, []);
+  const px = 160, d = document.createElement("canvas"), F = `700 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; let q = d.getContext("2d", { willReadFrequently: true }); q.font = F; q.letterSpacing = "-3px"; const br = Math.max(...regels.map(r => q.measureText(r).width)), rh = px * 0.8, pad = px * 0.9; d.width = Math.ceil(br + pad * 2); d.height = Math.ceil(rh * regels.length + pad * 2); q = d.getContext("2d", { willReadFrequently: true }); q.fillStyle = "#000"; q.fillRect(0, 0, d.width, d.height); q.font = F; q.letterSpacing = "-3px"; q.fillStyle = "#fff"; regels.forEach((r, i) => q.fillText(r, (d.width - q.measureText(r).width) / 2, pad + rh * (i + 1) - px * 0.04));
+  if (wolk) gl.deleteTexture(wolk.tex); wolk = texture(d); const beeld = q.getImageData(0, 0, d.width, d.height).data, half = VER * Math.tan(HOEK / 2) / Math.min(1, asp * 1.18), sch = Math.min(half * asp * 2 * (Kit.tile ? 0.86 : 0.8) / br, half * 2 * 0.62 / (rh * regels.length)), bodem = pad + rh * regels.length, stap = regels.length > 2 ? px / 19 : px / 26; hoog = stap * sch; const uit = []; let n = 0; ys = [];
+  for (let y = bodem + px * 0.02; y > pad - px * 0.05; y -= stap) { const Y = Math.round(y - stap / 2), rij = []; if (Y < 0 || Y >= d.height) continue; let van = -1; for (let x = 0; x <= d.width; x++) { const v = x < d.width && beeld[(Y * d.width + x) * 4] > 127; if (v && van < 0) van = x; if (!v && van >= 0) { if (x - van > 3) rij.push([van, x]); van = -1; } } if (!rij.length) continue; const hy = (bodem - y + stap / 2) * sch + hoog * 0.3; rij.forEach(([a, b]) => uit.push((a - d.width / 2) * sch, (b - d.width / 2) * sch, hy, n)); ys.push(hy); n++; }
+  lagen = n; strengen = uit.length / 4; breed = br / 2 * sch * 1.02; kruin = rh * regels.length * sch; vak = [-d.width / 2 * sch, -(d.height - bodem) * sch, d.width * sch, d.height * sch]; gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uit), gl.STATIC_DRAW);
+}
+function opnieuw() { p = 0; snel = 0; na = -1; aan = 0; rust = 0; eind.classList.remove("aan"); Kit.kick(); }
+let ruimte = false; addEventListener("keydown", e => { if (e.key === " " && !e.target.closest?.("a, button")) { ruimte = true; e.preventDefault(); } }); addEventListener("keyup", e => e.key === " " && (ruimte = false));
+Kit.hint("houd ingedrukt om sneller te printen"); gl.enable(gl.DEPTH_TEST); let om = 0, op = 0;
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) slice(); rust += dt; const mag = binnen / LADEN.length, hard = (Kit.pointer.down && Kit.pointer.real) || ruimte; if (Kit.calm && p < mag) p = mag;
+  if (na < 0) { const wil = p < mag ? (hard ? 0.42 : Kit.tile ? 0.16 : 0.13) : 0; snel += (wil - snel) * Math.min(1, dt * 5); p = Math.min(mag, p + snel * dt); if (p >= 1) { na = 0; dispatchEvent(new Event("geprint")); } balk.setAttribute("aria-valuenow", Math.round(p * 100)); } else { na += dt; aan += ((na > 1.1 || Kit.calm ? 1 : 0) - aan) * (Kit.calm ? 1 : Math.min(1, dt * 2.6)); if ((na > 2.2 || Kit.calm) && !Kit.tile) eind.classList.add("aan"); if (!Kit.calm && (Kit.tile ? na > 5 : na > 14 && rust > 30 && !Kit.pointer.real)) opnieuw(); }
+  const PR = Math.min(lagen, p * lagen), laag = Math.min(lagen - 1, Math.floor(PR)), f = PR >= lagen ? 1 : PR - laag; stand.textContent = p < 1 ? `laag ${laag + 1} van ${lagen}` : ""; om += ((Kit.pointer.x - 0.5) * (Kit.calm ? 0 : 0.9) - om) * Math.min(1, dt * 3); op += (0.16 + (Kit.pointer.y - 0.5) * (Kit.calm ? 0 : 0.2) - op) * Math.min(1, dt * 3);
+  const cam = Kit.camera({ om, op: Math.max(0.03, op), ver: VER, asp: c.w / c.h, hoek: HOEK, hoogte: kruin * 0.45 }), o = Math.max(0.03, op), oog = [-Math.sin(om) * Math.cos(o) * VER * -1, kruin * 0.45 + Math.sin(o) * VER, Math.cos(om) * Math.cos(o) * VER], U = { m: cam.m, P: PR, dikte: Math.min(0.14, kruin * 0.16), hoog, breed, aan, oog };
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.bindVertexArray(vao);
+  for (const spiegel of [-1, 1]) { use(draad, { ...U, spiegel }); gl.drawArraysInstanced(gl.TRIANGLES, 0, RING * STUK * 6, strengen); if (spiegel < 0) gl.clear(gl.DEPTH_BUFFER_BIT); } gl.bindVertexArray(null);
+  if (aan > 0.01) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(gloed, { m: cam.m, vak, s: wolk, aan: aan * (0.96 + 0.04 * Math.sin(t * 1.3)) }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); }
+  const weg = na < 0 ? 0 : Math.min(1, na / 1.4) ** 2, heen = laag % 2 === 0, hx = breed * (heen ? f * 2 - 1 : 1 - f * 2) * (1 + weg * 0), hy = (ys[laag] || 0) + hoog * 0.5 + weg * 6, s = Math.max(0.12, Math.min(0.2, breed * 0.1)); // de printkop
+  if (weg < 1 && !(Kit.calm && p >= 1)) { const K = (van, tot, kl, spits = 0) => { use(kist, { m: cam.m, van, tot, kl, spits }); gl.drawArrays(gl.TRIANGLES, 0, 36); }; K([hx - s * 0.2, hy, -s * 0.2], [hx + s * 0.2, hy + s * 0.5, s * 0.2], [0.95, 0.66, 0.25], 1); K([hx - s * 0.45, hy + s * 0.5, -s * 0.4], [hx + s * 0.45, hy + s * 0.95, s * 0.4], [0.5, 0.5, 0.53]); K([hx - s * 0.6, hy + s * 1.05, -s * 0.55], [hx + s * 0.6, hy + s * 2.2, s * 0.55], [0.13, 0.13, 0.14]); K([hx - s * 0.06, hy + s * 2.2, -s * 0.06], [hx + s * 0.06, hy + 9, s * 0.06], [1, 0.3, 0.04]); [-0.25, 0.35].forEach(q => K([-9, hy + s * (1.6 + q), -s * 0.75], [9, hy + s * (1.75 + q), -s * 0.6], [0.34, 0.34, 0.37])); }
+});
+</script>
+</body>
+</html>
