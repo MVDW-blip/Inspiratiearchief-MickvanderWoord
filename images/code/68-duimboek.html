@@ -70,7 +70,7 @@ Kit.loop((t, dt) => {
   // een blad haalt het blad ervoor nooit in
   los.forEach((q, j) => { q.t += dt / q.d; const v = los[j - 1]; if (v && v.r === q.r) q.t = Math.max(0, Math.min(q.t, v.t - 0.07)); }); los = los.filter(q => q.t < 1 && !Kit.calm);
   const asp = c.w / c.h, smal = asp < 1.1, p = Kit.pointer, i = W(), b = laad(i), open = nu >= 0, wil = !open ? 0.5 : smal ? 0.42 : 0.18; mid += (wil - mid) * Math.min(1, dt * 5);
-  const cam = Kit.camera({ om: Kit.calm ? 0 : (p.x - 0.5) * 0.16, op: -0.5 + (Kit.calm ? 0 : (p.y - 0.5) * 0.12), ver: 4, asp, hoek: smal ? 0.33 : 0.4, hoogte: 0 }); U = { m: cam.m, H, mid, schuif: (smal ? 0 : -0.1) + (schuif > 0 ? -zacht(schuif) * 1.9 : schuif < 0 ? zacht(-schuif) * 1.9 : 0) };
+  const cam = Kit.camera({ om: Kit.calm ? 0 : (p.x - 0.5) * 0.16, op: -0.5 + (Kit.calm ? 0 : (p.y - 0.5) * 0.12), ver: 4, asp, hoek: smal ? (Kit.tile ? 0.33 : 0.36) : 0.4, hoogte: 0 }); U = { m: cam.m, H, mid, schuif: (smal ? 0 : -0.1) + (schuif > 0 ? -zacht(schuif) * 1.9 : schuif < 0 ? zacht(-schuif) * 1.9 : 0) };
   into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const rest = Math.max(0, Math.min(1, (BL - nu) / BL)), D = 0.12, RS = D * rest + 0.004, LS = D * (1 - rest) + 0.004, h = H / 2, kaftLos = los.some(q => q.van < 0), donker = b.kl.map(x => x * 0.85);
   kist([0, -h - 0.008, -0.016], [1.015, h + 0.008, 0], donker); kist([0, -h, 0], [1, h, RS], PAPIER, 1); // achterkaft en wat nog komt

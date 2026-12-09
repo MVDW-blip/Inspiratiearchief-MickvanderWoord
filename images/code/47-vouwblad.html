@@ -99,7 +99,7 @@ function pas() {
   vel = []; getekend = -2; doel = Math.min(doel, M); stand = Math.min(stand, M);
 }
 const dpr = () => Math.min(devicePixelRatio || 1, Kit.tile ? 1 : 2);
-function geef(k) { if (!vel[k]) { const f = formaat(k), s = E * dpr() * Math.max(1, Math.min(2.6, 1400 / (f.w * E * dpr() + 1) * 0.5)); vel[k] = druk(k, f.w * s, f.h * s); } return vel[k]; }
+function geef(k) { if (!vel[k]) { const f = formaat(k), s = E * dpr() * Math.max(1, Math.min(3.4, 2000 / (f.w * E * dpr() + 1) * 0.5)); vel[k] = druk(k, f.w * s, f.h * s); } return vel[k]; }
 function zet(cv, bron, x, y, w, h) { cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h)); cv.getContext("2d").drawImage(bron, x, y, w, h, 0, 0, cv.width, cv.height); }
 const plaats = (el, x, y, w, h) => Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
 function teken(k) { // klaarzetten voor de overgang van formaat k naar k + 1
@@ -135,7 +135,7 @@ function toon(s) {
   if (k === M) onder.style.filter = "none";
   // altijd in het midden, en klein formaat iets dichterbij
   const mx = k === M ? 0 : opzij ? -a.w * E / 2 * (1 - e) : -a.w * E / 2, my = k === M ? 0 : opzij ? -a.h * E / 2 : -a.h * E / 2 * (1 - e);
-  const groot = 1 + 0.9 * (1 - s / M) ** 3, p = Kit.pointer, kx = Kit.calm ? 0 : (p.x - 0.5) * 14 * (1 - s / M * 0.75), ky = Kit.calm ? 0 : (p.y - 0.5) * -12 * (1 - s / M * 0.75);
+  const groot = 1 + 1.6 * (1 - s / M) ** 3, p = Kit.pointer, kx = Kit.calm ? 0 : (p.x - 0.5) * 14 * (1 - s / M * 0.75), ky = Kit.calm ? 0 : (p.y - 0.5) * -12 * (1 - s / M * 0.75);
   blad.style.transform = `rotateX(${(ky + Math.sin(e * Math.PI) * 14).toFixed(2)}deg) rotateY(${kx.toFixed(2)}deg) scale(${groot.toFixed(4)}) translate(${mx.toFixed(2)}px, ${my.toFixed(2)}px)`;
 }
 /* ---------- bedienen ---------- */

@@ -74,8 +74,8 @@ const laden = P.map((w, i) => {
 });
 function pas() { // alles op maat van het venster
   const w = innerWidth, h = innerHeight, staand = h > w * 1.05;
-  B = Kit.tile ? w * 0.6 : staand ? w * 0.8 : Math.min(w * 0.5, h * 0.92);
-  L = Math.min(h * (staand ? 0.5 : 0.62) / N, B * 0.09);
+  B = Kit.tile ? w * 0.6 : staand ? w * 0.8 : Math.min(w * 0.5, h * (h < 520 ? 0.72 : 0.92));
+  L = Math.min(h * (Kit.tile ? 0.62 : staand ? 0.5 : h < 520 ? 0.5 : 0.55) / N, B * 0.09);
   D = B * 0.7;
   hg = L * N;
   const s = kast.style;
