@@ -21,14 +21,15 @@
 // Klik op een onderdeel om erheen te gaan; klik nog eens en je krijgt het volgende stuk. Je keuze blijft bewaard in deze browser.
 // Nieuw stuk gemaakt? Zet het hieronder bij het goede onderdeel.
 const ONDERDELEN = [
+  ["laden", "67-lont"],
   ["opening", "57-schaduw", "45-kier", "53-vacuum"],
   ["menu", "56-stekker", "58-vertrek", "46-laden"],
   ["overzicht", "54-lichtbak", "62-vlek", "52-kookwekker", "55-bon"],
-  ["project", "61-uitklap", "59-werktekening", "47-vouwblad"],
+  ["project", "61-uitklap", "68-duimboek", "59-werktekening", "47-vouwblad"],
   ["overgang", "60-rolgordijn", "49-rits"],
-  ["over mij", "50-kortom"],
+  ["over mij", "50-kortom", "65-afdruk"],
   ["contact", "63-beslagen", "51-bel"],
-  ["404", "48-vermist"]
+  ["404", "48-vermist", "66-verdwaald"]
 ].map(([naam, ...stuk]) => ({ naam, stuk })), kaal = f => f.replace(/^\d+-/, "");
 const toeval = n => Math.floor(Math.random() * n);
 

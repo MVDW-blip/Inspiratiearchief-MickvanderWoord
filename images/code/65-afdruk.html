@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>afdruk</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: none; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<p class="alleen"></p>
+<script>
+// Over mij, als vingerafdruk. Elke lijn is leesbaar: het is één zin die van buiten naar binnen kringelt. Je vinger is het vergrootglas.
+// Oranje woorden zijn werk: ga eroverheen en de hele afdruk neemt de kleuren van dat werk aan. Klik en je drukt opnieuw; geen twee afdrukken zijn gelijk.
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2 }), F = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+/* ---------- de tekst: werk.js, met elk woord op zijn langst ---------- */
+let s = WERK.over, v = ""; while (s !== v) { v = s; s = s.replace(/\[([^\[\]|]*)\|([^\[\]]*)\]/g, "$2"); }
+const WOORDEN = [], bron = WERK.naam + ". Hoi. " + s + " "; bron.split(/(\{[^}]+\})/).forEach(d => { const m = d.match(/^\{([^}]+)\}$/); if (m) { let n = 3; for (let i = WOORDEN.length - 1; i >= 0 && n > 0; i--, n--) WOORDEN[i][1] = m[1]; } else d.split(/\s+/).filter(Boolean).forEach(w => /^[.,?!]+$/.test(w) && WOORDEN.length ? (WOORDEN[WOORDEN.length - 1][0] += w) : WOORDEN.push([w, ""])); });
+document.querySelector(".alleen").textContent = WOORDEN.map(w => w[0]).join(" ");
+const TEKEN = []; WOORDEN.forEach(([w, b]) => { [...w].forEach(l => TEKEN.push([l, b])); TEKEN.push([" ", ""]); });
+/* ---------- kleuren van het werk, op een grof rooster ---------- */
+const Q = 56, kleuren = {}; [...new Set(WOORDEN.map(w => w[1]).filter(Boolean))].forEach(b => Kit.image("werk/" + b).then(im => { const d = document.createElement("canvas"); d.width = d.height = Q; const q = d.getContext("2d", { willReadFrequently: true }), iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, k = Math.min(iw, ih * 0.76); q.drawImage(im, (iw - k) / 2, (ih - k / 0.76) / 2, k, k / 0.76, 0, 0, Q, Q); try { const p = q.getImageData(0, 0, Q, Q).data, uit = []; for (let i = 0; i < Q * Q; i++) { const r = p[i * 4], gr = p[i * 4 + 1], bl = p[i * 4 + 2], l = Math.max(r, gr, bl, 1), f = Math.max(1, 115 / l); uit.push([r, gr, bl].map(x => Math.min(1, x * f / 255))); } kleuren[b] = uit; Kit.kick(); } catch {} }));
+/* ---------- letters op de videokaart ---------- */
+const SOORT = [...new Set(TEKEN.map(t => t[0]))], KOL = 8, CEL = 96, LET = 66, vel = document.createElement("canvas"); vel.width = KOL * CEL; vel.height = Math.ceil(SOORT.length / KOL) * CEL; const g = vel.getContext("2d"); g.font = `600 ${LET}px ${F}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#fff";
+const BREED = {}; SOORT.forEach((l, i) => { g.fillText(l, (i % KOL + 0.5) * CEL, (Math.floor(i / KOL) + 0.52) * CEL); BREED[l] = g.measureText(l).width / LET + 0.03; }); const NR = Object.fromEntries(SOORT.map((l, i) => [l, i])), atlas = texture(vel), MAX = 9000, buf = new Float32Array(MAX * 9), vb = gl.createBuffer(), vao = gl.createVertexArray();
+gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf.byteLength, gl.DYNAMIC_DRAW); [[0, 4, 0], [1, 1, 16], [2, 4, 20]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 36, o); gl.vertexAttribDivisor(l, 1); }); gl.bindVertexArray(null);
+const teken = program(`in vec2 u; in vec4 k; uniform sampler2D s; out vec4 uit; void main() { float a = texture(s, u, -0.6).a * k.a; uit = vec4(k.rgb * a, a); }`, `layout(location = 0) in vec4 p; layout(location = 1) in float nr; layout(location = 2) in vec4 kl; uniform vec2 doek, rooster; uniform float maat; out vec2 u; out vec4 k;
+  void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1), h = (q - 0.5) * maat; vec2 w = p.xy + vec2(p.z * h.x - p.w * h.y, p.w * h.x + p.z * h.y); gl_Position = vec4(w.x / doek.x * 2.0 - 1.0, 1.0 - w.y / doek.y * 2.0, 0, 1); float i = nr; vec2 c = vec2(mod(i, rooster.x), floor(i / rooster.x)); u = (c + q) / rooster; u.y = 1.0 - u.y; k = kl; }`);
+/* ---------- de afdruk: een spiraal die nergens recht is ---------- */
+let X, Y, A, n = 0, STAP = 1, px = 12, R = 300, cx = 0, cy = 0, zaad = 3, breedtes = {}, inktje = null, sinds = 0, maat = "";
+const SMAL = 0.74;
+function maak() {
+  R = Math.min(c.h * 0.475, c.w * 0.485 / SMAL); cx = c.w / 2; cy = c.h / 2; const ringen = Kit.tile ? 13 : Math.max(14, Math.min(22, R / c.dpr / 16)), gat = R / ringen; px = gat * 0.98; STAP = Math.max(1, px * 0.1);
+  const r = i => { const q = Math.sin(zaad * 91.7 + i * 47.3) * 43758.5; return q - Math.floor(q); }, f1 = r(1) * 6.28, f2 = r(2) * 6.28, f3 = r(3) * 6.28, kern = 0.3 + r(4) * 0.15, kant = r(5) < 0.5 ? -1 : 1;
+  const xs = [], ys = [], as = []; let lx = 0, ly = 0; const eind = ringen * 2 * Math.PI;
+  for (let h = eind; h > 2; ) { const ra = h / eind, b = 1 - ra, e = Math.cos(h), z = -Math.sin(h); // rustige bogen aan de rand, een scheve lus in het midden
+    let x = e * ra * SMAL, y = z * ra; const los = Math.sin(Math.PI * Math.min(1, ra * 1.1)) ; x *= 1 - kern * b; x += kant * kern * 0.5 * b * Math.sin(y * 2.6 + 0.6) + 0.05 * los * Math.sin(y * 5 + f1); y += 0.04 * los * Math.sin(x * 7 + f2) + 0.05 * los * Math.sin(x * 3 + f3) + kern * 0.45 * b * b; x *= R; y *= R;
+    if (xs.length) { const d = Math.hypot(x - lx, y - ly), k = Math.max(1, Math.round(d / STAP)); for (let j = 1; j <= k; j++) { xs.push(lx + (x - lx) * j / k); ys.push(ly + (y - ly) * j / k); as.push(Math.atan2(y - ly, x - lx)); } } else { xs.push(x); ys.push(y); as.push(Math.PI / 2 * 0); }
+    lx = x; ly = y; h -= Math.min(0.06, 9 * c.dpr / Math.max(8, ra * R)); }
+  X = Float32Array.from(xs); Y = Float32Array.from(ys); A = Float32Array.from(as); n = X.length; if (n > 1) A[0] = A[1];
+  breedtes = { _: 0 }; SOORT.forEach(l => (breedtes[l] = BREED[l] * px / STAP)); TEKEN.forEach(q => (breedtes._ += breedtes[q[0]]));
+  inktje = new Float32Array((n >> 4) + 1); for (let i = 0; i < inktje.length; i++) { const o = i * 16, a = X[o] / R * 3, b = Y[o] / R * 3, w = Math.sin(a * 1.7 + f1) * Math.sin(b * 1.9 + f2) + 0.5 * Math.sin(a * 4.1 + b * 3.3 + f3); inktje[i] = r(i + 20) < 0.01 ? 0 : Math.max(0.3, Math.min(1, 0.95 + w * 0.36)); } // waar de vinger niet goed drukte
+}
+let stroom = 0, duw = 0, lens = 0, lx = 0, ly = 0, beeld = "", menging = 0, vast = 0, idee = 0;
+addEventListener("wheel", e => { duw += e.deltaY * 0.9; Kit.kick(); }, { passive: true });
+addEventListener("keydown", e => { if (e.key === "ArrowDown" || (e.key === "ArrowRight" && !Kit.embedded)) duw += 160; if (e.key === "ArrowUp" || (e.key === "ArrowLeft" && !Kit.embedded)) duw -= 160; if (e.key === "Enter" || e.key === " ") druk(); });
+function druk() { zaad = Math.random() * 100; maak(); sinds = 0; Kit.kick(); }
+Kit.onTap(() => Kit.tile || druk());
+Kit.hint("lees met je muis — klik voor een nieuwe afdruk");
+Kit.loop((t, dt) => {
+  if (maat !== c.w + "x" + c.h) { maat = c.w + "x" + c.h; maak(); }
+  sinds += dt; const p = Kit.pointer; stroom += ((Kit.calm ? 0 : 16 * c.dpr) * dt + duw * Math.min(1, dt * 8) * c.dpr) / STAP; duw *= 1 - Math.min(1, dt * 8);
+  lx += (p.x * c.w - cx - lx) * Math.min(1, dt * 12); ly += (p.y * c.h - cy - ly) * Math.min(1, dt * 12); lens += ((p.real || !Kit.calm ? 1 : 0) - lens) * Math.min(1, dt * 5);
+  const LR = Math.max(R * 0.42, 100 * c.dpr), M = Math.max(0.9, 42 * c.dpr / px - 1) * lens; // in het midden van de lens zijn de letters ongeveer 34 pixels hoog
+  const N = TEKEN.length, kl = kleuren[beeld], drukT = Kit.calm ? 1 : Math.min(1, sinds / 0.6); let gevonden = "", beste = 1e9, m = 0, i = -((((-stroom) % breedtes._) + breedtes._) % breedtes._), k = 0;
+  while (i + breedtes[TEKEN[k][0]] < 0) { i += breedtes[TEKEN[k][0]]; k = (k + 1) % N; }
+  for (; i < n && m < MAX; k = (k + 1) % N) {
+    const [l, b] = TEKEN[k], w = breedtes[l], o = Math.floor(i + w / 2); i += w; if (l === " " || o < 0 || o >= n) continue;
+    let x = X[o], y = Y[o], sch = 1, ink = inktje[o >> 4]; const a = A[o], rr = Math.hypot(x / SMAL, y) / R; if (rr > drukT * 1.3) continue;
+    const dx = x - lx, dy = y - ly, d = Math.hypot(dx, dy); if (b && d < beste && d < px * 1.6) { beste = d; gevonden = b; }
+    if (d < LR) { const u = d / LR, q = M * u + 1; sch = (M + 1) / (q * q); const f = (M + 1) / q; x = lx + dx * f; y = ly + dy * f; if (sch < 1) sch = Math.max(0.55, sch); ink = Math.max(ink, 1 - u * 0.5); }
+    if (ink <= 0.02) continue; let R1 = 1, G1 = 1, B1 = 1; if (b) { G1 = 0.35; B1 = 0.12; }
+    if (kl && menging > 0.02 && ((k * 7919) % 97) / 97 < menging) { const qx = Math.max(0, Math.min(Q - 1, Math.floor((X[o] / R / SMAL * 0.5 + 0.5) * Q))), qy = Math.max(0, Math.min(Q - 1, Math.floor((Y[o] / R * 0.5 + 0.5) * Q))); [R1, G1, B1] = kl[qy * Q + qx]; ink = Math.max(ink, 0.9); }
+    const z = m++ * 9; buf[z] = cx + x; buf[z + 1] = cy + y; buf[z + 2] = Math.cos(a) * sch; buf[z + 3] = Math.sin(a) * sch; buf[z + 4] = NR[l]; buf[z + 5] = R1; buf[z + 6] = G1; buf[z + 7] = B1; buf[z + 8] = Math.min(1, ink);
+  }
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, buf, 0, m * 9);
+  use(teken, { s: atlas, doek: [c.w, c.h], rooster: [KOL, vel.height / CEL], maat: px * CEL / LET }); gl.bindVertexArray(vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m); gl.bindVertexArray(null); gl.disable(gl.BLEND);
+  if (!p.real) { idee += dt; if (idee > 4) { const bs = Object.keys(kleuren); if (idee < 8.5 && bs.length) gevonden = bs[Math.floor(t / 9) % bs.length]; else if (idee > 9) idee = 0; } } else idee = 0;
+  if (gevonden) { if (gevonden !== beeld && (menging < 0.3 || p.real)) beeld = gevonden; vast = p.real ? 1.2 : 0.2; } vast -= dt; menging += ((vast > 0 && kleuren[beeld] ? 1 : 0) - menging) * Math.min(1, dt * (vast > 0 ? 3 : 1.4));
+});
+</script>
+</body>
+</html>

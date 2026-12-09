@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>duimboek</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: grab; } .doek:active { cursor: grabbing; }
+  .onder { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 22px; display: flex; justify-content: space-between; align-items: end; gap: 20px; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; } .onder p { margin: 0; max-width: 46ch; } .onder a { color: inherit; pointer-events: auto; text-underline-offset: 3px; } .onder div { display: flex; gap: 4px; } .onder button { font: inherit; font-size: 20px; color: #fff; background: none; border: 0; padding: 8px 12px; cursor: pointer; pointer-events: auto; } .onder :focus-visible { outline: 2px solid #fff; } .tegel .onder { display: none; }
+</style>
+</head>
+<body>
+<div class="onder"><p aria-live="polite"><span></span> <a>bekijk</a></p><div><button aria-label="vorige boekje">←</button><button aria-label="volgende boekje">→</button></div></div>
+<script>
+// Een projectpagina voor bewegend beeld: een duimboekje. Houd ingedrukt en de bladzijden schieten onder je duim vandaan; de film loopt zo snel als jij bladert.
+// Heeft een werk een film (zet film: "naam.mp4" in werk.js), dan staat die erin. Anders begint het boekje heel dichtbij en loopt het langzaam achteruit, tot je ziet wat het is.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, N = P.length, BL = 48, H = 0.72, onder = document.querySelector(".onder"), boeken = [], VOLG = [...P.keys()].sort((a, b) => !!P[b].film - !!P[a].film), F = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+const zacht = x => x * x * (3 - 2 * x), KL = ["#ff5a1f", "#f2d21b", "#1746ff", "#e9e4d6", "#1f9a52", "#ff8fb3"], LICHT = ["#f2d21b", "#e9e4d6", "#ff8fb3"], rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), PAPIER = [0.953, 0.937, 0.898];
+function doek(achter, teken) { const d = document.createElement("canvas"); d.width = 1024; d.height = Math.round(1024 * H); const q = d.getContext("2d"); q.fillStyle = achter; q.fillRect(0, 0, d.width, d.height); teken(q, d.width, d.height); return texture(d); }
+function laad(i) { // alles voor één boekje: kaft, beeld, slot en misschien een film
+  if (boeken[i]) return boeken[i]; const w = P[i], kl = KL[i % KL.length], b = (boeken[i] = { im: null, film: [], kl: rgb(kl) });
+  b.kaft = doek(kl, (q, B, h) => { q.fillStyle = LICHT.includes(kl) ? "#111" : "#fff"; q.font = `600 100px ${F}`; const px = Math.min(h * 0.42, 100 * B * 0.82 / q.measureText(w.titel).width); q.font = `600 ${px}px ${F}`; q.fillText(w.titel, B * 0.085, h * 0.88); q.fillStyle = "rgba(0,0,0,0.18)"; q.fillRect(B * 0.05, 0, 3, h); });
+  b.slot = doek("#f3efe5", (q, B, h) => { q.fillStyle = "#111"; const px = h * 0.1; q.font = `500 ${px}px ${F}`; const r = [""]; w.zin.split(" ").forEach(x => { const p = (r[r.length - 1] + " " + x).trim(); q.measureText(p).width > B * 0.82 ? r.push(x) : (r[r.length - 1] = p); }); r.forEach((x, k) => q.fillText(x, B * 0.1, h * 0.16 + k * px * 1.12)); });
+  Kit.image("werk/" + w.beeld).then(im => { b.im = texture(im); Kit.kick(); });
+  if (w.film && location.protocol !== "file:") (async () => { try { // een film in 48 bladzijden knippen
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(await (await fetch("assets/" + w.film)).blob()); await new Promise((ja, nee) => { v.onloadeddata = ja; v.onerror = nee; setTimeout(nee, 9000); v.load(); }); const s = Math.min(1, (Kit.tile ? 260 : 560) / Math.max(v.videoWidth, v.videoHeight)), d = document.createElement("canvas"); d.width = v.videoWidth * s; d.height = v.videoHeight * s;
+    for (let k = 0; k < BL; k++) { v.currentTime = Math.min(v.duration - 0.05, k / BL * Math.min(v.duration, 5)); await new Promise(r => { v.onseeked = r; setTimeout(r, 900); }); d.getContext("2d").drawImage(v, 0, 0, d.width, d.height); b.film[k] = texture(d); Kit.kick(); } } catch {} })();
+  return b;
+}
+/* ---------- bladeren ---------- */
+let wie = 0, nu = -1, los = [], klok = 0, houd = 0, terug = false, rust = 0, wissel = 0, zelf = true, tempo = 0, toets = false;
+const W = () => VOLG[wie];
+function sla(r = 1) { if (r > 0) { if (nu >= BL) return ander(1); los.push({ van: nu, t: 0, r: 1, d: 0.2 + 0.1 * Math.random() + (nu < 0 ? 0.35 : 0) }); nu++; } else { if (nu < 0) return; nu--; los.push({ van: nu, t: 0, r: -1, d: 0.22 }); } Kit.kick(); }
+function ander(r) { if (wissel) return; wissel = r; Kit.kick(); }
+function zeg() { const w = P[W()], a = onder.querySelector("a"); onder.querySelector("span").textContent = w.zin; a.hidden = !w.url; if (w.url) { a.href = w.url; a.target = "_blank"; a.rel = "noopener"; } laad(W()); laad(VOLG[(wie + 1) % N]); }
+zeg(); const [links, rechts] = onder.querySelectorAll("button"); links.onclick = () => { zelf = false; ander(-1); }; rechts.onclick = () => { zelf = false; ander(1); };
+if (!Kit.tile) {
+  c.el.addEventListener("pointerdown", e => { zelf = false; rust = 0; houd = 0.001; terug = e.clientX < innerWidth * 0.3; sla(terug ? -1 : 1); klok = 0.22; }); ["pointerup", "pointercancel", "blur"].forEach(x => addEventListener(x, () => (houd = 0)));
+  let duw = 0; addEventListener("wheel", e => { zelf = false; rust = 0; duw += e.deltaY; while (Math.abs(duw) > 34) { sla(Math.sign(duw)); duw -= Math.sign(duw) * 34; } }, { passive: true });
+  addEventListener("keydown", e => { if (e.target.closest?.("button, a")) return; if (e.key === " " || e.key === "ArrowDown") { zelf = false; rust = 0; toets = true; if (!e.repeat) sla(1); e.preventDefault(); } if (e.key === "ArrowUp") { zelf = false; rust = 0; sla(-1); e.preventDefault(); } if (e.key === "Enter" || (e.key === "ArrowRight" && !Kit.embedded)) { zelf = false; ander(1); } if (e.key === "ArrowLeft" && !Kit.embedded) { zelf = false; ander(-1); } }); addEventListener("keyup", e => { if (e.key === " " || e.key === "ArrowDown") toets = false; });
+}
+Kit.hint("houd ingedrukt om te bladeren — scroll kan ook");
+/* ---------- het boekje zelf ---------- */
+const LICHTJE = `const vec3 L = vec3(-0.34, 0.3, 0.89);`;
+const vel = program(`in vec2 p; in vec3 no; uniform sampler2D s; uniform float soort, H; uniform vec4 uitsnede; uniform vec3 rug; uniform vec2 sch; out vec4 uit; ${LICHTJE}
+  void main() { vec2 q = vec2(p.x, p.y * H), c = vec2(0.527, H * 0.5), t = (q - c) / uitsnede.zw + uitsnede.xy, d = abs(q - c) - vec2(0.437, 0.324), o = abs(t - 0.5); bool foto = soort > 0.5; vec2 w = foto ? t : p; vec3 im = texture(s, vec2(w.x, 1.0 - w.y)).rgb, k = im; vec3 papier = vec3(0.953, 0.937, 0.898);
+    if (foto) { vec2 f = fwidth(q), ft = fwidth(t), e1 = clamp(0.5 - d / f, 0.0, 1.0), e2 = clamp(0.5 + (0.5 - o) / ft, 0.0, 1.0); k = mix(papier, k, e1.x * e1.y * e2.x * e2.y); } if (soort > 1.5) k = papier;
+    vec3 n = normalize(no); if (!gl_FrontFacing) { k = rug * (0.96 + 0.04 * dot(k, vec3(0.33))); n = -n; }
+    k *= mix(0.5, 1.0, smoothstep(-0.02, 0.15, p.x)) * (0.5 + 0.5 * clamp(dot(n, L) / L.z, 0.0, 1.12)); k *= 1.0 - sch.y * (1.0 - smoothstep(sch.x * 0.55, sch.x + 0.12, p.x)); uit = vec4(k, 1); }`,
+  `uniform mat4 m; uniform vec4 buig; uniform float H, mid, schuif; out vec2 p; out vec3 no; // een blad: hoek A bij de rug, die met B verandert tot de rand
+  void main() { float u = float(gl_VertexID >> 1) / 40.0, z = float(gl_VertexID & 1), A = buig.y, B = buig.z, a = A + B * u; vec2 w = abs(B) < 0.001 ? u * vec2(cos(A), sin(A)) : vec2(sin(a) - sin(A), cos(A) - cos(a)) / B; p = vec2(u, z); no = vec3(-sin(a), 0, cos(a)); gl_Position = m * vec4(w.x * buig.w - mid, (0.5 - z) * H * buig.w, buig.x + w.y, 1); gl_Position.y += schuif * gl_Position.w; }`);
+const blok = program(`in vec3 w, no; uniform vec3 kl; uniform float lijn; out vec4 uit; ${LICHTJE} void main() { float a = 0.46 + 0.54 * max(0.0, dot(normalize(no), L)); if (lijn > 0.5 && no.z < 0.5) a *= 0.9 + 0.1 * sin(w.z * 640.0) * (1.0 - smoothstep(0.6, 2.2, fwidth(w.z * 640.0))); uit = vec4(kl * a, 1); }`,
+  `uniform mat4 m; uniform vec3 van, tot; uniform float mid, schuif; out vec3 w, no; void main() { int f = gl_VertexID / 6, k = gl_VertexID % 6, x = f / 2; vec2 q = vec2(k == 1 || k > 3 ? 1.0 : 0.0, k == 2 || k == 3 || k == 5 ? 1.0 : 0.0); vec3 p = vec3(0); float s = float(f % 2); if (x == 0) p = vec3(s, q); else if (x == 1) p = vec3(q.y, s, q.x); else p = vec3(q, s); no = vec3(0); no[x] = s * 2.0 - 1.0; w = mix(van, tot, p); gl_Position = m * vec4(w.x - mid, w.yz, 1); gl_Position.y += schuif * gl_Position.w; }`);
+let schuif = 0, mid = 0.5, U = {}; const niets = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 }));
+function kist(van, tot, kl, lijn = 0) { use(blok, { ...U, van, tot, kl, lijn }); gl.drawArrays(gl.TRIANGLES, 0, 36); }
+function blad(i, k, z, A, B, sch = [0, 0]) { // bladzijde k van boek i: -1 is de kaft, BL het slot
+  const b = laad(i); let s = k < 0 ? b.kaft : b.slot, soort = 0, uitsnede = [0.5, 0.5, 1, 1];
+  if (k >= 0 && k < BL) { const f = b.film[k]; s = f || b.im; soort = s ? 1 : 2; if (s) { const a = s.asp, vol = Math.max(0.874 / a, 0.648), pas = Math.min(0.874 / a, 0.648), t = k / (BL - 1), g = f ? pas : vol * 7 * Math.pow(pas / (vol * 7), zacht(t)); uitsnede = [0.5 + 0.16 * Math.sin(i * 2.4) * (1 - t), 0.5 + 0.14 * Math.cos(i * 3.1) * (1 - t), g * a, g]; if (f) uitsnede[0] = uitsnede[1] = 0.5; } else s = niets; }
+  use(vel, { ...U, s, soort, uitsnede, rug: k < 0 ? b.kl : PAPIER, buig: [z, A, B, k < 0 ? 1.015 : 1], sch }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 82);
+}
+gl.enable(gl.DEPTH_TEST);
+Kit.loop((t, dt) => {
+  rust += dt; const vast = houd > 0 || toets; if (vast && !wissel) { if (houd) houd += dt; klok -= dt; if (klok <= 0) { sla(terug && houd ? -1 : 1); tempo = Math.min(1, tempo + 0.08); klok = 0.115 - 0.045 * tempo; } } else tempo = 0;
+  if (!vast && !wissel && !Kit.calm && (zelf || Kit.tile || rust > 25)) { klok -= dt; if (klok <= 0) { sla(1); klok = nu === 0 ? 0.5 : nu >= BL ? 2.4 : 0.1; } }
+  if (Kit.calm && nu < 0 && zelf) nu = BL - 1;
+  if (wissel) { schuif += dt / 0.34; if (schuif >= 1 || Kit.calm) { wie = (wie + wissel + N) % N; nu = Kit.calm ? BL - 1 : -1; los = []; schuif = Kit.calm ? 0 : -1; wissel = 0; klok = 1; mid = 0.5; zeg(); } } else if (schuif < 0) schuif = Math.min(0, schuif + dt / 0.4);
+  // een blad haalt het blad ervoor nooit in
+  los.forEach((q, j) => { q.t += dt / q.d; const v = los[j - 1]; if (v && v.r === q.r) q.t = Math.max(0, Math.min(q.t, v.t - 0.07)); }); los = los.filter(q => q.t < 1 && !Kit.calm);
+  const asp = c.w / c.h, smal = asp < 1.1, p = Kit.pointer, i = W(), b = laad(i), open = nu >= 0, wil = !open ? 0.5 : smal ? 0.42 : 0.18; mid += (wil - mid) * Math.min(1, dt * 5);
+  const cam = Kit.camera({ om: Kit.calm ? 0 : (p.x - 0.5) * 0.16, op: -0.5 + (Kit.calm ? 0 : (p.y - 0.5) * 0.12), ver: 4, asp, hoek: smal ? 0.33 : 0.4, hoogte: 0 }); U = { m: cam.m, H, mid, schuif: (smal ? 0 : -0.1) + (schuif > 0 ? -zacht(schuif) * 1.9 : schuif < 0 ? zacht(-schuif) * 1.9 : 0) };
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const rest = Math.max(0, Math.min(1, (BL - nu) / BL)), D = 0.12, RS = D * rest + 0.004, LS = D * (1 - rest) + 0.004, h = H / 2, kaftLos = los.some(q => q.van < 0), donker = b.kl.map(x => x * 0.85);
+  kist([0, -h - 0.008, -0.016], [1.015, h + 0.008, 0], donker); kist([0, -h, 0], [1, h, RS], PAPIER, 1); // achterkaft en wat nog komt
+  if (open && !kaftLos) { kist([-1.015, -h - 0.008, -0.016], [0, h + 0.008, 0], donker); kist([-1, -h, 0], [0, h, LS], PAPIER.map(x => x * 0.94), 1); } // wat je al gezien hebt
+  const laagste = los.reduce((m, q) => Math.min(m, q.r > 0 ? q.t : 1 - q.t), 1), tip = Math.max(0, Math.cos(laagste * Math.PI * 0.8)), sch = los.length ? [tip, 0.3 * (1 - laagste * 0.7)] : [0, 0];
+  if (!open) kist([0, -h - 0.008, RS], [1.015, h + 0.008, RS + 0.014], donker); blad(i, nu, RS + (open ? 0.002 : 0.016), 0, 0, sch);
+  los.forEach(q => { const f = q.r > 0 ? q.t : 1 - q.t, e = f * f * (2.2 - 1.2 * f), k = Math.sin(e * Math.PI); blad(i, q.van, RS + (LS - RS) * e + 0.004 + k * 0.004, e * Math.PI, q.van < 0 ? -0.1 * k : -1.25 * k); });
+});
+</script>
+</body>
+</html>

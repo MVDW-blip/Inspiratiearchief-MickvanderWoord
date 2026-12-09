@@ -108,7 +108,7 @@ window.Kit = (() => {
     }
     // wie rust wil (systeeminstelling "verminder beweging") krijgt een stilstaande tegel
     if (calm && tile && t > 1.5 && quiet) return;
-    raf = requestAnimationFrame(frame);
+    if (!raf) raf = requestAnimationFrame(frame); // een test die in zijn eigen beeld kick() roept, mag er geen tweede klok bij krijgen
   }
   // telefoons geven maar een paar WebGL-doeken tegelijk: is dit doek afgepakt, dan begint de test opnieuw zodra hij weer in beeld komt
   function revive() { if (lost && visible && !paused) location.reload(); }

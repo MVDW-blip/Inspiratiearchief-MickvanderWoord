@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>verdwaald</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: none; }
+  .tekst { position: fixed; left: 0; bottom: 0; padding: 22px; margin: 0; max-width: 34ch; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; } .tekst a { color: inherit; pointer-events: auto; text-underline-offset: 3px; }
+  nav { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .werk { position: fixed; inset: 0; z-index: 8; border: 0; padding: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #000; color: #fff; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; cursor: pointer; } .werk::backdrop { background: #000; }
+  .werk img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .werk div { position: absolute; left: 0; right: 0; bottom: 0; padding: 80px 22px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.8)); } .werk h2 { margin: 0 0 8px; font-size: clamp(44px, 9vw, 120px); line-height: 0.95; letter-spacing: -0.035em; font-weight: 500; } .werk p { margin: 0 0 8px; max-width: 50ch; } .werk a { color: inherit; } .werk button { position: absolute; right: 16px; top: 16px; font: inherit; color: #fff; background: #000; border: 0; padding: 10px 14px; cursor: pointer; }
+  .tegel .tekst, .tegel nav { display: none; }
+</style>
+</head>
+<body>
+<nav aria-label="wegwijzer"></nav>
+<p class="tekst">Deze pagina bestaat niet. Je bent verdwaald, maar hier staat een wegwijzer. <a>Terug naar het begin</a></p>
+<dialog class="werk" aria-label="werk"><img alt=""><button>terug</button><div><h2></h2><p></p><a>bekijk</a></div></dialog>
+<script>
+// Een 404-pagina: je bent verdwaald, het is nacht en je hebt een zaklamp. Gelukkig staat er een wegwijzer naar al het werk.
+// De borden zijn zoals echte borden: ze kaatsen het licht terug naar waar het vandaan komt, dus naar jou.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { gl, c, program, use, into, texture } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, B = [{ titel: "het begin", thuis: true }, ...P], N = B.length, nav = document.querySelector("nav"), doos = document.querySelector("dialog");
+document.querySelector(".tekst a").href = WERK.thuis;
+const LEN = 1.34, HG = 0.2, DIK = 0.018, GAT = 0.232, TOP = 1.72, GROND = TOP - N * GAT - 0.85;
+/* ---------- de borden, één groot plaatje ---------- */
+const RH = 96, RW = 672, vel = document.createElement("canvas"); vel.width = RW; vel.height = RH * N; { const g = vel.getContext("2d"); B.forEach((b, i) => { const y = i * RH, geel = b.thuis; g.fillStyle = geel ? "#ffc917" : "#0a4fb4"; g.fillRect(0, y, RW, RH); g.strokeStyle = geel ? "#111" : "#fff"; g.lineWidth = 4; g.strokeRect(9, y + 9, RW - 18, RH - 18); g.fillStyle = geel ? "#111" : "#fff"; let px = 58; const F = () => (g.font = `600 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`); F(); px = Math.min(58, 58 * (RW * 0.74) / g.measureText(b.titel).width); F(); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(b.titel, RW * 0.48, y + RH * 0.53); }); }
+const borden = texture(vel);
+/* ---------- bouwen ---------- */
+const v = []; let zaad = 9; const toeval = () => (zaad = (zaad * 16807) % 2147483647) / 2147483647;
+const vlak = (ps, uv, nor, soort, i) => { for (let j = 1; j < ps.length - 1; j++) [0, j, j + 1].forEach(q => v.push(...ps[q], ...uv[q], ...nor, soort, i)); };
+const bord = B.map((b, i) => ({ h: (i * 2.399 + toeval() * 0.5) % 6.283, y: TOP - i * GAT, kant: 0, trek: 0, tv: 0 }));
+bord.forEach((b, i) => { // een pijl, plat, met twee kanten
+  const x0 = 0.035, x1 = LEN - 0.13, vorm = [[x0, -HG / 2], [x1, -HG / 2], [LEN, 0], [x1, HG / 2], [x0, HG / 2]], U = x => (x - x0) / (LEN - x0), V = y => 1 - (i + 0.5 - y / HG * 0.98) / N;
+  vlak(vorm.map(([x, y]) => [x, y, DIK]), vorm.map(([x, y]) => [U(x), V(y)]), [0, 0, 1], 1, i); vlak(vorm.map(([x, y]) => [x, y, -DIK]), vorm.map(([x, y]) => [1 - U(x), V(y)]), [0, 0, -1], 1, i);
+  vorm.forEach(([ax, ay], j) => { const [bx, by] = vorm[(j + 1) % 5], l = Math.hypot(bx - ax, by - ay); vlak([[ax, ay, DIK], [bx, by, DIK], [bx, by, -DIK], [ax, ay, -DIK]], [[0, 0], [0, 0], [0, 0], [0, 0]], [(by - ay) / l, -(bx - ax) / l, 0], 2, i); });
+});
+const nB = v.length / 10; for (let j = 0; j < 20; j++) { const a = j / 20 * 6.2832, b = (j + 1) / 20 * 6.2832, r = 0.045; vlak([[Math.cos(a) * r, GROND, Math.sin(a) * r], [Math.cos(b) * r, GROND, Math.sin(b) * r], [Math.cos(b) * r, TOP + 0.22, Math.sin(b) * r], [Math.cos(a) * r, TOP + 0.22, Math.sin(a) * r]], [[0, 0], [0, 0], [0, 0], [0, 0]], [Math.cos(a), 0, Math.sin(a)], 3, 99); vlak([[0, TOP + 0.26, 0], [Math.cos(a) * r, TOP + 0.22, Math.sin(a) * r], [Math.cos(b) * r, TOP + 0.22, Math.sin(b) * r]], [[0, 0], [0, 0], [0, 0]], [0, 1, 0], 3, 99); }
+const nP = v.length / 10; vlak([[-30, GROND, -30], [30, GROND, -30], [30, GROND, 30], [-30, GROND, 30]], [[0, 0], [0, 0], [0, 0], [0, 0]], [0, 1, 0], 4, 99); const nG = v.length / 10;
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW); [[0, 3, 0], [1, 2, 12], [2, 3, 20], [3, 2, 32]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, o); }); gl.bindVertexArray(null);
+const prog = program(`
+  in vec3 p, n; in vec2 u; flat in float s, nr; uniform sampler2D t0; uniform vec2 doek, lamp; uniform vec3 oog; uniform float aan, kies, t; out vec4 uit;
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float ruis(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+  void main() {
+    vec2 q = (gl_FragCoord.xy / doek - lamp) * vec2(doek.x / doek.y, 1.0); float d = length(q) / (doek.x < doek.y ? 0.62 : 1.0), bun = smoothstep(0.36, 0.1, d) * (0.82 + 0.18 * smoothstep(0.02, 0.08, abs(d - 0.2))) + 0.1 * exp(-d * 3.0); bun *= aan;
+    vec3 e = normalize(oog - p); float nv = abs(dot(n, e)), ver = length(oog - p), val = 16.0 / (ver * ver); vec3 k;
+    if (s < 1.5) { vec3 b = texture(t0, u).rgb; b *= 0.94 + 0.08 * hash(floor(gl_FragCoord.xy * 0.7)); float krab = smoothstep(0.75, 0.9, ruis(u * vec2(60.0, 700.0))) * 0.25; k = b * (0.055 + bun * (0.35 + 1.05 * pow(nv, 0.4))) * (1.0 - krab); if (abs(nr - kies) < 0.5) k = k * 1.35 + b * 0.22; }
+    else if (s < 2.5) k = vec3(0.5) * (0.04 + bun * 0.8);
+    else if (s < 3.5) k = vec3(0.55, 0.56, 0.58) * (0.03 + bun * val * (0.25 + 0.75 * nv)) * (0.85 + 0.3 * ruis(vec2(atan(n.x, n.z) * 8.0, p.y * 26.0)));
+    else { float gr = ruis(p.xz * 9.0) * 0.5 + ruis(p.xz * vec2(60.0, 42.0)) * 0.5, sp = ruis(p.xz * 1.1); k = mix(vec3(0.16, 0.24, 0.08), vec3(0.3, 0.26, 0.16), smoothstep(0.45, 0.65, sp)) * (0.2 + 1.5 * gr * gr) * bun * val * 7.0; float o = length(p.xz); k *= smoothstep(0.02, 0.28, o); k *= exp(-ver * 0.05); }
+    float m = (0.05 * exp(-d * 4.5) + 0.035 * smoothstep(0.37, 0.3, d)) * aan * (0.7 + 0.6 * ruis(q * 5.0 + t * 0.15)); k += m * vec3(0.8, 0.9, 1.0); uit = vec4(pow(1.0 - exp(-k * 1.15), vec3(0.85)), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec2 b; layout(location = 2) in vec3 e; layout(location = 3) in vec2 w; uniform mat4 cam; uniform float hoek[16], hoog[16]; out vec3 p, n; out vec2 u; flat out float s, nr;
+  void main() { p = a; n = e; u = b; s = w.x; nr = w.y; if (w.y < 50.0) { int i = int(w.y); float h = hoek[i], k = cos(h), z = sin(h); p = vec3(k * a.x + z * a.z, a.y + hoog[i], -z * a.x + k * a.z); n = vec3(k * e.x + z * e.z, e.y, -z * e.x + k * e.z); } gl_Position = cam * vec4(p, 1.0); }`);
+/* ---------- draaien, kijken, kiezen ---------- */
+let om = 0.4, vom = 0, sleep = null, kies = -1, lamp = [0.5, 0.5], cam = null, rust = 0, doelOm = null, focus = -1;
+const scherm = p => { const m = cam.m, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [x / w * 0.5 + 0.5, 0.5 - y / w * 0.5, w]; };
+function raak(x, y) { // welk bord hangt hier?
+  let b = -1, bw = 1e9; bord.forEach((q, i) => { const k = Math.cos(q.hh), z = Math.sin(q.hh), P4 = [[0.03, -1], [LEN, -1], [LEN, 1], [0.03, 1]].map(([r, s]) => scherm([k * r, q.y + s * HG * 0.56, -z * r])); let bin = false; for (let a = 0, c2 = 3; a < 4; c2 = a++) if ((P4[a][1] > y) !== (P4[c2][1] > y) && x < (P4[c2][0] - P4[a][0]) * (y - P4[a][1]) / (P4[c2][1] - P4[a][1]) + P4[a][0]) bin = !bin; const w = (P4[0][2] + P4[1][2]) / 2; if (bin && w < bw) { bw = w; b = i; } }); return b;
+}
+function open(i) { const b = B[i]; if (b.thuis) { location.href = WERK.thuis; return; } doos.querySelector("img").src = "assets/werk/" + b.beeld; doos.querySelector("h2").textContent = b.titel; doos.querySelector("p").textContent = b.zin; const a = doos.querySelector("a"); a.hidden = !b.url; if (b.url) { a.href = b.url; a.target = "_blank"; a.rel = "noopener"; } doos.showModal(); }
+doos.onclick = e => { if (!e.target.closest("a")) doos.close(); };
+doos.onclose = () => { rust = 0; Kit.kick(); };
+B.forEach((b, i) => { const k = document.createElement("button"); k.textContent = b.titel; k.onclick = () => open(i); k.onfocus = () => { if (!k.matches(":focus-visible")) return; focus = i; kies = i; const wil = -bord[i].h + 0.25; doelOm = om + Math.atan2(Math.sin(wil - om), Math.cos(wil - om)); rust = 0; Kit.kick(); }; k.onblur = () => (focus = -1); nav.append(k); });
+if (!Kit.tile) {
+  c.el.addEventListener("pointerdown", e => { sleep = { x: e.clientX, om, v: false, t: e.timeStamp }; doelOm = null; rust = 0; });
+  addEventListener("pointermove", e => { rust = 0; if (!sleep) return; const d = e.clientX - sleep.x; if (Math.abs(d) > 7) sleep.v = true; if (sleep.v) { const o = om; om = sleep.om + d * 0.0075; vom = (om - o) * 60; } });
+  addEventListener("pointerup", e => { if (!sleep) return; const s = sleep; sleep = null; if (!s.v && e.target === c.el) { const i = raak(e.clientX / innerWidth, e.clientY / innerHeight); if (i >= 0) open(i); } }); addEventListener("pointercancel", () => (sleep = null));
+  addEventListener("wheel", e => { vom += (e.deltaY + e.deltaX) * 0.004; doelOm = null; rust = 0; Kit.kick(); }, { passive: true });
+}
+Kit.hint("schijn met je muis — sleep om te draaien — klik op een bord");
+Kit.loop((t, dt) => {
+  if (doos.open) return; rust += dt; const p = Kit.pointer, asp = c.w / c.h, staand = asp < 0.85;
+  if (doelOm !== null) om += (doelOm - om) * Math.min(1, dt * (Kit.calm ? 60 : 5)); else if (!sleep) { om += vom * dt; vom *= Math.exp(-dt * 2.2); if (!Kit.calm && (rust > 3 || Kit.tile)) om += dt * 0.22; }
+  const f = 1 - Math.exp(-dt * 9), lx = focus >= 0 ? 0.6 : p.x, ly = focus >= 0 ? 0.5 - bord[focus].y * 0.13 : p.y; lamp[0] += (lx - lamp[0]) * f; lamp[1] += (1 - ly - lamp[1]) * f;
+  const ver = staand ? 8.1 : 6.1, hoogte = staand ? 0.0 : -0.1; cam = Kit.camera({ om: 0, op: 0.07, ver, asp, hoek: staand ? 0.375 : 0.7, hoogte }); const cz = cam.z.slice(0, 3), oog = cz.map((q, i) => q * ver + (i === 1 ? hoogte : 0));
+  bord.forEach((b, i) => { const w = Kit.calm ? 0 : 0.012 * Math.sin(t * 1.3 + i) + 0.02 * Math.sin(t * 0.7 + i * 2.1); b.tv += (w - b.trek) * 30 * dt - b.tv * 3 * dt; b.trek += b.tv * dt; b.hh = b.h + om + b.trek; });
+  const raakt = p.real && !sleep && !Kit.touch ? raak(p.x, p.y) : -1; if (focus < 0) { if (raakt >= 0 && raakt !== kies) bord[raakt].tv += 0.5; kies = raakt; }
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  const hoek = new Float32Array(16), hoog = new Float32Array(16); bord.forEach((b, i) => { hoek[i] = b.hh; hoog[i] = b.y; });
+  use(prog, { t0: borden, doek: [c.w, c.h], lamp, oog, aan: 1, kies, t, cam: cam.m, hoek, hoog }); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, nG); gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST);
+});
+</script>
+</body>
+</html>
