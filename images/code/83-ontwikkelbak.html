@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ontwikkelbak</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .teller { position: fixed; z-index: 5; left: 16px; bottom: 16px; padding: 4px 8px; background: rgba(0, 0, 0, 0.75); color: #ff7a5c; font-variant-numeric: tabular-nums; pointer-events: none; transition: color 1s; }
+  .teller.wit { color: #e8e4dc; }
+  html.tegel .teller { left: 8px; bottom: 8px; font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="teller" role="status" aria-live="polite"></div>
+<script>
+// Een laadscherm als doka. Onder de rode lamp ligt een wit vel in de ontwikkelaar; het beeld (uit het hele archief) komt er langzaam in,
+// eerst de schaduwen, dan de middentonen, volgens de echte zwartingscurve van fotopapier. Waar je de vloeistof laat stromen gaat het sneller.
+// Beelden verschenen vroeger ook zo: langzaam, en een beetje anders elke keer. Haal je hem er te vroeg uit, dan blijft hij een spook.
+const { gl, c, program, draw, pair, texture } = Kit.webgl({ max: 1.5 }), teller = document.querySelector(".teller");
+
+const VEL = `
+  vec2 draai(vec2 q, float a) { float c = cos(a), z = sin(a); return vec2(c * q.x + z * q.y, -z * q.x + c * q.y); }
+  float rrect(vec2 q, vec2 b, float r) { vec2 d = abs(q) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }`;
+
+// de vloeistof: een golfvergelijking (r = hoogte nu, g = hoogte net daarvoor); de wanden van de bak kaatsen terug
+const golf = program(VEL + `
+  uniform sampler2D g; uniform vec2 px, muis, bak; uniform vec4 vel; uniform float asp, kracht, straal, kantel, plons, rot;
+  void main() {
+    vec2 q = (uv - 0.5) * vec2(asp, 1.0);
+    if (rrect(q, bak - 0.012, 0.03) > 0.0) { uit = vec4(0); return; }
+    vec4 o = texture(g, uv); float h = o.r;
+    float l = texture(g, uv + vec2(px.x, 0)).r + texture(g, uv - vec2(px.x, 0)).r + texture(g, uv + vec2(0, px.y)).r + texture(g, uv - vec2(0, px.y)).r - 4.0 * h;
+    float n = h + (h - o.g) * 0.994 + l * 0.45 - h * 0.0015;
+    vec2 d = q - (muis - 0.5) * vec2(asp, 1.0);
+    n += kracht * exp(-dot(d, d) / straal);                          // een tang die door de bak gaat
+    n += kantel * q.x;                                                // de bak schommelt
+    vec2 e = abs(draai(q, rot)) - vel.xy; float r = max(e.x, e.y);    // een vel dat erin valt: een rimpel langs zijn randen
+    n -= plons * exp(-r * r / 0.00025);
+    uit = vec4(n, h, 0, 1);
+  }`);
+
+// hoe ver elk plekje is: ontwikkelt altijd, en sneller waar vers ontwikkelaar langs stroomt
+const ontw = program(`
+  uniform sampler2D o, g; uniform vec2 px; uniform float dt, snel, wis;
+  void main() {
+    vec4 w = texture(g, uv);
+    vec2 gr = vec2(texture(g, uv + vec2(px.x, 0)).r - texture(g, uv - vec2(px.x, 0)).r, texture(g, uv + vec2(0, px.y)).r - texture(g, uv - vec2(0, px.y)).r);
+    float roer = clamp(abs(w.r - w.g) * 500.0 + length(gr) * 60.0, 0.0, 1.0);
+    float v = wis > 0.5 ? 0.0 : texture(o, uv).r;
+    uit = vec4(min(v + dt * snel * (0.7 + 2.6 * roer), 1.5), roer, 0, 1);
+  }`);
+
+const kijk = program(VEL + `
+  uniform sampler2D g, o, s; uniform vec2 px, bak; uniform vec4 vel; uniform float asp, rot, licht, boven, hoog, groot, t, leeg;
+  // het fotopapier: wit, met een beeld dat ontwikkelt volgens een zwartingscurve (H&D): eerst de schaduwen, dan de middentonen
+  vec3 papier(vec2 sq, float k) {
+    vec2 iu = sq / (vel.xy - vel.z) * 0.5 + 0.5;
+    float tint = 0.95;
+    if (all(greaterThan(iu, vec2(0.0))) && all(lessThan(iu, vec2(1.0)))) {
+      float e = 1.0 - dot(texture(s, iu).rgb, vec3(0.299, 0.587, 0.114));        // hoeveel licht het papier onder de vergroter kreeg
+      float D = e / (1.0 + exp(-(e - 1.08 + k * 1.1) * 9.0)) * smoothstep(0.0, 0.14, k);
+      D += max(k - 1.05, 0.0) * 0.22;                                            // te lang erin: grauwsluier
+      tint = 0.95 - clamp(D, 0.0, 1.0) * 0.9;
+    }
+    vec2 r = vel.xy - abs(sq);
+    return vec3(tint) * (0.86 + 0.14 * smoothstep(0.0, 0.006, min(r.x, r.y)));   // een randje schaduw langs de snede
+  }
+  float binnen(vec2 sq) { vec2 r = vel.xy - abs(sq); return step(0.0, min(r.x, r.y)); }
+  void main() {
+    vec2 q = (uv - 0.5) * vec2(asp, 1.0);
+    float h0 = texture(g, uv).r, hx = texture(g, uv + vec2(px.x, 0)).r, hx2 = texture(g, uv - vec2(px.x, 0)).r, hy = texture(g, uv + vec2(0, px.y)).r, hy2 = texture(g, uv - vec2(0, px.y)).r;
+    vec2 gr = vec2(hx - hx2, hy - hy2);
+    float lap = hx + hx2 + hy + hy2 - 4.0 * h0;
+    vec3 n = normalize(vec3(-gr * 70.0, 1.0));
+    vec3 lamp = mix(vec3(1.0, 0.11, 0.035), vec3(1.0, 0.96, 0.9), licht);
+    float val = 0.45 + 0.55 * smoothstep(-0.8, 0.6, q.y);           // de lamp hangt boven, buiten beeld
+    float db = rrect(q, bak, 0.03);
+    vec3 kl;
+    if (db > 0.0) {
+      kl = vec3(0.07) * (1.0 - 0.75 * exp(-db * 60.0)) * (0.6 + 0.4 * ruis(q * 90.0));   // het werkblad, met de schaduw van de bak
+      if (db < 0.016) kl = vec3(0.7) * (0.75 + 0.25 * sin(db / 0.016 * 3.14159));        // de rand van de bak
+      kl *= lamp * val;
+    } else {
+      vec2 r = q + n.xy * 0.012;                                      // het licht breekt door de golfjes
+      vec3 bodem = vec3(0.3) * (0.95 + 0.05 * step(0.5, fract(r.y * 26.0))) * (0.7 + 0.3 * smoothstep(0.0, -0.05, db));
+      vec2 sq = draai(r, rot);
+      if (leeg < 0.5 && boven <= 0.0 && binnen(sq) > 0.0) bodem = papier(sq, texture(o, uv + n.xy * 0.012 / vec2(asp, 1.0)).r);
+      kl = bodem * vec3(0.9, 0.86, 0.78);                            // ontwikkelaar is een beetje troebel
+      kl += clamp(-lap * 600.0, 0.0, 0.3) * (0.6 + 0.4 * licht);     // golfjes bundelen het licht op de bodem
+      vec2 spiegel = q - vec2(0.0, bak.y * 0.62) + n.xy * 0.25;      // de lamp weerspiegelt in het bad
+      kl += exp(-dot(spiegel * vec2(0.8, 2.6), spiegel * vec2(0.8, 2.6)) / 0.004) * 0.55;
+      kl += pow(max(dot(n, normalize(vec3(0.0, 0.5, 1.0))), 0.0), 900.0) * 0.8 * smoothstep(0.0, 0.0002, dot(gr, gr));
+      kl *= lamp * val;
+    }
+    // een vel boven de bak: het valt erin, of je tilt het eruit
+    if (boven > 0.0 && leeg < 0.5) {
+      vec2 sq = draai((q - vec2(0.0, hoog)) / groot, rot), sch = draai((q - vec2(0.012, hoog - 0.03 * boven)) / groot, rot);
+      vec2 rs = vel.xy - abs(sch);
+      kl *= 1.0 - 0.55 * boven * smoothstep(-0.03, 0.02, min(rs.x, rs.y));
+      if (binnen(sq) > 0.0) {
+        vec2 oud = draai(sq, -rot) / vec2(asp, 1.0) + 0.5;           // waar dit stukje in het bad lag
+        vec3 p = papier(sq, texture(o, oud).r);
+        float nat = smoothstep(0.55, 1.0, ruis(vec2(sq.x * 70.0, sq.y * 5.0 + t * 1.6))) * (1.0 - licht * 0.5);   // druppelende ontwikkelaar
+        kl = (p * (0.92 + 0.08 * nat) + nat * 0.1) * lamp * (0.75 + 0.25 * val + 0.15 * licht);
+      }
+    }
+    uit = vec4(pow(kl, vec3(0.95)), 1.0);
+  }`);
+
+/* ---------- maat ---------- */
+let G, O, bak = [0.5, 0.4], vel = [0.3, 0.2, 0.02, 0];
+function maak() {
+  [G, O].forEach(x => x && x.free());
+  const a = c.w / c.h, S = Kit.tile ? 120 : 200, W = a >= 1 ? S * a : S, H = a >= 1 ? S : S / a;   // vierkante cellen, de korte kant telt
+  G = pair(W, H, { precise: true });
+  O = pair(W, H, { precise: true });
+  zet();
+}
+function zet() {
+  const a = c.w / c.h; let bw, bh;
+  if (a >= 1) { bh = 0.4; bw = Math.min(a * 0.45, bh * 1.42); } else { bw = a * 0.44; bh = Math.min(0.42, bw * 1.75); }
+  const ia = nu ? nu.asp : 1.3, rw = bw * 0.8, rh = bh * 0.8, rand = Math.min(rw, rh) * 0.08;
+  let iw = rw - rand, ih = iw / ia; if (ih > rh - rand) { ih = rh - rand; iw = ih * ia; }
+  bak = [bw, bh]; vel = [iw + rand, ih + rand, rand, 0];
+}
+c.onresize = maak;
+
+/* ---------- de beelden ---------- */
+const beelden = Kit.archief(["gezicht.jpg", "lamp.jpg", "raam.jpg", "masker.jpg", "koplamp.jpg"]), klaar = {};
+const laad = i => (klaar[i % beelden.length] = klaar[i % beelden.length] || Kit.image(beelden[i % beelden.length]).then(texture));
+let nr = 0, nu = null, fase = "wacht", u = 0, p = 0, rust = 0, rot = 0, plons = 0, wis = 1, licht = 0, boven = 1, hoog = 1, groot = 1.1, roerCpu = 0, schommel = true, eruit = 0, keer = 0;
+maak();
+
+function erin() {
+  laad(nr).then(x => { nu = x; zet(); fase = "val"; u = 0; p = 0; wis = 1; rot = (Math.random() - 0.5) * 0.07; laad(nr + 1); Kit.kick(); });
+}
+function eruitHalen() { if (fase !== "bad" || p < 0.12) return; fase = "til"; u = 0; eruit = p; Kit.kick(); }
+function volgende() { if (fase !== "kijk") return; fase = "weg"; u = 0; Kit.kick(); }
+erin();
+
+Kit.hint("beweeg door de bak om te spoelen — klik om de afdruk eruit te halen");
+Kit.onTap(() => (fase === "bad" ? eruitHalen() : volgende()));
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { fase === "bad" ? eruitHalen() : volgende(); e.preventDefault(); } });
+Kit.knop("schommelen: aan", b => { schommel = !schommel; b.textContent = "schommelen: " + (schommel ? "aan" : "uit"); });
+
+const oordeel = x => x < 0.45 ? "te vroeg eruit: een spook" : x < 0.9 ? "net te vroeg" : x < 1.2 ? "precies goed" : "te lang: gesluierd";
+const glad = x => x * x * (3 - 2 * x);
+let laatst = "";
+function zeg(s, wit) { if (s !== laatst) { teller.textContent = laatst = s; teller.classList.toggle("wit", !!wit); } }
+
+Kit.loop((t, dt) => {
+  const a = c.w / c.h, m = Kit.pointer, snel = 1 / (Kit.tile ? 7 : 12);
+  // de fases van één afdruk
+  u += dt;
+  if (fase === "val") { const f = Math.min(1, u / 0.75); boven = 1 - f; hoog = (1 - f) * (1 - f) * 0.9; groot = 1 + (1 - f) * 0.12; licht = 0; if (f >= 1) { fase = "bad"; plons = 0.012; boven = 0; u = 0; } }
+  else if (fase === "bad") { boven = 0; if (p >= 1) rust += dt; else rust = 0; if (rust > (Kit.tile ? 0.6 : 2)) eruitHalen(); }
+  else if (fase === "til") { const f = glad(Math.min(1, u / 1.4)); boven = Math.max(0.001, f); hoog = f * 0.05; groot = 1 + f * 0.07; licht = f; if (u >= 1.4) { fase = "kijk"; u = 0; keer++; } }
+  else if (fase === "kijk") { if (u > (Kit.tile ? 2.4 : 5)) volgende(); }
+  else if (fase === "weg") { const f = Math.min(1, u / 0.8); hoog = 0.05 + f * f * 1.4; licht = 1 - glad(f); if (f >= 1) { fase = "wacht"; nr++; nu = null; erin(); } }
+
+  // de tang en het schommelen
+  const binnen = Math.abs((m.x - 0.5) * a) < bak[0] && Math.abs(m.y - 0.5) < bak[1];
+  const vaart = Math.min(4, Math.hypot(m.dx * a, m.dy) / Math.max(dt, 1e-3));
+  const kracht = binnen && !Kit.calm ? vaart * (m.down ? 0.0016 : 0.0009) : 0;
+  const kantel = schommel && !Kit.calm ? -Math.sin(t * 1.25) * 0.00006 : 0;
+  roerCpu += ((binnen ? Math.min(1, vaart * 0.5) : 0) + (schommel ? 0.3 : 0) - roerCpu) * Math.min(1, dt * 2);
+  if (fase === "bad" || fase === "val") p += dt * snel * (0.7 + 2.6 * Math.min(1, roerCpu) * 0.6);
+
+  const px = [1 / G.w, 1 / G.h];
+  for (let i = 0; i < 2; i++) { G.pass(golf, { g: G.read, px, muis: [m.x, 1 - m.y], bak, vel, asp: a, kracht, straal: 0.0007, kantel, plons, rot }); plons = 0; }
+  O.pass(ontw, { o: O.read, g: G.read, px, dt: fase === "bad" || fase === "val" ? dt : 0, snel, wis }); wis = 0;
+  draw(kijk, { g: G.read, o: O.read, s: nu || G.read, px, bak, vel, asp: a, rot, licht, boven, hoog, groot, t, leeg: nu ? 0 : 1 });
+
+  if (!nu) zeg("vel pakken…");
+  else if (fase === "kijk" || fase === "weg" || fase === "til") zeg(`${Math.round(eruit * 100)}% ontwikkeld — ${oordeel(eruit)}`, fase !== "til");
+  else if (p >= 1 && !Kit.tile) zeg(`ontwikkeld — ${Kit.touch ? "tik" : "klik"} om eruit te halen`);
+  else zeg(`ontwikkelen ${String(Math.min(99, Math.floor(p * 100))).padStart(2, "0")}%`);
+});
+</script>
+</body>
+</html>

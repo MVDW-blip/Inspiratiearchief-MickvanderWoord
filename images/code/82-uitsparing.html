@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uitsparing</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  nav { position: fixed; inset: 0; display: grid; grid-auto-flow: column; z-index: 3; }
+  nav button { appearance: none; border: 0; margin: 0; padding: 0; background: none; color: transparent; cursor: pointer; font: inherit; text-align: left; }
+  nav button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .zin { position: fixed; z-index: 4; right: 0; bottom: 0; max-width: min(46ch, 100vw); padding: 14px 20px 16px; background: #000; color: #fff;
+    font: 17px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0; opacity: 0; transform: translateY(8px); transition: opacity 0.4s, transform 0.4s; pointer-events: none; }
+  .zin.aan { opacity: 1; transform: none; pointer-events: auto; }
+  .zin h2 { margin: 0 0 4px; font-size: 13px; font-weight: 400; color: #8a8a8a; letter-spacing: 0.04em; }
+  .zin p { margin: 0; } .zin a { color: inherit; }
+  .hint { left: auto; right: 16px; top: auto; bottom: 16px; } /* niet over de eerste titel */
+  html.tegel .zin, html.tegel nav { display: none; }
+</style>
+</head>
+<body>
+<nav aria-label="werk"></nav>
+<section class="zin" aria-live="polite"><h2></h2><p></p></section>
+<script>
+// Een menu waarin de letters uitgespaard zijn uit een zwarte pagina: door elke titel zie je het werk. Ga erover en de letters zwellen
+// tot ze in elkaar overlopen en het beeld de hele pagina is. In grafisch ontwerp is een letter altijd al een raam geweest.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), P = WERK.projecten, N = P.length, nav = document.querySelector("nav"), zin = document.querySelector(".zin");
+const laag = document.createElement("canvas"), lg = laag.getContext("2d");
+const F = px => `800 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`, beelden = [];
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { beelden[i] = im; Kit.kick(); }));
+
+/* ---------- de regels: elke titel een rij, zo groot als past ---------- */
+// op een breed scherm in twee (of drie) kolommen, als de letters daar groter van worden
+let maat = "", px = 40, rij = 40, links = 20, kol = 1, R = N, kb = 1;
+function meet() {
+  maat = c.w + "x" + c.h;
+  laag.width = c.w; laag.height = c.h;
+  g.font = F(100); g.letterSpacing = "-4px";
+  const br = Math.max(...P.map(w => g.measureText(w.titel).width)) / 100;
+  links = Math.round(Math.min(c.w, c.h) * (Kit.tile ? 0.05 : 0.035));
+  px = 0;
+  for (let k = 1; k <= 3; k++) {
+    const r = Math.ceil(N / k), h = c.h / r, b = c.w / k, p = Math.min(h * 1.02, (b - links * 2) / br);
+    if (p > px * 1.1) { px = p; kol = k; R = r; rij = h; kb = b; }
+  }
+  nav.style.gridTemplateRows = `repeat(${R}, 1fr)`; nav.style.gridTemplateColumns = `repeat(${kol}, 1fr)`;
+}
+const x = i => Math.floor(i / R) * kb + links, y = i => rij * (i % R + 0.5) + px * 0.04;
+
+/* ---------- welke titel open staat ---------- */
+let nu = 0, open = 0, wil = 0, vast = false, rust = 0, klok = 0, mx = 0.5, my = 0.5;
+function kies(i, zelf) {
+  if (!zelf) rust = 0;
+  if (i !== nu) { nu = i; open = Math.min(open, 0.15); }
+  wil = 1; toon(); Kit.kick();
+}
+function dicht() { if (vast) return; wil = 0; toon(); Kit.kick(); }
+function toon() {
+  const w = P[nu];
+  zin.querySelector("h2").textContent = w.titel;
+  const p = zin.querySelector("p"); p.textContent = w.zin + " ";
+  if (w.url) { const a = document.createElement("a"); a.href = w.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "bekijk"; p.append(a); }
+}
+P.forEach((w, i) => {
+  const b = document.createElement("button");
+  b.textContent = w.titel; b.setAttribute("aria-label", `${w.titel}: ${w.zin}`);
+  b.onmouseenter = b.onfocus = () => { if (!vast || i === nu) kies(i); };
+  b.onmouseleave = b.onblur = dicht;
+  b.onclick = () => {
+    if (Kit.touch && (nu !== i || open < 0.5)) { vast = false; kies(i); return; } // op een telefoon: eerste tik opent het raam, de tweede gaat verder
+    if (w.url) { window.open(w.url, "_blank", "noopener"); return; }
+    vast = !vast || nu !== i; kies(i); if (!vast) dicht();
+  };
+  nav.append(b);
+});
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { vast = false; dicht(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { const i = (nu + (e.key === "ArrowDown" ? 1 : N - 1)) % N; nav.children[i].focus(); e.preventDefault(); }
+});
+toon();
+const hint = Kit.hint("ga over een titel — klik om hem open te houden");
+
+/* ---------- tekenen ---------- */
+function vul(q, im, i, schuif) { // het beeld beeldvullend, iets groter, zodat het mee kan schuiven met je hand
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(c.w / iw, c.h / ih) * 1.08, w = iw * s, h = ih * s;
+  q.drawImage(im, (c.w - w) / 2 - (mx - 0.5) * (w - c.w) * schuif, (c.h - h) / 2 - (my - 0.5) * (h - c.h) * schuif, w, h);
+}
+function tekst(q, i, dik) {
+  q.font = F(px); q.letterSpacing = -px * 0.04 + "px"; q.textBaseline = "middle"; q.lineJoin = "round"; q.lineCap = "round";
+  q.fillText(P[i].titel, x(i), y(i));
+  if (dik > 0.5) { q.lineWidth = dik; q.strokeText(P[i].titel, x(i), y(i)); }
+}
+Kit.loop((t, dt) => {
+  if (maat !== c.w + "x" + c.h) meet();
+  rust += dt; klok += dt;
+  // in een tegel, of als niemand iets doet: het menu bladert zelf
+  if ((Kit.tile || (rust > 9 && !vast && !nav.matches(":hover") && !nav.contains(document.activeElement))) && !Kit.calm) {
+    const per = Kit.tile ? 3.4 : 4.6, fase = klok % per;
+    if (fase < 0.05 && klok > 0.5) { nu = (nu + 1) % N; open = 0; }
+    wil = fase > 0.6 && fase < per - 1.1 ? 1 : 0;
+  }
+  const p = Kit.pointer; mx += (p.x - mx) * Math.min(1, dt * 4); my += (p.y - my) * Math.min(1, dt * 4);
+  const v = wil > open ? 1.5 : 1.3; open = Kit.calm ? wil : open + Math.sign(wil - open) * Math.min(Math.abs(wil - open), dt / v);
+  const e = open * open * (3 - 2 * open), D = Math.hypot(c.w, c.h);
+  zin.classList.toggle("aan", open > 0.82); hint.style.visibility = open > 0.82 ? "hidden" : "";
+
+  g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h);
+  // het open raam: het beeld, alleen waar de (gezwollen) letters zijn
+  const im = beelden[nu];
+  if (im) {
+    lg.globalCompositeOperation = "source-over"; lg.clearRect(0, 0, c.w, c.h);
+    if (e > 0.985) vul(lg, im, nu, 0.6);
+    else {
+      lg.fillStyle = "#fff"; lg.strokeStyle = "#fff";
+      // eerst worden de letters vet tot ze in elkaar lopen, daarna groeit de vlek tot over de hele pagina
+      const vet = px * 0.9, dik = e < 0.6 ? vet * Math.pow(e / 0.6, 1.5) : vet * Math.pow(D * 2.2 / vet, (e - 0.6) / 0.4);
+      tekst(lg, nu, dik);
+      lg.globalCompositeOperation = "source-in"; vul(lg, im, nu, 0.6);
+    }
+    g.drawImage(laag, 0, 0);
+  }
+  // de andere titels: dunne omtrekken, die over het beeld van kleur omdraaien
+  g.globalCompositeOperation = "difference"; g.strokeStyle = "#fff"; g.lineWidth = Math.max(1, c.dpr * 1.1);
+  g.font = F(px); g.letterSpacing = -px * 0.04 + "px"; g.textBaseline = "middle"; g.lineJoin = "round";
+  P.forEach((w, i) => { if (i !== nu || !im) g.strokeText(w.titel, x(i), y(i)); });
+  // zolang het raam nog dicht is: de titel zelf als omtrek erbovenop; staat hij open, dan in negatief, zodat je ziet welke het is
+  if (im && e < 0.9) { g.globalAlpha = 1 - e / 0.9; g.strokeText(P[nu].titel, x(nu), y(nu)); }
+  if (im && e > 0.8) { g.globalAlpha = (e - 0.8) / 0.2; g.fillStyle = "#fff"; g.fillText(P[nu].titel, x(nu), y(nu)); }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = "source-over";
+});
+</script>
+</body>
+</html>

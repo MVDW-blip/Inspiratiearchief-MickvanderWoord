@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>toestel</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: pointer; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<section class="alleen" aria-live="polite"><h1></h1><p></p></section>
+<script>
+// Een overzicht als televisie: elk werk is een zender. Zap en het beeld rolt, sneeuwt en zakt dan in de buis; ondertitels staan in teletekst.
+// Het archief als uitzending, op een beeldbuis, net als het werk "tv": breinweefsel op een oude buis. Houd je muis bij het glas en de kleuren trekken krom, zoals bij een magneet.
+const { gl, c, program, draw, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten, N = P.length + 1, lees = document.querySelector(".alleen");
+const GROEN = "#43ff6b", F = `"Courier New", Courier, monospace`;
+
+/* ---------- de buis ---------- */
+const buis = program(`uniform sampler2D s, osd; uniform vec2 doek; uniform vec4 m; uniform float asp, tijd, sneeuw, rol, rolv, rand, korrel, sx, sy, wit, licht, flik, dpr, kromheid;
+  vec2 buig(vec2 p, float a) { p = p * 2.0 - 1.0; vec2 q = p * vec2(a, 1.0); float r = dot(q, q) / (1.0 + a * a); p *= 1.0 + kromheid * r; return p * 0.5 + 0.5; }
+  void main() {
+    float a = doek.x / doek.y;
+    vec2 q = (uv - 0.5) / vec2(sx, sy) + 0.5;                                  // aan en uit: de buis klapt in tot een streep, dan een stip
+    vec2 t = buig(q, a);
+    vec2 pm = m.xy; float mg = m.z * exp(-dot((uv - pm) * vec2(a, 1.0), (uv - pm) * vec2(a, 1.0)) * 7.0);   // de magneet
+    t += (t - pm) * mg * 0.05;
+    vec2 hoek = abs(t - 0.5) * 2.0; vec2 kr = max(hoek - (1.0 - 0.06 * vec2(1.0 / a, 1.0)), 0.0) / (0.06 * vec2(1.0 / a, 1.0));
+    float binnen = (1.0 - smoothstep(0.85, 1.0, length(kr))) * step(hoek.x, 1.0) * step(hoek.y, 1.0);
+    float y = t.y + rol, vy = fract(y), regel = floor(vy * 300.0);
+    float trek = sneeuw * (hash(vec2(regel, floor(tijd * 30.0))) - 0.5) * 0.12 + sin(vy * 40.0 + tijd * 23.0) * 0.003 * (sneeuw + flik * 0.12);
+    vec2 b = vec2(t.x + trek, vy);
+    vec2 ci = cover(b, a, asp), off = vec2(rand * (0.0022 + mg * 0.012) * (1.0 + sneeuw * 3.0), 0.0);
+    vec3 k = vec3(texture(s, ci + off).r, texture(s, ci).g, texture(s, ci - off).b);
+    vec4 o = texture(osd, vec2(b.x, b.y)); vec4 or_ = texture(osd, b + off * 0.6), ob = texture(osd, b - off * 0.6);
+    k = mix(k, vec3(or_.r, o.g, ob.b), max(o.a, max(or_.a, ob.a)));
+    k = mix(k, k.gbr * 1.05, mg * 0.35);
+    float sn = hash(floor(b * vec2(doek.x / dpr / 2.0, 240.0)) + fract(tijd * 7.31) * 91.0);
+    k = mix(k, vec3(sn * 0.9 + 0.05) * (0.7 + 0.3 * sin(vy * 900.0)), sneeuw);
+    k += (hash(gl_FragCoord.xy + fract(tijd) * 517.0) - 0.5) * korrel * 0.22;
+    float blank = smoothstep(0.0, 0.025, vy) * smoothstep(1.0, 0.975, vy); k *= mix(1.0, blank, clamp(abs(rolv) * 2.0 + abs(fract(rol + 0.5) - 0.5) * 30.0, 0.0, 1.0));
+    float lijnen = min(doek.y / dpr / 2.6, 576.0), sl = 0.5 + 0.5 * cos(t.y * lijnen * 6.28319);
+    k *= mix(1.0, 0.62 + 0.5 * sl, 0.55);
+    float kol = mod(floor(gl_FragCoord.x / max(1.0, floor(dpr + 0.5))), 3.0);
+    vec3 masker = kol < 0.5 ? vec3(1.0, 0.55, 0.55) : kol < 1.5 ? vec3(0.55, 1.0, 0.55) : vec3(0.55, 0.55, 1.0);
+    k *= mix(vec3(1.0), masker * 1.25, 0.28);
+    vec2 v = (t - 0.5) * 2.0; k *= 1.0 - 0.22 * dot(v, v);
+    k *= 1.0 + flik * ((hash(vec2(floor(tijd * 60.0), 3.1)) - 0.5) * 0.09 + 0.025 * sin(tijd * 377.0 + t.y * 9.0));
+    k = k * licht + wit * vec3(0.95, 0.98, 1.0) * (1.0 - smoothstep(0.0, 1.0, length(v * vec2(sx < 0.2 ? 1.0 : 0.0, sy < 0.2 ? 1.0 : 0.0)) ));
+    vec3 rand_ = vec3(0.025, 0.026, 0.03) * (1.0 - 0.6 * length(uv - 0.5)) * licht;  // het glas buiten het beeld
+    uit = vec4(mix(rand_, k, binnen), 1);
+  }`);
+
+/* ---------- zenders: P00 is het testbeeld, daarna het werk ---------- */
+// een eigen testbeeld, altijd in de verhouding van het scherm (dus nooit afgesneden)
+function testbeeld(d = document.createElement("canvas")) {
+  const asp = c.w / c.h, W = asp > 1 ? 1024 : Math.round(1024 * asp), H = asp > 1 ? Math.round(1024 / asp) : 1024; d.width = W; d.height = H; const q = d.getContext("2d"), r = Math.min(W, H) * 0.43, mx = W / 2, my = H / 2, g = Math.min(W, H) / 12;
+  q.fillStyle = "#3a3a3a"; q.fillRect(0, 0, W, H); q.strokeStyle = "#e8e8e8"; q.lineWidth = 3;
+  for (let x = mx % g; x < W; x += g) { q.beginPath(); q.moveTo(x, 0); q.lineTo(x, H); q.stroke(); } for (let y = my % g; y < H; y += g) { q.beginPath(); q.moveTo(0, y); q.lineTo(W, y); q.stroke(); }
+  q.save(); q.beginPath(); q.arc(mx, my, r, 0, Math.PI * 2); q.clip(); q.fillStyle = "#111"; q.fillRect(0, 0, W, H); const L = mx - r, B = r * 2;
+  ["#ececec", "#e8e000", "#00dcdc", "#00d200", "#d800d8", "#e00000", "#0000e0", "#101010"].forEach((k, i) => { q.fillStyle = k; q.fillRect(L + i * B / 8, my - r * 0.78, B / 8 + 1, r * 0.55); });
+  for (let i = 0; i < 6; i++) { q.fillStyle = `hsl(0 0% ${i * 19}%)`; q.fillRect(L + i * B / 6, my + r * 0.26, B / 6 + 1, r * 0.27); }
+  for (let x = L, s = r * 0.045; x < L + B; x += s, s = Math.max(2, s * 0.93)) { q.fillStyle = "#fff"; q.fillRect(x, my + r * 0.56, s / 2, r * 0.22); }
+  q.fillStyle = "#000"; q.fillRect(mx - r * 0.8, my - r * 0.2, r * 1.6, r * 0.4); q.fillStyle = "#fff"; q.textAlign = "center"; q.textBaseline = "middle";
+  const naam = WERK.naam.toUpperCase(); let px = r * 0.19; q.font = `700 ${px}px ${F}`; while (q.measureText(naam).width > r * 1.5 && px > 10) q.font = `700 ${px -= 1}px ${F}`; q.fillText(naam, mx, my + px * 0.05);
+  q.restore(); q.strokeStyle = "#fff"; q.lineWidth = 4; q.beginPath(); q.arc(mx, my, r, 0, Math.PI * 2); q.stroke();
+  return d;
+}
+const leeg = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })), kaart = testbeeld(), zenders = [texture(kaart)]; leeg.asp = 1; let kaartMaat = c.w + "x" + c.h;
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { zenders[i + 1] = texture(im); Kit.kick(); }));
+
+/* ---------- beeld op het scherm: zendernummer, balkjes en teletekst ---------- */
+const o = document.createElement("canvas"), q = o.getContext("2d"), scherm = texture(o, { mip: false });
+let kanaal = 0, getoond = 0, osd = 3, balk = null, typt = "", typKlok = 0, vuil = true;
+const twee = n => String(n).padStart(2, "0");
+function regels(tekst, max) { const r = []; let l = ""; tekst.split(/\s+/).forEach(w => { if (l && (l + " " + w).length > max) { r.push(l); l = w; } else l = l ? l + " " + w : w; }); if (l) r.push(l); return r; }
+function teken() {
+  vuil = false; const W = Math.min(c.w, 2048), H = Math.round(W * c.h / c.w); if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
+  q.clearRect(0, 0, W, H); if (!stroom) return texture(o, { mip: false, tex: scherm.tex });
+  const staand = W < H, f = Math.min(H * 0.052, W * (staand ? 0.06 : 0.034)), mx = W * (staand ? 0.08 : 0.07), my = H * 0.075;
+  const tekst = (s, x, y, kl, px, achter) => { q.font = `700 ${px}px ${F}`; if (achter) { q.fillStyle = achter; q.fillRect(x - px * 0.3, y - px * 0.92, q.measureText(s).width + px * 0.6, px * 1.22); } q.fillStyle = "rgba(0,0,0,.85)"; q.fillText(s, x + px * 0.06, y + px * 0.06); q.fillStyle = kl; q.fillText(s, x, y); };
+  q.textBaseline = "alphabetic"; q.textAlign = "left";
+  if (osd > 0 || typt) { const s = typt ? "P" + typt.padEnd(2, "-") : "P" + twee(getoond), px = f * 1.9; q.font = `700 ${px}px ${F}`; tekst(s, W - mx - q.measureText(s).width, my + px, GROEN, px);
+    if (!typt) { const n = getoond ? P[getoond - 1].titel.toUpperCase() : "TESTBEELD"; q.font = `700 ${f}px ${F}`; tekst(n, W - mx - q.measureText(n).width, my + px + f * 1.5, GROEN, f); } }
+  if (balk) { const px = f * 0.95, n = 16, vol = Math.round(balk.v * n), s = balk.naam.toUpperCase() + " " + "█".repeat(vol) + "░".repeat(n - vol); q.font = `700 ${px}px ${F}`; tekst(s, (W - q.measureText(s).width) / 2, H - my - px * 0.6, GROEN, px); }
+  if (getoond > 0 && !balk) { const w = P[getoond - 1], px = f, max = Math.max(16, Math.floor((W - mx * 2) / (px * 0.62)) - 2), zin = regels(w.zin, Math.min(max, 42)), tit = w.titel.toUpperCase();
+    const kb = document.querySelector(".knoppen"), onder = kb && !Kit.tile ? Math.min(H - my, kb.getBoundingClientRect().top * W / innerWidth - px * 0.8) : H - my;
+    let y = onder - (zin.length - 1) * px * 1.3; zin.forEach((l, i) => tekst(l, mx, y + i * px * 1.3, i ? "#fff" : "#fff", px, "#000"));
+    q.save(); q.translate(mx, y - px * 1.75); q.scale(1, 2); tekst(tit, 0, 0, "#ffe600", px * 1.0, "#000"); q.restore();
+    tekst(`P${twee(getoond)} ${WERK.naam.toUpperCase()}`, mx, staand ? my + f * 6 : my + px, "#00e5ff", px * 0.8, "#000"); }
+  texture(o, { mip: false, tex: scherm.tex });
+}
+
+/* ---------- zappen, rollen, aan en uit ---------- */
+let sneeuw = 0, rol = 0, rolv = 0, rust = 0, stroom = 0, schakel = 0.0001, uitKlok = 0, wissel = -1, mag = 0;
+const R = { ruis: 0.35, rol: 0.2, rand: 0.35 };
+function zeg() { const w = getoond ? P[getoond - 1] : null; lees.querySelector("h1").textContent = w ? `zender ${getoond}: ${w.titel}` : `testbeeld, ${WERK.naam}`; lees.querySelector("p").textContent = w ? w.zin : ""; if (bekijk) bekijk.style.display = w && w.url ? "" : "none"; }
+function zap(n, zelf) {
+  if (!stroom) return aanuit(); n = (n % N + N) % N; if (!zelf) rust = 0; kanaal = n; osd = 3.2; vuil = true;
+  if (Kit.calm) { getoond = n; zeg(); Kit.kick(); return; }
+  sneeuw = 1; wissel = 0.12 + Math.random() * 0.1; rolv = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.2); Kit.kick();
+}
+function aanuit() { rust = 0; stroom = stroom ? 0 : 1; uitKlok = 0; vuil = true; if (stroom) { sneeuw = Kit.calm ? 0 : 0.8; osd = 3.2; } Kit.kick(); }
+let bekijk = null;
+Kit.knop("zender ▲", () => zap(kanaal + 1)); Kit.knop("zender ▼", () => zap(kanaal - 1)); Kit.knop("aan / uit", () => aanuit());
+bekijk = Kit.knop("bekijk", () => { const w = P[getoond - 1]; if (w && w.url) open(w.url, "_blank", "noopener"); }); bekijk.style.display = "none";
+const knop = (naam, k) => Kit.schuif(naam, 0, 1, R[k], v => { if (R[k] !== v) { R[k] = v; balk = { naam, v, t: 1.6 }; vuil = true; rust = 0; } });
+knop("ruis", "ruis"); knop("rol", "rol"); knop("kleurrand", "rand");
+Kit.hint("klik om te zappen — scroll of pijltjes ook; cijfers kiezen een zender");
+if (!Kit.tile) {
+  Kit.onTap(() => zap(kanaal + 1));
+  let wiel = 0; addEventListener("wheel", e => { wiel += e.deltaY; if (Math.abs(wiel) > 60) { zap(kanaal + Math.sign(wiel)); wiel = 0; } }, { passive: true });
+  let veeg = null; addEventListener("pointerdown", e => { if (!e.target.closest(".knoppen")) veeg = e.clientY; }); addEventListener("pointerup", e => { if (veeg !== null && Math.abs(e.clientY - veeg) > 60) zap(kanaal + (e.clientY < veeg ? 1 : -1)); veeg = null; });
+  addEventListener("keydown", e => { if (e.target.closest?.("button, input, a")) return; const k = e.key;
+    if (k === "ArrowUp" || k === "ArrowRight") zap(kanaal + 1); else if (k === "ArrowDown" || k === "ArrowLeft") zap(kanaal - 1); else if (k === " " || k === "Enter") aanuit();
+    else if (/^\d$/.test(k)) { typt += k; typKlok = 1.4; vuil = true; if (typt.length === 2) { zap(+typt); typt = ""; } } else return; e.preventDefault(); Kit.kick(); });
+}
+zeg(); setTimeout(() => { if (!stroom) aanuit(); }, Kit.tile ? 100 : 350);
+
+Kit.loop((t, dt) => {
+  rust += dt; osd -= dt; if (balk && (balk.t -= dt) < 0) { balk = null; vuil = true; } if (osd < 0 && osd + dt >= 0) vuil = true;
+  if (typt && (typKlok -= dt) < 0) { if (+typt < N) zap(+typt); typt = ""; vuil = true; }
+  if (wissel >= 0 && (wissel -= dt) < 0) { getoond = kanaal; zeg(); vuil = true; }
+  if (stroom && !Kit.calm && (Kit.tile ? rust > 3.4 : rust > 14)) { rust = 0; zap(kanaal + 1, true); if (!Kit.tile) rust = -6; }
+  // de verticale houvast: na het zappen rolt het beeld en valt het terug op zijn plek
+  if (!Kit.calm) { const veer = Math.round(rol) - rol; rolv += (veer * (46 - R.rol * 30) - rolv * (7.5 - R.rol * 5.5)) * dt; if (R.rol > 0.55 && Math.random() < dt * (R.rol - 0.5) * 0.5) rolv += 0.6 + R.rol; rol += rolv * dt; if (Math.abs(rolv) < 0.002 && Math.abs(veer) < 0.0005) { rol = Math.round(rol) % 64; rolv = 0; } }
+  sneeuw = Math.max(0, sneeuw - dt * (wissel >= 0 ? 0 : 2.4));
+  schakel = Math.min(1, Math.max(0, schakel + (stroom ? dt / 0.45 : -dt / 0.7))); if (Kit.calm) schakel = stroom;
+  const s = schakel, sy = stroom ? Math.max(0.004, s < 0.35 ? 0.004 : (s - 0.35) / 0.65) : (s > 0.5 ? Math.max(0.004, (s - 0.5) * 2) : 0.004), sx = stroom ? Math.max(0.03, Math.min(1, s / 0.35)) : (s > 0.5 ? 1 : Math.max(0.006, (s - 0.12) / 0.38));
+  if (!stroom && s <= 0.12) uitKlok += dt; const wit = stroom ? (s < 1 ? (1 - s) * 1.3 : 0) : (1 - s) * (s > 0.12 ? 1.4 : Math.max(0, 1 - uitKlok / 2.5) * 1.6), licht = stroom ? 1 : s;
+  if (kaartMaat !== c.w + "x" + c.h) { kaartMaat = c.w + "x" + c.h; Object.assign(zenders[0], texture(testbeeld(kaart), { tex: zenders[0].tex })); vuil = true; }
+  if (vuil) teken(); const p = Kit.pointer; mag += ((p.real && stroom && !Kit.tile && !Kit.calm ? 1 : 0) - mag) * Math.min(1, dt * 3);
+  const b = zenders[getoond] || leeg;
+  draw(buis, { s: b, osd: scherm, doek: [c.w, c.h], m: [p.x, 1 - p.y, mag, 0], asp: b.asp, tijd: t, sneeuw: Math.min(1, sneeuw), rol, rolv, rand: R.rand * 2.2, korrel: Kit.calm ? 0.05 : R.ruis, sx, sy, wit, licht, flik: Kit.calm ? 0 : 1, dpr: c.dpr, kromheid: Kit.tile ? 0.1 : 0.075 });
+});
+</script>
+</body>
+</html>
