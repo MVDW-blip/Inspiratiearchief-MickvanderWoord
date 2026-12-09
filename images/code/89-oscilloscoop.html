@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>oscilloscoop</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .scherm { position: fixed; z-index: 3; pointer-events: none; color: #62ff8c; font: 10px/1.3 "SF Mono", Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; }
+  .scherm span { display: inline-block; margin-right: 1.6em; }
+  html.tegel .scherm { display: none; }
+</style>
+</head>
+<body>
+<div class="scherm" aria-live="polite"><span id="ch">ch1 x · ch2 y</span><span id="wat"></span><span id="hz"></span></div>
+<script>
+// Oscilloscoopmuziek van de 3D-modellen uit dit archief. Alleen de scherpe randen blijven over, achter elkaar geregen tot één lijn;
+// links in je oor is x, rechts is y. Wat je ziet is wat je hoort: het geluid tekent het model. Je kunt de vorm horen van wat je maakte.
+const { gl, c, program, use, into, draw, target } = Kit.webgl({ max: 2 });
+const NAMEN = ["kasteel", "verbinding", "container", "code", "lijst", "dagen", "pak"];
+
+/* ---------- de straal: één functie voor het geluid én voor het beeld ---------- */
+// Dezelfde tekst draait in de audio-worklet (als er geluid is) en hier (als het stil is). Per sample: een stukje verder langs de lijn, iets verder gedraaid.
+const STRAAL = `
+class Straal {
+  constructor(sr) { this.sr = sr; this.fase = 0; this.a = 0; this.b = 0.3; this.d = 0; this.w = 0.26; this.f = 40; this.bd = 0.3; this.dd = 0; this.wd = 0.26; this.fd = 40; this.oud = null; this.nu = null; this.mix = 1; this.ruis = 1; }
+  bericht(m) {
+    if (m.pad) { this.oud = this.nu; this.nu = { q: m.pad.q, T: m.pad.T, i: 0 }; this.mix = this.oud ? 0 : 1; }
+    if (m.f !== undefined) this.fd = m.f; if (m.w !== undefined) this.wd = m.w; if (m.b !== undefined) this.bd = m.b; if (m.d !== undefined) this.dd = m.d;
+  }
+  punt(p, fase, uit) {
+    const T = p.T, q = p.q, n = T.length - 1; let i = p.i;
+    if (T[i] > fase) i = 0;
+    while (i < n - 1 && T[i + 1] < fase) i++;
+    p.i = i; const u = (fase - T[i]) / Math.max(1e-9, T[i + 1] - T[i]), j = i * 3;
+    uit[0] = q[j] + (q[j + 3] - q[j]) * u; uit[1] = q[j + 1] + (q[j + 4] - q[j + 1]) * u; uit[2] = q[j + 2] + (q[j + 5] - q[j + 2]) * u;
+  }
+  stap(L, R, n) {
+    const A = [0, 0, 0], B = [0, 0, 0], k = 1 - Math.exp(-1 / (this.sr * 0.06)), sr = this.sr;
+    for (let s = 0; s < n; s++) {
+      if (!this.nu) { L[s] = R[s] = 0; continue; }
+      this.f += (this.fd - this.f) * k; this.w += (this.wd - this.w) * k; this.b += (this.bd - this.b) * k; this.d += (this.dd - this.d) * k;
+      this.fase += this.f / sr; if (this.fase >= 1) this.fase -= 1;
+      this.a += this.w / sr;
+      this.punt(this.nu, this.fase, A);
+      if (this.mix < 1) { this.mix = Math.min(1, this.mix + 1 / (sr * 1.6)); this.punt(this.oud, this.fase, B); const m = this.mix * this.mix * (3 - 2 * this.mix); for (let x = 0; x < 3; x++) A[x] = B[x] + (A[x] - B[x]) * m; }
+      const h = this.a + this.d, ca = Math.cos(h), sa = Math.sin(h), cb = Math.cos(this.b), sb = Math.sin(this.b);
+      const x1 = A[0] * ca + A[2] * sa, z1 = -A[0] * sa + A[2] * ca, y2 = A[1] * cb - z1 * sb, z2 = A[1] * sb + z1 * cb, p = 2.3 / (3.1 - z2);
+      L[s] = x1 * p * 0.88 + (Math.random() - 0.5) * 0.0024 * this.ruis; R[s] = y2 * p * 0.88 + (Math.random() - 0.5) * 0.0024 * this.ruis;
+    }
+  }
+}`;
+const Straal = new Function(STRAAL + "; return Straal;")();
+let SR = 48000;
+const straal = new Straal(SR);
+
+/* ---------- van model naar één lijn ---------- */
+// Alleen de randen waar het oppervlak knikt (meer dan 30 graden) of ophoudt. Daarna de lijn die het minst hoeft te springen.
+function lijn(M) {
+  const P = M.pos, I = M.idx, plek = new Map(), las = new Int32Array(M.v), pt = [];
+  for (let i = 0; i < M.v; i++) { const k = P[i * 4] + "," + P[i * 4 + 1] + "," + P[i * 4 + 2]; let j = plek.get(k); if (j === undefined) { j = pt.length / 3; plek.set(k, j); pt.push(P[i * 4] / 32767, P[i * 4 + 1] / 32767, P[i * 4 + 2] / 32767); } las[i] = j; }
+  // in het midden en precies passend in een bol met straal 1
+  const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = 0; i < pt.length; i += 3) for (let x = 0; x < 3; x++) { lo[x] = Math.min(lo[x], pt[i + x]); hi[x] = Math.max(hi[x], pt[i + x]); }
+  const mid = lo.map((v, x) => (v + hi[x]) / 2); let r = 0; for (let i = 0; i < pt.length; i += 3) { for (let x = 0; x < 3; x++) pt[i + x] -= mid[x]; r = Math.max(r, Math.hypot(pt[i], pt[i + 1], pt[i + 2])); } for (let i = 0; i < pt.length; i++) pt[i] /= r || 1;
+  const nT = I.length / 3, nv = new Float32Array(nT * 3), rand = new Map(), ea = [], eb = [], ef = [], eg = [], en = [];
+  for (let t = 0; t < nT; t++) {
+    const a = las[I[t * 3]], b = las[I[t * 3 + 1]], d = las[I[t * 3 + 2]]; if (a === b || b === d || a === d) continue;
+    const ux = pt[b * 3] - pt[a * 3], uy = pt[b * 3 + 1] - pt[a * 3 + 1], uz = pt[b * 3 + 2] - pt[a * 3 + 2], vx = pt[d * 3] - pt[a * 3], vy = pt[d * 3 + 1] - pt[a * 3 + 1], vz = pt[d * 3 + 2] - pt[a * 3 + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-12) continue; nv[t * 3] = nx / l; nv[t * 3 + 1] = ny / l; nv[t * 3 + 2] = nz / l;
+    for (const [p, q] of [[a, b], [b, d], [d, a]]) { const k = Math.min(p, q) * 65536 + Math.max(p, q); let e = rand.get(k); if (e === undefined) { e = ea.length; rand.set(k, e); ea.push(Math.min(p, q)); eb.push(Math.max(p, q)); ef.push(t); eg.push(-1); en.push(1); } else { if (en[e] === 1) eg[e] = t; en[e]++; } }
+  }
+  const scherp = [], BUDGET = 1500;
+  for (let e = 0; e < ea.length; e++) {
+    const a = ea[e], b = eb[e], len = Math.hypot(pt[a * 3] - pt[b * 3], pt[a * 3 + 1] - pt[b * 3 + 1], pt[a * 3 + 2] - pt[b * 3 + 2]);
+    let knik = 1; if (en[e] === 2) { const f = ef[e] * 3, g = eg[e] * 3; knik = 1 - (nv[f] * nv[g] + nv[f + 1] * nv[g + 1] + nv[f + 2] * nv[g + 2]); }
+    if (knik > 0.134 && len > 1e-4) scherp.push([e, len * Math.min(1, knik), len]);   // 0.134 = 1 - cos 30°
+  }
+  scherp.sort((x, y) => y[1] - x[1]); const hou = scherp.slice(0, BUDGET);
+  // de randen aan elkaar rijgen: steeds rechtdoor als het kan, anders springen naar het dichtstbijzijnde losse eind
+  const buur = new Map(), weg = new Uint8Array(hou.length), E = hou.map(([e]) => [ea[e], eb[e]]);
+  E.forEach(([a, b], i) => { for (const p of [a, b]) { if (!buur.has(p)) buur.set(p, []); buur.get(p).push(i); } });
+  const pad = [], sprong = []; let cur = E.length ? E[0][0] : 0, over = E.length, vx = 0, vy = 0, vz = 0;
+  const P3 = i => [pt[i * 3], pt[i * 3 + 1], pt[i * 3 + 2]];
+  pad.push(cur); sprong.push(0);
+  while (over > 0) {
+    let beste = -1, bs = -9; for (const i of buur.get(cur) || []) { if (weg[i]) continue; const o = E[i][0] === cur ? E[i][1] : E[i][0], [x, y, z] = P3(o), [x0, y0, z0] = P3(cur), l = Math.hypot(x - x0, y - y0, z - z0) || 1, s = ((x - x0) * vx + (y - y0) * vy + (z - z0) * vz) / l; if (s > bs) { bs = s; beste = i; } }
+    if (beste >= 0) { weg[beste] = 1; over--; const o = E[beste][0] === cur ? E[beste][1] : E[beste][0], [x, y, z] = P3(o), [x0, y0, z0] = P3(cur), l = Math.hypot(x - x0, y - y0, z - z0) || 1; vx = (x - x0) / l; vy = (y - y0) / l; vz = (z - z0) / l; cur = o; pad.push(cur); sprong.push(0); continue; }
+    const [x0, y0, z0] = P3(cur); let bd = 1e9, bp = -1;
+    for (let i = 0; i < E.length; i++) { if (weg[i]) continue; for (const p of E[i]) { const [x, y, z] = P3(p), d = (x - x0) ** 2 + (y - y0) ** 2 + (z - z0) ** 2; if (d < bd) { bd = d; bp = p; } } }
+    cur = bp; vx = vy = vz = 0; pad.push(cur); sprong.push(1);
+  }
+  pad.push(pad[0]); sprong.push(1);   // en terug naar het begin: de lijn is rond
+  // bijna rechte tussenpunten weg: minder hoeken, dus meer tijd voor elke hoek
+  const q = [], sp = [];
+  for (let k = 0; k < pad.length; k++) {
+    if (k > 0 && k < pad.length - 1 && !sprong[k] && !sprong[k + 1] && q.length >= 3) {
+      const [ax, ay, az] = q.slice(-3), [bx, by, bz] = P3(pad[k]), [cx, cy, cz] = P3(pad[k + 1]), ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - bx, wy = cy - by, wz = cz - bz;
+      if ((ux * wx + uy * wy + uz * wz) / ((Math.hypot(ux, uy, uz) * Math.hypot(wx, wy, wz)) || 1) > 0.995) continue;
+    }
+    q.push(...P3(pad[k])); sp.push(sprong[k]);
+  }
+  // tijd per stukje: lang duurt lang, een sprong gaat snel, en elke hoek krijgt even rust (zo wordt hij een puntje licht)
+  const n = q.length / 3, T = new Float32Array(n); let tijd = 0;
+  for (let k = 1; k < n; k++) { const l = Math.hypot(q[k * 3] - q[k * 3 - 3], q[k * 3 + 1] - q[k * 3 - 2], q[k * 3 + 2] - q[k * 3 - 1]); tijd += sp[k] ? l * 0.22 + 0.002 : l + 0.006; T[k] = tijd; }
+  for (let k = 0; k < n; k++) T[k] /= tijd || 1;
+  return { q: new Float32Array(q), T, randen: hou.length };
+}
+
+/* ---------- geluid ---------- */
+let ctx = null, knoop = null, volume = null, anL = null, anR = null, aan = false, poort = null;
+const stuur = m => { straal.bericht(m); if (poort) poort.postMessage(m); };
+async function geluid(b) {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); SR = ctx.sampleRate;
+    volume = ctx.createGain(); volume.gain.value = 0; volume.connect(ctx.destination);
+    const deel = ctx.createChannelSplitter(2); anL = ctx.createAnalyser(); anR = ctx.createAnalyser(); anL.fftSize = anR.fftSize = 8192; deel.connect(anL, 0); deel.connect(anR, 1);
+    try {
+      const url = URL.createObjectURL(new Blob([STRAAL + `
+        class Proc extends AudioWorkletProcessor { constructor() { super(); this.s = new Straal(sampleRate); this.port.onmessage = e => this.s.bericht(e.data); }
+          process(i, o) { const u = o[0]; this.s.stap(u[0], u[1] || u[0], u[0].length); return true; } }
+        registerProcessor("straal", Proc);`], { type: "text/javascript" }));
+      await ctx.audioWorklet.addModule(url);
+      knoop = new AudioWorkletNode(ctx, "straal", { numberOfInputs: 0, outputChannelCount: [2] }); poort = knoop.port;
+    } catch { // geen worklet (bijvoorbeeld direct vanuit de map): de oude manier
+      const s = new Straal(SR); knoop = ctx.createScriptProcessor(1024, 0, 2); knoop.onaudioprocess = e => s.stap(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1), e.outputBuffer.length);
+      poort = { postMessage: m => s.bericht(m) };
+    }
+    knoop.connect(volume); knoop.connect(deel);
+    if (huidig) poort.postMessage({ pad: huidig });
+    poort.postMessage({ f: straal.fd, w: straal.wd, b: straal.bd, d: straal.dd });
+  }
+  aan = !aan; b.textContent = aan ? "geluid uit" : "geluid aan";
+  if (aan) { await ctx.resume(); volume.gain.setTargetAtTime(0.14, ctx.currentTime, 0.35); }
+  else volume.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+}
+
+/* ---------- modellen ---------- */
+let nr = -1, huidig = null, laadt = 0, randen = 0;
+const klaar = {};
+function volgende(stap = 1) {
+  nr = (nr + stap + NAMEN.length) % NAMEN.length; const n = nr, naam = NAMEN[n], mijn = ++laadt;
+  (klaar[naam] = klaar[naam] || Kit.model(naam).then(lijn)).then(p => { if (mijn !== laadt) return; huidig = p; randen = p.randen; stuur({ pad: p }); document.getElementById("wat").textContent = naam + " · " + p.randen + " randen"; Kit.kick(); });
+}
+volgende();
+
+/* ---------- fosfor ---------- */
+const straalProg = program(`
+  in vec2 p; flat in vec4 ab; flat in float e; uniform float sig; out vec4 uit;
+  void main() { vec2 pa = p - ab.xy, ba = ab.zw - ab.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); float d = length(pa - ba * h);
+    uit = vec4(vec3(exp(-d * d / (2.0 * sig * sig)) * e), 1.0); }`, `
+  layout(location = 0) in vec2 a; layout(location = 1) in vec4 s; layout(location = 2) in float k; uniform vec2 doek; out vec2 p; flat out vec4 ab; flat out float e;
+  void main() { p = a; ab = s; e = k; gl_Position = vec4(a / doek * 2.0 - 1.0, 0.0, 1.0); }`);
+const vervaag = program(`uniform sampler2D s; uniform float k; void main() { uit = texture(s, uv) * k; }`);
+const kijk = program(`
+  uniform sampler2D s; uniform vec2 px, mid; uniform float R, t, glans;
+  float streep(float x, float fw) { return 1.0 - min(abs(x) / (fw * 0.8), 1.0); }
+  float raster(vec2 q) { // het rooster op het glas: 8 bij 8 vakken, met streepjes op de assen
+    vec2 g = fract(q * 4.0 + 0.5) - 0.5, m = fract(q * 20.0 + 0.5) - 0.5;
+    vec2 fg = fwidth(q * 4.0), fm = fwidth(q * 20.0); float l = max(streep(g.x, fg.x), streep(g.y, fg.y));
+    float tik = streep(m.x, fm.x) * step(abs(q.y), 0.035) + streep(m.y, fm.y) * step(abs(q.x), 0.035);
+    return max(l, tik) * step(max(abs(q.x), abs(q.y)), 1.003); }
+  void main() {
+    vec2 f = gl_FragCoord.xy, q = (f - mid) / R;
+    vec3 a = texture(s, uv).rgb, z = vec3(0);
+    for (int i = 0; i < 16; i++) { float h = float(i) * 2.39996, r = 1.5 + float(i) * 1.6; z += texture(s, uv + vec2(cos(h), sin(h)) * px * r).rgb * (1.0 - float(i) / 18.0); }
+    z /= 9.0;
+    float v = a.r * 0.9 + z.r * 0.55;
+    vec3 groen = vec3(0.16, 1.0, 0.42) * (1.0 - exp(-v * 1.25));
+    vec3 k = groen + vec3(0.75, 1.0, 0.8) * smoothstep(1.6, 4.5, a.r) * 0.85;   // te fel: de kern wordt wit
+    // het glas en de rand
+    float ro = max(abs(q.x), abs(q.y)), rand = smoothstep(1.13, 1.105, ro + 0.04 * pow(length(q) / 1.4, 6.0));
+    vec3 glasK = vec3(0.012, 0.03, 0.02) * (1.0 - 0.45 * length(q)) * rand;
+    k = k * rand + glasK + vec3(0.25, 0.55, 0.4) * raster(q) * 0.22 * rand;
+    k += vec3(0.6, 0.75, 0.7) * glans * smoothstep(0.55, 0.0, length(q - vec2(-0.55, 0.62))) * 0.035 * rand;
+    k += (hash(f + fract(t) * 37.0) - 0.5) * 0.012 * rand;
+    uit = vec4(k, 1.0);
+  }`);
+let fosfor = null;
+function maak() { if (fosfor) { fosfor.a.free(); fosfor.b.free(); } fosfor = { a: target(c.w, c.h), b: target(c.w, c.h) }; }
+c.onresize = maak; maak();
+const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 8); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24); gl.bindVertexArray(null);
+let data = new Float32Array(6 * 7 * 4096);
+
+/* ---------- knoppen ---------- */
+let tijdbasis = 42, draai = 0.26, nagloei = 0.12, rust = 0;
+Kit.hint("klik of scroll voor het volgende model — geluid aan en je hoort de vorm (zacht, liefst met koptelefoon)");
+Kit.knop("geluid aan", geluid);
+Kit.knop("volgend model", () => { volgende(); rust = 0; });
+Kit.schuif("tijdbasis", 22, 110, tijdbasis, v => { tijdbasis = v; stuur({ f: v }); document.getElementById("hz").textContent = Math.round(v) + " hz"; });
+Kit.schuif("draaien", 0, 1.4, draai, v => { draai = Kit.calm ? 0 : v; stuur({ w: draai }); });
+Kit.schuif("nagloeien", 0.02, 1.2, nagloei, v => (nagloei = v));
+Kit.onTap(() => { volgende(); rust = 0; });
+let wiel = 0; addEventListener("wheel", e => { if (Math.abs(e.deltaY) < 4 || performance.now() - wiel < 500) return; wiel = performance.now(); volgende(e.deltaY > 0 ? 1 : -1); rust = 0; }, { passive: true });
+addEventListener("keydown", e => { if (e.target.closest?.("button, input")) return; if (e.key === "ArrowRight" || e.key === "ArrowDown") volgende(1); if (e.key === "ArrowLeft" || e.key === "ArrowUp") volgende(-1); });
+if (Kit.calm) stuur({ w: 0 });
+
+/* ---------- elke beeldje ---------- */
+const L = new Float32Array(8192), Rr = new Float32Array(8192), bufL = new Float32Array(8192), bufR = new Float32Array(8192);
+let vorig = null, wissel = 0;
+const scherm = document.querySelector(".scherm");
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, R = Math.min(c.w * (Kit.tile ? 0.44 : 0.43), c.h * (Kit.tile ? 0.44 : 0.37)), mid = [c.w / 2, c.h * (Kit.tile ? 0.5 : 0.535)];
+  rust += dt; wissel += dt;
+  if ((Kit.tile && wissel > 9) || (!Kit.tile && rust > 22 && wissel > 14 && !Kit.calm)) { wissel = 0; volgende(); }
+  if (p.real || !Kit.calm) stuur({ b: 0.25 + (p.y - 0.5) * 1.6, d: (p.x - 0.5) * 2.6 });
+  scherm.style.left = (mid[0] - R * 0.96) / c.dpr + "px"; scherm.style.top = (c.h - mid[1] + R * 0.9) / c.dpr + "px";
+  // de samples van dit beeldje: uit het geluid als het aanstaat, anders zelf uitgerekend (precies dezelfde som)
+  let n = Math.min(8192, Math.round(dt * SR)), XL = L, XR = Rr;
+  if (aan && anL && ctx.state === "running") { anL.getFloatTimeDomainData(bufL); anR.getFloatTimeDomainData(bufR); XL = bufL.subarray(8192 - n); XR = bufR.subarray(8192 - n); }
+  else straal.stap(L, Rr, n);
+  // fosfor dooft uit
+  gl.disable(gl.BLEND);
+  draw(vervaag, { s: fosfor.a, k: Math.exp(-dt / nagloei) }, fosfor.b);
+  [fosfor.a, fosfor.b] = [fosfor.b, fosfor.a];
+  // de straal: elk stukje tussen twee samples krijgt evenveel licht, dus hoe sneller, hoe zwakker
+  const sig = Math.max(0.9, 1.15 * c.dpr) * (Kit.tile ? 0.8 : 1), r = sig * 3.2, S = R / 0.98, e0 = 0.55 * Math.min(1, 800 / Math.max(n, 1)) * (48000 / SR);
+  if (data.length < n * 42) data = new Float32Array(n * 42);
+  let m = 0, ax = vorig ? vorig[0] : mid[0] + XL[0] * S, ay = vorig ? vorig[1] : mid[1] + XR[0] * S;
+  for (let i = 0; i < n; i++) {
+    const bx = mid[0] + XL[i] * S, by = mid[1] + XR[i] * S, dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy), ux = l > 1e-3 ? dx / l : 1, uy = l > 1e-3 ? dy / l : 0, nx = -uy * r, ny = ux * r, e = e0 * sig / Math.max(l + sig * 0.6, 0.6);
+    const hoek = [[ax - ux * r + nx, ay - uy * r + ny], [ax - ux * r - nx, ay - uy * r - ny], [bx + ux * r + nx, by + uy * r + ny], [bx + ux * r - nx, by + uy * r - ny]];
+    for (const h of [0, 1, 2, 2, 1, 3]) { data[m++] = hoek[h][0]; data[m++] = hoek[h][1]; data[m++] = ax; data[m++] = ay; data[m++] = bx; data[m++] = by; data[m++] = e; }
+    ax = bx; ay = by;
+  }
+  vorig = [ax, ay];
+  into(fosfor.a); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  use(straalProg, { doek: [c.w, c.h], sig });
+  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, m), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, m / 7); gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
+  draw(kijk, { s: fosfor.a, px: [1 / c.w, 1 / c.h], mid, R: R, t, glans: 1 });
+});
+</script>
+</body>
+</html>

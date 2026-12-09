@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>echtheid</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .onder { position: fixed; right: 16px; bottom: 16px; z-index: 5; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #8c8c8c; pointer-events: none; }
+  html.tegel .onder { display: none; }
+</style>
+</head>
+<body>
+<div class="onder" aria-live="polite"></div>
+<script>
+// Een echtheidskenmerk, zoals op een paspoort of een bankbiljet, voor werk dat alleen als bestand bestaat. Kantel de kaart:
+// een 3D-model uit het archief zit in het folie, en op één hoek springt het om naar een tweede model. Bij een steile hoek verschijnt ECHT.
+// Er is nergens een kleur gekozen: elk puntje folie is een rooster van lijntjes, en de kleur is de golflengte die op deze hoek jouw kant op buigt.
+const { gl, c, program, use, into, target, texture, mesh } = Kit.webgl({ max: 2 });
+const NAMEN = ["kasteel", "verbinding", "lijst", "dagen", "code", "container", "pak"], onder = document.querySelector(".onder");
+const NAAM = (window.WERK && WERK.naam) || "Mick van der Woord", D = 4.5;
+
+/* ---------- het model, als richting van het oppervlak ---------- */
+const vorm = program(`
+  in vec3 n; out vec4 uit;
+  void main() { vec3 k = normalize(n); if (!gl_FrontFacing) k = -k; uit = vec4(k * 0.5 + 0.5, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, r; uniform vec3 mid; uniform float sc; out vec3 n;
+  void main() { n = mat3(r) * b; gl_Position = m * vec4((a - mid) * sc, 1.0); }`);
+
+/* ---------- de kaart: folie met een buigingsrooster ---------- */
+const kaart = program(`
+  uniform sampler2D ta, tb, druk, masker; uniform vec3 lamp1, lamp2, oog; uniform vec2 hf, venM; uniform float venR, wa, t;
+  in vec2 cc; in vec3 P, N, T, B; out vec4 uit;
+  // golflengte (nm) naar kleur: drie zachte bulten, met wat rood in het violet
+  vec3 spek(float w) {
+    float x = (w - 380.0) / 330.0; if (x < 0.0 || x > 1.0) return vec3(0.0);
+    vec3 k = max(vec3(1.0) - pow((vec3(x) - vec3(0.8, 0.52, 0.22)) / vec3(0.2, 0.19, 0.17), vec3(2.0)), 0.0);
+    k.r += max(0.0, 1.0 - pow((x - 0.03) / 0.08, 2.0)) * 0.45;
+    return k * smoothstep(0.0, 0.05, x) * smoothstep(1.0, 0.92, x);
+  }
+  // het roosterwetje: p · (sin in + sin uit) = m · golflengte, met g de richting dwars op de lijntjes
+  vec3 buig(vec2 g, float p, vec3 L, vec3 V) {
+    vec2 s = vec2(dot(L + V, T), dot(L + V, B));
+    float u = abs(dot(s, g)), w = p * u;
+    return spek(w) + spek(w * 0.5) * 0.6 + spek(w / 3.0) * 0.3;
+  }
+  float glim(vec3 L, vec3 V, float k) { vec2 s = vec2(dot(L + V, T), dot(L + V, B)); return exp(-dot(s, s) * k); }
+  float rozet(vec2 q) { float r = length(q), a = atan(q.y, q.x); return r * 26.0 + 0.85 * sin(a * 9.0 + r * 4.0) + 0.35 * sin(a * 16.0 - r * 7.0); }
+  mat2 draai(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+  void main() {
+    vec2 q = cc, d = abs(q) - (hf - 0.1);
+    float hoek = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.1;
+    if (hoek > 0.0) discard;
+    vec2 ku = q / hf * 0.5 + 0.5;
+    vec4 ink = texture(druk, ku), mk = texture(masker, ku);
+    vec3 V = normalize(oog - P), L1 = normalize(lamp1 - P), L2 = normalize(lamp2 - P);
+
+    // guilloche rond het venster: de lijntjes zijn het rooster, en elke ring staat een beetje anders (zo lijken ze te bewegen)
+    vec2 o = q - venM, e = vec2(0.0015, 0.0);
+    float F = rozet(o);
+    vec2 gF = vec2(rozet(o + e.xy) - rozet(o - e.xy), rozet(o + e.yx) - rozet(o - e.yx));
+    vec2 g = draai(floor(F / 5.0) * 0.38 + 0.25 * sin(F * 0.21)) * normalize(gF + 1e-6);
+    float fw = fwidth(F), lm = 1.0 - smoothstep(0.1, 0.16 + fw, abs(fract(F) - 0.5));
+    lm *= 1.0 - smoothstep(0.35, 0.9, fw);   // te fijn om te zien: dan alleen glans
+    float p = mix(1250.0, 1450.0, lm), kracht = mix(0.22, 0.62, lm);
+
+    // het venster met het model
+    float wr = length(o) / venR, m = 0.0; vec3 n = vec3(0, 0, 1);
+    if (wr < 1.0) {
+      vec2 wu = o / venR * 0.5 + 0.5;
+      vec4 A = texture(ta, wu), Bm = texture(tb, wu);
+      vec3 na = A.rgb * 2.0 - 1.0, nb = Bm.rgb * 2.0 - 1.0;
+      m = mix(A.a, Bm.a, wa); n = normalize(mix(na * A.a, nb * Bm.a, wa) + vec3(0, 0, 1e-3));
+      vec2 gv = vec2(-o.y, o.x) / max(length(o), 1e-4);
+      float pv = 1900.0, kv = 0.3;
+      float gm = 1.0 - pow(n.z, 3.0);
+      vec2 gn = normalize(n.xy + vec2(1e-4));
+      float pm = mix(760.0, 1650.0, n.z * n.z), km = 0.75 + 0.55 * max(0.0, dot(n, normalize(vec3(-0.5, 0.7, 0.6))));
+      float bin = smoothstep(1.0, 0.97, wr);
+      g = normalize(mix(g, mix(gv, gn, m), bin)); p = mix(p, mix(pv, pm, m), bin); kracht = mix(kracht, mix(kv, km, m), bin);
+      kracht *= 1.0 - 0.75 * m * (1.0 - m) * 4.0 * bin;                       // een donker randje om het model
+    }
+    float ring = smoothstep(0.035, 0.0, abs(wr - 1.0) - 0.01);
+    kracht = mix(kracht, 1.1, ring); p = mix(p, 1000.0, ring);
+    kracht *= 1.0 - 0.8 * mk.b;                                              // achter de tekst is het folie mat
+    // microtekst: het rooster staat dwars
+    g = mix(g, vec2(-g.y, g.x), mk.r); kracht = mix(kracht, 1.1, mk.r * 0.6);
+
+    vec3 kl = buig(g, p, L1, V) + buig(g, p, L2, V) * vec3(0.6, 0.7, 1.0) * 0.55;
+    vec3 k = vec3(0.2, 0.205, 0.22) + vec3(0.05) * lm + kl * kracht * 0.9;
+    k += vec3(0.16) * glim(L1, V, 3.0);                                     // het zilver zelf
+    // ECHT zit verstopt in een heel fijn rooster: dat buigt pas licht naar je toe als je de kaart ver kantelt
+    if (wr < 1.0) k += buig(vec2(-o.y, o.x) / max(length(o), 1e-4), 420.0, L1, V) * mk.g * (1.0 - m) * 1.7;
+    k += vec3(0.14, 0.13, 0.12) * m * max(0.0, dot(n, normalize(vec3(-0.5, 0.6, 0.6))));
+    k += vec3(1.0, 0.97, 0.92) * (glim(L1, V, 22.0) * 0.9 + glim(L1, V, 260.0) * 1.6) + vec3(0.7, 0.8, 1.0) * glim(L2, V, 40.0) * 0.4;
+    // drukwerk ligt bovenop het folie (mat, met een vleugje glans)
+    k = mix(k, ink.rgb + ink.rgb * glim(L1, V, 6.0) * 0.4, ink.a * 0.94);
+    k += vec3(0.55) * smoothstep(-0.006, 0.0, hoek);                         // het snijrandje
+    k = k / (1.0 + k * 0.22);
+    uit = vec4(k, 1.0);
+  }`, `
+  uniform mat4 rot; uniform vec2 hf; uniform float f, asp, D; out vec2 cc; out vec3 P, N, T, B;
+  void main() {
+    vec2 k = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; cc = k * hf;
+    P = (rot * vec4(cc, 0.0, 1.0)).xyz; N = mat3(rot) * vec3(0, 0, 1); T = mat3(rot) * vec3(1, 0, 0); B = mat3(rot) * vec3(0, 1, 0);
+    gl_Position = vec4(P.x * f / asp, P.y * f, 0.0, D - P.z);
+  }`);
+
+/* ---------- modellen ---------- */
+const modellen = {};
+function haal(naam) {
+  return modellen[naam] || (modellen[naam] = Kit.model(naam).then(q => {
+    const lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let j = 0; j < q.pos.length; j += 4) for (let x = 0; x < 3; x++) { const v = q.pos[j + x] / 32767; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
+    const mid = lo.map((v, x) => (hi[x] + v) / 2); let r = 0;
+    for (let j = 0; j < q.pos.length; j += 4) r = Math.max(r, Math.hypot(q.pos[j] / 32767 - mid[0], q.pos[j + 1] / 32767 - mid[1], q.pos[j + 2] / 32767 - mid[2]));
+    const me = mesh(q); me.mid = mid; me.sc = 1 / (r || 1); Kit.kick(); return me;
+  }));
+}
+function diep(s) {
+  const T = target(s, s), d = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, T.w, T.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+  return T;
+}
+const S = Kit.tile ? 320 : Kit.touch ? 512 : 768, TA = diep(S), TB = diep(S);
+let paar = 0, mA = null, mB = null;
+function kies(i) {
+  paar = ((i % NAMEN.length) + NAMEN.length) % NAMEN.length; const a = NAMEN[paar], b = NAMEN[(paar + 1) % NAMEN.length], nu = paar;
+  haal(a).then(m => { if (nu === paar) mA = m; }); haal(b).then(m => { if (nu === paar) mB = m; });
+  onder.textContent = `kantel: ${a} ⇄ ${b}`; vellen();
+}
+
+/* ---------- drukwerk en maskers, op kaartmaat ---------- */
+let half = [1.585, 1], venM = [-0.62, 0], venR = 0.78, tDruk = null, tMasker = null;
+const cDruk = document.createElement("canvas"), cMasker = document.createElement("canvas");
+const nummer = i => { let h = 2166136261 ^ (i + 87); for (let k = 0; k < 6; k++) h = Math.imul(h ^ (h >>> 13), 16777619); return String(Math.abs(h) % 1e6).padStart(6, "0"); };
+function vellen() {
+  const staand = c.w < c.h * 0.95 && !Kit.tile;
+  half = staand ? [1 / 1.585, 1] : [1.585, 1]; venM = staand ? [0, 0.34] : [-0.6, 0]; venR = staand ? 0.5 : 0.76;
+  const s = (Kit.tile ? 760 : Kit.touch ? 1300 : 2048) / (2 * Math.max(...half)), W = Math.round(2 * half[0] * s), H = Math.round(2 * half[1] * s);
+  const X = x => (x + half[0]) * s, Y = y => (half[1] - y) * s, F = (px, w = 400, soort = '"Helvetica Neue", Helvetica, Arial, sans-serif') => `${w} ${px * s}px ${soort}`;
+  const a = NAMEN[paar], b = NAMEN[(paar + 1) % NAMEN.length];
+  // drukwerk
+  cDruk.width = W; cDruk.height = H; let g = cDruk.getContext("2d"); g.clearRect(0, 0, W, H);
+  g.strokeStyle = "rgba(10,14,30,0.85)"; g.lineWidth = 0.008 * s; g.beginPath(); g.roundRect(X(-half[0] + 0.06), Y(half[1] - 0.06), (2 * half[0] - 0.12) * s, (2 * half[1] - 0.12) * s, 0.07 * s); g.stroke();
+  g.fillStyle = "rgba(10,14,30,0.95)"; g.textBaseline = "alphabetic";
+  const blok = staand ? { x: -half[0] + 0.12, w: 2 * half[0] - 0.24, y: -0.04 } : { x: 0.3, w: half[0] - 0.42, y: 0.66 };
+  g.letterSpacing = 0.02 * s + "px"; g.font = F(0.06, 500); g.fillText("ECHTHEIDSKENMERK", X(blok.x), Y(blok.y));
+  g.letterSpacing = "0px";
+  // de naam zo groot als past, op één of twee regels
+  const w = NAAM.split(" "), opties = [[NAAM]]; for (let i = 1; i < w.length; i++) opties.push([w.slice(0, i).join(" "), w.slice(i).join(" ")]);
+  let best = null; for (const o of opties) { g.font = F(1, 700); const br = Math.max(...o.map(r => g.measureText(r).width)) / s, px = Math.min(blok.w / br, (staand ? 0.36 : 0.5) / (o.length * 1.02)); if (!best || px > best.px) best = { o, px }; }
+  g.font = F(best.px, 700); g.letterSpacing = -0.03 * best.px * s + "px"; best.o.forEach((r, i) => g.fillText(r, X(blok.x) - 0.004 * s, Y(blok.y - 0.06 - best.px * (0.88 + i * 0.98))));
+  g.letterSpacing = "0px"; let y = blok.y - 0.06 - best.px * (0.88 + (best.o.length - 1) * 0.98) - (staand ? 0.13 : 0.2);
+  g.font = F(0.07, 400); g.fillText(`${a} ⇄ ${b}`, X(blok.x), Y(y));
+  y -= staand ? 0.15 : 0.26; g.fillStyle = "rgba(196,26,26,0.95)"; g.font = F(0.085, 700, '"Courier New", Courier, monospace'); g.fillText(`Nº 087·${nummer(paar)}`, X(blok.x), Y(y));
+  g.fillStyle = "rgba(10,14,30,0.85)"; g.font = F(0.042, 400); y -= staand ? 0.1 : 0.13; g.fillText("Kantel de kaart. Wat buigt, is echt.", X(blok.x), Y(y));
+  if (!staand) g.fillText(`uitgegeven ${new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })}`, X(blok.x), Y(y - 0.065));
+  // maskers: rood = microtekst (het rooster staat dwars), groen = ECHT (alleen te zien bij een steile hoek)
+  cMasker.width = W; cMasker.height = H; g = cMasker.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#f00"; const mt = Math.max(5, 0.022 * s); g.font = `600 ${mt}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  const rij = (NAAM.toUpperCase().replace(/\s+/g, "") + " · ECHT · ").repeat(40);
+  for (let i = 0; i < 2; i++) g.fillText(rij, X(-half[0] + 0.1) - i * mt * 3, Y(-half[1] + 0.13 + i * 0.03));
+  g.save(); g.translate(X(venM[0]), Y(venM[1])); const R = (venR + 0.045) * s, tekst = (NAAM.toUpperCase() + " · " + a.toUpperCase() + " · " + b.toUpperCase() + " · ").repeat(6); let hk = -Math.PI / 2;
+  for (const ch of tekst) { const bw = g.measureText(ch).width; if (hk > Math.PI * 1.5 - 0.02) break; g.save(); g.rotate(hk + bw / R / 2); g.fillText(ch, -bw / 2, -R); g.restore(); hk += bw / R; }
+  g.restore();
+  g.fillStyle = "#0f0"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = F(venR * 0.58, 900); g.letterSpacing = -0.02 * venR * s + "px"; g.fillText("ECHT", X(venM[0]), Y(venM[1] + venR * 0.02));
+  g.globalCompositeOperation = "lighter"; g.fillStyle = "#00f"; g.filter = `blur(${0.05 * s}px)`; g.beginPath(); g.roundRect(X(blok.x - 0.05), Y(blok.y + 0.12), (blok.w + 0.1) * s, (staand ? 0.95 : 1.42) * s, 0.06 * s); g.fill(); g.filter = "none";
+  tDruk = texture(cDruk, { tex: tDruk ? tDruk.tex : undefined }); tMasker = texture(cMasker, { tex: tMasker ? tMasker.tex : undefined });
+  Kit.kick();
+}
+
+/* ---------- kantelen ---------- */
+let rx = 0, ry = 0, ori = null, gevraagd = false, wacht = 8;
+function vraagKantel() {
+  if (gevraagd) return; gevraagd = true; const Dv = window.DeviceOrientationEvent; if (!Dv) return;
+  const aan = () => addEventListener("deviceorientation", e => { if (e.beta != null) ori = { x: e.beta, y: e.gamma }; });
+  if (typeof Dv.requestPermission === "function") Dv.requestPermission().then(r => r === "granted" && aan()).catch(() => {}); else aan();
+}
+Kit.onTap(() => { if (Kit.touch) vraagKantel(); kies(paar + 1); });
+addEventListener("keydown", e => { if (e.target.closest?.("button")) return; if (e.key === "Enter" || e.key === " " || (e.key === "ArrowRight" && !Kit.embedded)) { kies(paar + 1); e.preventDefault(); } if (e.key === "ArrowLeft" && !Kit.embedded) kies(paar - 1); });
+Kit.hint("beweeg om de kaart te kantelen — op één hoek springt het model om — klik voor een ander model");
+Kit.knop("ander model", () => kies(paar + 1));
+c.onresize = () => vellen();
+kies(0);
+
+function draaiing(x, y) { // eerst om de x-as, dan om de y-as
+  const a = Math.cos(x), b = Math.sin(x), d = Math.cos(y), e = Math.sin(y);
+  return new Float32Array([d, 0, -e, 0, e * b, a, d * b, 0, e * a, -b, d * a, 0, 0, 0, 0, 1]);
+}
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * (Kit.calm ? 3 : 5));
+  let wy = (p.x - 0.5) * 1.05, wx = (p.y - 0.5) * 0.8;
+  if (ori && !p.real) { wy = Math.max(-0.6, Math.min(0.6, ori.y / 45 * 0.55)); wx = Math.max(-0.5, Math.min(0.5, (ori.x - 40) / 45 * 0.45)); }
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 8; kies(paar + 1); }
+  rx += (wx - rx) * k; ry += (wy - ry) * k;
+  const wa = Math.min(1, Math.max(0, (ry + 0.04) / 0.08));
+  // de modellen kijken mee: een echt hologram heeft diepte
+  [[mA, TA, 0.62], [mB, TB, -0.75]].forEach(([m, T, om]) => {
+    into(T); gl.clearColor(0.5, 0.5, 1, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!m) return;
+    const cam = Kit.camera({ om: om + ry * 1.35 + (Kit.calm ? 0 : Math.sin(t * 0.2) * 0.08), op: 0.3 - rx * 1.1, ver: 3.1, asp: 1, hoek: 0.72 });
+    gl.enable(gl.DEPTH_TEST); use(vorm, { m: cam.m, r: cam.r, mid: m.mid, sc: m.sc }); m.draw(); gl.disable(gl.DEPTH_TEST);
+  });
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!tDruk) return;
+  const asp = c.w / c.h, f = Math.min((Kit.tile ? 0.86 : 0.76) * D, (Kit.tile ? 0.92 : 0.86) * asp * D / half[0]);
+  use(kaart, { ta: TA, tb: TB, druk: tDruk, masker: tMasker, lamp1: [-2.6, 3.4, 5.5], lamp2: [4.5, -1.5, 3.5], oog: [0, 0, D], hf: half, venM, venR, wa, t,
+    rot: draaiing(rx, ry), f, asp, D });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+});
+</script>
+</body>
+</html>

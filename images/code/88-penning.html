@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>penning</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .doek:active { cursor: grabbing; }
+  .onder { position: fixed; right: 16px; bottom: 16px; z-index: 5; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #8c8c8c; pointer-events: none; }
+  html.tegel .onder { display: none; }
+</style>
+</head>
+<body>
+<div class="onder" aria-live="polite"></div>
+<script>
+// Een gedenkpenning voor kleine dingen: een 3D-model uit het archief, geslagen in brons. Sleep en het model draait in de penning;
+// de stempel slaat hem opnieuw. Klik en hij draait om: op de keerzijde staat hoeveel beelden het archief telt.
+// Het reliëf is plat gedrukt zoals een medailleur dat doet: grote hoogteverschillen worden klein, kleine details blijven staan.
+const { gl, c, program, use, into, draw, target, pair, texture, mesh } = Kit.webgl({ max: 2 });
+const NAMEN = ["kasteel", "verbinding", "lijst", "dagen", "code", "container", "pak"], onder = document.querySelector(".onder");
+const NAAM = (window.WERK && WERK.naam) || "Mick van der Woord", AANTAL = Kit.archief().length || 389;
+const romein = n => [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]].reduce((s, [w, l]) => { while (n >= w) { s += l; n -= w; } return s; }, "");
+const JAAR = romein(new Date().getFullYear());
+
+/* ---------- 1. het model als hoogte ---------- */
+const diepte = program(`
+  in float z; out vec4 uit;
+  void main() { uit = vec4(0.5 + 0.5 * z, 0.0, 0.0, 1.0); }`, `
+  layout(location = 0) in vec3 a; uniform mat4 r; uniform vec3 mid; uniform float sc; out float z;
+  void main() { vec3 q = mat3(r) * ((a - mid) * sc); z = q.z; gl_Position = vec4(q.xy * 0.98, -q.z * 0.5, 1.0); }`);
+/* ---------- 2. vervagen (twee keer, dwars en langs) ---------- */
+const vaag = program(`
+  uniform sampler2D s; uniform vec2 dir;
+  void main() {
+    vec4 k = texture(s, uv) * 0.227;
+    k += (texture(s, uv + dir) + texture(s, uv - dir)) * 0.1945;
+    k += (texture(s, uv + dir * 2.0) + texture(s, uv - dir * 2.0)) * 0.1216;
+    k += (texture(s, uv + dir * 3.0) + texture(s, uv - dir * 3.0)) * 0.054;
+    k += (texture(s, uv + dir * 4.0) + texture(s, uv - dir * 4.0)) * 0.0162;
+    uit = k;
+  }`);
+/* ---------- 3. de stempel: rand, omschrift en het platgedrukte model ---------- */
+const stempel = program(`
+  uniform sampler2D bl, bs, leg; uniform float voor, sterk;
+  void main() {
+    vec2 p = uv * 2.0 - 1.0; float r = length(p);
+    float rand = smoothstep(0.895, 0.93, r) * (1.0 - smoothstep(0.972, 1.0, r) * 0.4);
+    float h = 0.14 + 0.34 * texture(leg, uv).r;
+    if (voor > 0.5 && r < 0.75) {
+      vec2 q = p / 0.66 * 0.5 + 0.5;
+      vec4 A = texture(bs, q), G = texture(bl, q);
+      float gem = G.r / max(G.a, 1e-3), detail = A.r - A.a * gem;            // de grote vorm, en wat daar bovenop zit
+      float rel = A.a * (0.18 + 0.34 * gem) + detail * 1.35;
+      h += max(rel, 0.0) * 0.8 * sterk * smoothstep(0.75, 0.69, r);
+    }
+    h = max(h, rand);
+    uit = vec4(r > 1.0 ? 0.0 : h, 0.0, 0.0, 1.0);
+  }`);
+/* ---------- 4. het brons ---------- */
+const brons = program(`
+  uniform sampler2D cf, cfb, cb, cbb; uniform mat4 rot; uniform float asp, f, D, t, flits, M; uniform vec2 schok;
+  const float T = 0.075, HS = 0.06;
+  float H(vec2 xy, float kant) { vec2 u = vec2(kant > 0.5 ? -xy.x : xy.x, xy.y) * 0.5 + 0.5; return kant > 0.5 ? texture(cb, u).r : texture(cf, u).r; }
+  float Hb(vec2 xy, float kant) { vec2 u = vec2(kant > 0.5 ? -xy.x : xy.x, xy.y) * 0.5 + 0.5; return kant > 0.5 ? texture(cbb, u).r : texture(cfb, u).r; }
+  // een fotostudio: een grote softbox linksboven, een koele strip rechts, verder donker
+  vec3 omg(vec3 r, float ru) {
+    float w = 0.12 + ru * 0.55;
+    float box = smoothstep(0.62 - w, 0.9, dot(r, normalize(vec3(-0.45, 0.72, 0.55))));
+    float strip = smoothstep(0.8 - w * 0.6, 0.97, dot(r, normalize(vec3(0.92, 0.05, 0.38))));
+    float vloer = smoothstep(0.2, -0.6, r.y);
+    return vec3(1.0, 0.9, 0.78) * box * 2.4 + vec3(0.55, 0.7, 1.0) * strip * 0.9 + vec3(0.05, 0.04, 0.03) + vec3(0.09, 0.06, 0.04) * vloer;
+  }
+  vec3 metaal(vec3 alb, vec3 N, vec3 V, float ru, float ao) {
+    vec3 R = reflect(-V, N), L = normalize(vec3(-0.5, 0.8, 0.7)), h = normalize(L + V);
+    float spec = pow(max(dot(N, h), 0.0), mix(500.0, 25.0, ru)) * mix(6.0, 1.2, ru);
+    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    return alb * (omg(R, ru) * (1.0 - ru * 0.45) + 0.12 * max(dot(N, L), 0.0)) * ao + mix(alb, vec3(1.0), fr) * spec * ao;
+  }
+  void main() {
+    vec2 nd = uv * 2.0 - 1.0 + schok;
+    vec3 rd = normalize(vec3(nd.x * asp / f, nd.y / f, -1.0));
+    mat3 R = mat3(rot), Ri = transpose(R);
+    vec3 o = Ri * vec3(0.0, 0.0, D), d = Ri * rd;
+    float tHit = 1e9, kant = d.z < 0.0 ? 0.0 : 1.0, sz = 1.0 - 2.0 * kant; int soort = 0; vec3 pos = vec3(0.0);
+    // het vlak: eerst grof, dan precies (zo zie je echte diepte als hij schuin staat)
+    float t0 = (sz * T - o.z) / d.z, t1 = (sz * (T - HS) - o.z) / d.z;
+    if (t0 > 0.0) {
+      float tt = t0, vorig = t0; bool raak = false;
+      for (int i = 0; i <= 40; i++) {
+        tt = mix(t0, t1, float(i) / 40.0); vec3 q = o + d * tt;
+        if (dot(q.xy, q.xy) <= 1.0 && sz * q.z <= T - HS + HS * H(q.xy, kant)) { raak = true; break; }
+        vorig = tt;
+      }
+      if (raak) {
+        float lo = vorig, hi = tt;
+        for (int j = 0; j < 6; j++) { float m = 0.5 * (lo + hi); vec3 q = o + d * m; if (sz * q.z <= T - HS + HS * H(q.xy, kant)) hi = m; else lo = m; }
+        tHit = hi; soort = 1; pos = o + d * hi;
+      }
+    }
+    // de kant, met kartels
+    float a = dot(d.xy, d.xy), b = dot(o.xy, d.xy), cc = dot(o.xy, o.xy) - 1.0, disc = b * b - a * cc;
+    if (disc > 0.0 && a > 1e-6) { float ts = (-b - sqrt(disc)) / a; vec3 q = o + d * ts; if (ts > 0.0 && abs(q.z) < T && ts < tHit) { tHit = ts; soort = 2; pos = q; } }
+
+    vec3 V = -rd, k = vec3(0.0);
+    if (soort == 1) {
+      float e = 3.0 / M, h0 = H(pos.xy, kant);
+      float hx = H(pos.xy + vec2(e, 0.0), kant) - H(pos.xy - vec2(e, 0.0), kant), hy = H(pos.xy + vec2(0.0, e), kant) - H(pos.xy - vec2(0.0, e), kant);
+      vec3 n = normalize(vec3(-HS * hx / (2.0 * e), -HS * hy / (2.0 * e), sz));
+      vec3 N = R * n;
+      float holte = Hb(pos.xy, kant) - h0, top = h0 - Hb(pos.xy, kant);
+      float vlek = ruis(pos.xy * 7.0 + kant * 9.0) * 0.6 + ruis(pos.xy * 23.0) * 0.4;
+      float pat = clamp(smoothstep(0.0, 0.03, holte) + 0.42 * smoothstep(0.2, 0.15, h0) * (0.6 + 0.6 * vlek), 0.0, 1.0);
+      float glad = smoothstep(0.004, 0.035, top) + smoothstep(0.93, 0.99, h0) * 0.8;
+      vec3 alb = mix(vec3(0.7, 0.45, 0.24), mix(vec3(0.09, 0.075, 0.05), vec3(0.16, 0.24, 0.19), vlek * 0.8), pat * 0.85);
+      alb = mix(alb, vec3(1.0, 0.78, 0.52), clamp(glad, 0.0, 1.0) * 0.55);
+      float ru = clamp(mix(0.26, 0.7, pat) - glad * 0.16, 0.06, 0.9), ao = 1.0 - clamp(holte * 9.0, 0.0, 0.7);
+      k = metaal(alb, N, V, ru, ao);
+    } else if (soort == 2) {
+      float ph = atan(pos.y, pos.x), n150 = ph * 140.0, fw = fwidth(n150);
+      vec3 nr = vec3(normalize(pos.xy), 0.0), tg = vec3(-nr.y, nr.x, 0.0);
+      vec3 n = normalize(nr + tg * 0.45 * sin(n150) * (1.0 - smoothstep(0.6, 1.4, fw)) + vec3(0.0, 0.0, pos.z / T * 0.25));
+      k = metaal(vec3(0.62, 0.42, 0.24), R * n, V, 0.3, 0.85);
+    }
+    k += vec3(1.0, 0.82, 0.6) * flits * (soort > 0 ? 0.55 : 0.0);
+    k = 1.0 - exp(-k * 1.15);
+    uit = vec4(pow(k, vec3(0.92)), 1.0);
+  }`);
+
+/* ---------- doeken ---------- */
+const N = Kit.tile ? 256 : Kit.touch ? 384 : 512, Mz = Kit.tile ? 512 : Kit.touch ? 768 : 1024;
+function diep(s) {
+  const T = target(s, s), d = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, T.w, T.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+  return T;
+}
+const DZ = diep(N), BL = pair(N / 2, N / 2), BS = pair(N, N), CF = target(Mz, Mz), CB = target(Mz, Mz), CFB = pair(Mz / 2, Mz / 2), CBB = pair(Mz / 2, Mz / 2);
+const vervaag = (bron, p, stap, keer = 1) => { let s = bron; for (let i = 0; i < keer; i++) { p.pass(vaag, { s, dir: [stap / p.w, 0] }); p.pass(vaag, { s: p.read, dir: [0, stap / p.h] }); s = p.read; } };
+
+/* ---------- omschrift, parels, lauwerkrans ---------- */
+function omschrift(g, tekst, R, px) {
+  let ws, tot;
+  for (let i = 0; i < 12; i++) { g.font = `700 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; ws = [...tekst].map(ch => g.measureText(ch).width + px * 0.14); tot = ws.reduce((a, b) => a + b, 0) / R; if (tot < Math.PI * 1.72) break; px *= 0.92; }
+  let a = -Math.PI / 2 - tot / 2;
+  [...tekst].forEach((ch, i) => { const w = ws[i]; g.save(); g.rotate(a + w / R / 2 + Math.PI / 2); g.textAlign = "center"; g.fillText(ch, 0, -R); g.restore(); a += w / R; });
+}
+function vel(teken) {
+  const s = Mz, k = document.createElement("canvas"); k.width = k.height = s; const g = k.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, s, s);
+  g.translate(s / 2, s / 2); g.scale(s / 2, s / 2); g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2; g.beginPath(); g.arc(Math.cos(a) * 0.875, Math.sin(a) * 0.875, 0.0105, 0, 7); g.fillStyle = "#d8d8d8"; g.fill(); }
+  g.fillStyle = "#fff"; teken(g);
+  const z = document.createElement("canvas"); z.width = z.height = s; const q = z.getContext("2d"); q.filter = `blur(${s * 0.0022}px)`; q.drawImage(k, 0, 0);
+  return z;
+}
+const voorVel = naam => vel(g => omschrift(g, `${NAAM.toUpperCase()} · ${naam.toUpperCase()} · ${JAAR}`, 0.79, 0.088));
+const achterVel = () => vel(g => {
+  omschrift(g, `ARCHIEF · INSPIRATIE · GRIJZE MASSA · ${JAAR}`, 0.79, 0.084);
+  // lauwerkrans: twee takken van onder naar boven
+  for (const z of [-1, 1]) for (let i = 0; i < 15; i++) {
+    const a = Math.PI / 2 + z * (0.32 + i * 0.165), r = 0.6, x = Math.cos(a) * r, y = Math.sin(a) * r, l = 0.085 - i * 0.0025;
+    for (const kant of [-1, 1]) { g.save(); g.translate(x, y); g.rotate(a + z * Math.PI / 2 + kant * 0.55 * z - z * 0.25); const gr = g.createRadialGradient(0, -l * 0.5, 0, 0, -l * 0.5, l); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "#8a8a8a"); g.fillStyle = gr; g.beginPath(); g.ellipse(0, -l * 0.55, l * 0.32, l * 0.62, 0, 0, 7); g.fill(); g.restore(); }
+    g.beginPath(); g.arc(0, 0, r, Math.PI / 2 + z * (0.28 + i * 0.165), Math.PI / 2 + z * (0.28 + (i + 1) * 0.165), z < 0); g.strokeStyle = "#bbb"; g.lineWidth = 0.014; g.stroke();
+  }
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.font = `800 0.42px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.letterSpacing = "-0.02px";
+  const w = g.measureText(String(AANTAL)).width; if (w > 0.86) g.font = `800 ${0.42 * 0.86 / w}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  g.fillText(String(AANTAL), 0, 0.1); g.font = `700 0.105px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.letterSpacing = "0.02px"; g.fillText("BEELDEN", 0, 0.27);
+  g.beginPath(); g.moveTo(-0.22, 0.155); g.lineTo(0.22, 0.155); g.strokeStyle = "#fff"; g.lineWidth = 0.012; g.stroke();
+});
+
+/* ---------- modellen ---------- */
+const modellen = {};
+function haal(naam) {
+  return modellen[naam] || (modellen[naam] = Kit.model(naam).then(q => {
+    const lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let j = 0; j < q.pos.length; j += 4) for (let x = 0; x < 3; x++) { const v = q.pos[j + x] / 32767; if (v < lo[x]) lo[x] = v; if (v > hi[x]) hi[x] = v; }
+    const mid = lo.map((v, x) => (hi[x] + v) / 2); let r = 0;
+    for (let j = 0; j < q.pos.length; j += 4) r = Math.max(r, Math.hypot(q.pos[j] / 32767 - mid[0], q.pos[j + 1] / 32767 - mid[1], q.pos[j + 2] / 32767 - mid[2]));
+    const me = mesh(q); me.mid = mid; me.sc = 1 / (r || 1); return me;
+  }));
+}
+let nr = 0, model = null, tVoor = null, tAchter = null, sterk = 0, slag = -1, flits = 0, schok = 0;
+let om = 0.6, op = 0.35, draai = 0, doelDraai = 0, rx = 0, ry = 0, rust = 0, wacht = 6, sleep = null;
+function sla(i) {
+  nr = ((i % NAMEN.length) + NAMEN.length) % NAMEN.length; const n = nr, naam = NAMEN[n];
+  haal(naam).then(m => { if (n !== nr) return; model = m; slag = 0; tVoor = texture(voorVel(naam), { tex: tVoor ? tVoor.tex : undefined }); klink(1); Kit.kick(); });
+  om = [0.6, 0.9, 0.2, 0.7, 0.5, 0.8, 0.65][n]; op = [0.35, 0.5, 0.1, 0.45, 0.3, 0.4, 0.55][n];
+  zeg();
+}
+const voorkant = () => Math.cos(doelDraai) > 0;
+function zeg() { onder.textContent = voorkant() ? `voorzijde: ${NAMEN[nr]}` : `keerzijde: ${AANTAL} beelden`; }
+function omdraaien() {
+  const terug = !voorkant(); doelDraai += Math.PI; if (terug) sla(nr + 1); else klink(0.5); zeg(); rust = 0; Kit.kick();
+}
+tAchter = texture(achterVel());
+
+/* ---------- geluid (pas na een klik) ---------- */
+let ac = null;
+const wek = () => { if (!ac && !Kit.tile) try { ac = new AudioContext(); } catch { ac = null; } };
+addEventListener("pointerdown", wek); addEventListener("keydown", wek);
+function klink(hard) {
+  if (!ac || Kit.calm) return; const n0 = ac.currentTime;
+  [[1730, 1], [2960, 0.62], [4280, 0.44], [5650, 0.3], [7310, 0.18]].forEach(([fr, a]) => {
+    const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = fr * (0.985 + Math.random() * 0.03);
+    g.gain.setValueAtTime(0.0001, n0); g.gain.exponentialRampToValueAtTime(0.05 * a * hard, n0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, n0 + 0.35 + 1.4 * a);
+    o.connect(g).connect(ac.destination); o.start(n0); o.stop(n0 + 2);
+  });
+}
+
+/* ---------- bediening ---------- */
+c.el.addEventListener("pointerdown", e => { sleep = { x: e.clientX, y: e.clientY, om, op, rx, ry }; c.el.setPointerCapture?.(e.pointerId); });
+addEventListener("pointermove", e => {
+  if (!sleep) return; const dx = e.clientX - sleep.x, dy = e.clientY - sleep.y; if (Math.hypot(dx, dy) < 8 && !sleep.ver) return;
+  if (!sleep.ver) { sleep.ver = true; if (!voorkant()) { doelDraai += Math.PI; zeg(); } }
+  om = sleep.om + dx * 0.008 * (Math.cos(draai) < 0 ? -1 : 1); op = Math.max(-1.3, Math.min(1.3, sleep.op + dy * 0.006)); rust = 0;
+});
+["pointerup", "pointercancel"].forEach(n => addEventListener(n, () => (sleep = null)));
+Kit.onTap(() => omdraaien());
+addEventListener("keydown", e => {
+  if (e.target.closest?.("button")) return;
+  if (e.key === " " || e.key === "Enter") { omdraaien(); e.preventDefault(); }
+  if (e.key === "ArrowRight" && !Kit.embedded) { om += 0.2; rust = 0; } if (e.key === "ArrowLeft" && !Kit.embedded) { om -= 0.2; rust = 0; }
+  if (e.key === "ArrowUp") { op -= 0.15; rust = 0; e.preventDefault(); } if (e.key === "ArrowDown") { op += 0.15; rust = 0; e.preventDefault(); }
+});
+Kit.hint("sleep om het model in de penning te draaien: hij wordt opnieuw geslagen — klik om hem om te draaien");
+Kit.knop("draai om", omdraaien);
+Kit.knop("ander model", () => { if (!voorkant()) { doelDraai += Math.PI; } sla(nr + 1); });
+sla(0);
+
+function draaiing(x, y) {
+  const a = Math.cos(x), b = Math.sin(x), d = Math.cos(y), e = Math.sin(y);
+  return new Float32Array([d, 0, -e, 0, e * b, a, d * b, 0, e * a, -b, d * a, 0, 0, 0, 0, 1]);
+}
+let achterKlaar = false;
+Kit.loop((t, dt) => {
+  rust += dt;
+  // de stempel valt: snel omlaag, een tikje te ver, en terug
+  if (slag >= 0) { slag += dt; const s = slag / 0.22; sterk = s < 1 ? s * s * (1 + 0.25 * s) : 1 + 0.1 * Math.exp(-(slag - 0.22) * 14) * Math.cos((slag - 0.22) * 40); if (slag < dt * 1.5) { flits = 1; schok = 1; } if (slag > 1) { slag = -1; sterk = 1; } }
+  if (Kit.calm) sterk = model ? 1 : 0;
+  flits *= Math.exp(-dt * 9); schok *= Math.exp(-dt * 16);
+  if (!sleep && !Kit.calm) om += dt * (rust > 3 ? 0.05 : 0.0);
+  if ((Kit.tile || rust > 16) && !Kit.calm && (wacht -= dt) < 0) { wacht = Kit.tile ? 5 : 7; omdraaien(); rust = Kit.tile ? 0 : 16; }
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3);
+  if (!sleep) { ry += ((p.x - 0.5) * 0.7 + (Kit.calm ? 0 : Math.sin(t * 0.31) * 0.28) - ry) * k; rx += ((p.y - 0.5) * 0.5 + (Kit.calm ? 0 : Math.sin(t * 0.23) * 0.1) - 0.08 - rx) * k; }
+  draai += (doelDraai - draai) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 5.5));
+
+  // het model, in hoogte, plat gedrukt
+  into(DZ); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (model) { const cam = Kit.camera({ om, op, ver: 3 }); gl.enable(gl.DEPTH_TEST); use(diepte, { r: cam.r, mid: model.mid, sc: model.sc }); model.draw(); gl.disable(gl.DEPTH_TEST); }
+  vervaag(DZ, BL, N * 0.018, 2); vervaag(DZ, BS, 0.8);
+  if (tVoor) { draw(stempel, { bl: BL.read, bs: BS.read, leg: tVoor, voor: 1, sterk }, CF); vervaag(CF, CFB, 2.2, 2); }
+  if (!achterKlaar) { draw(stempel, { bl: BL.read, bs: BS.read, leg: tAchter, voor: 0, sterk: 0 }, CB); vervaag(CB, CBB, 2.2, 2); achterKlaar = true; }
+  if (!tVoor) { into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+
+  const asp = c.w / c.h, D = 4.2, f = Math.min((Kit.tile ? 0.86 : 0.8) * D, (Kit.tile ? 0.9 : 0.86) * asp * D);
+  const sk = schok * 0.012 * (Kit.calm ? 0 : 1);
+  draw(brons, { cf: CF, cfb: CFB.read, cb: CB, cbb: CBB.read, rot: draaiing(rx, ry + draai), asp, f, D, t, flits, M: Mz, schok: [Math.sin(t * 90) * sk, Math.cos(t * 77) * sk] });
+});
+c.onresize = () => Kit.kick();
+</script>
+</body>
+</html>

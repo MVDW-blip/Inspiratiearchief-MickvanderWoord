@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>brandpunt</title>
+<script src="kit.js"></script>
+</head>
+<body>
+<script>
+// De glasstudies van dag 1 en 2: een geprint ding van glas onder één lamp. Je ziet het glas bijna niet; je ziet wat het met het licht doet.
+// Elk lichtstraaltje gaat er echt doorheen (twee keer gebroken, rood iets minder dan blauw) en landt op de vloer: dat is het brandpunt.
+// Zet de breking op 1 en het ding verdwijnt helemaal. Het bestaat alleen in wat het met het licht doet.
+const { gl, c, program, use, into, draw, target, mesh } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const VLOER = -0.62, F = 2.4, M = Kit.tile || Kit.touch ? 160 : 256, CR = Kit.tile || Kit.touch ? 512 : 1024, I0 = 7.5;
+const vol = !!gl.getExtension("EXT_color_buffer_float");
+
+/* ---------- vanuit de lamp: waar komt het licht het glas in, en waar weer uit ---------- */
+// twee keer het model, met elk twee uitgangen (plek en richting): de voorkant (dichtstbij) en de achterkant (verst weg)
+function mrt(w, h) {
+  const fb = gl.createFramebuffer(), tex = [];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  [vol ? gl.RGBA32F : gl.RGBA16F, gl.RGBA16F].forEach((fmt, i) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, gl.RGBA, fmt === gl.RGBA32F ? gl.FLOAT : gl.HALF_FLOAT, null);
+    const f = fmt === gl.RGBA32F ? gl.NEAREST : gl.LINEAR;
+    [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+    tex.push({ tex: t });
+  });
+  const rb = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, plek: tex[0], richting: tex[1], ok };
+}
+const voor = mrt(M, M), achter = mrt(M, M), kan = voor.ok && achter.ok;
+const zicht = program(`
+  in vec3 w, n; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
+  void main() { vec3 g = cross(dFdx(w), dFdy(w)); o0 = vec4(w, 1.0); o1 = vec4(dot(g, g) > 1e-14 ? normalize(g) : normalize(n), 1.0); }   // het echte vlak, niet de gladgestreken hoekpunten`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 vp, stand; out vec3 w, n;
+  void main() { vec4 q = stand * vec4(a, 1.0); w = q.xyz; n = mat3(stand) * b; gl_Position = vp * q; }`);
+
+/* ---------- de stralen: een net van lichtdraadjes dat door het glas gaat en op de vloer valt ---------- */
+// elk vakje van het net neemt zijn stukje licht mee; komt het kleiner op de vloer, dan wordt het daar feller (zo ontstaat een brandpunt)
+const straal = program(`
+  in vec2 orig; in float ok, e; out vec4 uit; uniform float px;
+  void main() {
+    if (ok < 0.999) discard;
+    vec2 dx = dFdx(orig), dy = dFdy(orig);
+    float A = abs(dx.x * dy.y - dx.y * dy.x) / (px * px);     // hoeveel vloer dit stukje licht eerst besloeg, per stukje vloer nu
+    uit = vec4(vec3(e * min(A, 60.0)), 1.0);
+  }`, `
+  uniform highp sampler2D fp, fn, bp, bn; uniform vec3 L, spot; uniform float ior, F, vloer, I0, span, ab, kegel; uniform int M;
+  out vec2 orig; out float ok, e;
+  vec3 raak(vec3 p, vec3 d) { return p + d * ((vloer - p.y) / d.y); }
+  void main() {
+    int N = M - 1, cel = gl_VertexID / 6, k = gl_VertexID - cel * 6;
+    ivec2 c0 = ivec2(cel % N, cel / N);
+    ivec2 o = k == 0 ? ivec2(0, 0) : (k == 1 || k == 3) ? ivec2(1, 0) : (k == 2 || k == 5) ? ivec2(0, 1) : ivec2(1, 1);
+    vec4 q0 = texelFetch(fp, c0, 0), q1 = texelFetch(fp, c0 + ivec2(1, 0), 0), q2 = texelFetch(fp, c0 + ivec2(0, 1), 0), q3 = texelFetch(fp, c0 + ivec2(1, 1), 0);
+    float s = max(max(distance(q0.xyz, q1.xyz), distance(q0.xyz, q2.xyz)), max(distance(q3.xyz, q1.xyz), distance(q3.xyz, q2.xyz)));
+    ok = 0.0; e = 0.0; orig = vec2(0.0);
+    if (q0.a * q1.a * q2.a * q3.a < 0.5 || s > span) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // geen glas, of een sprong tussen twee delen
+    ivec2 ij = c0 + o;
+    vec3 f = texelFetch(fp, ij, 0).xyz, b = texelFetch(bp, ij, 0).xyz, nf = normalize(texelFetch(fn, ij, 0).xyz), nb = normalize(texelFetch(bn, ij, 0).xyz);
+    vec3 d0 = normalize(f - L), og = raak(L, d0);
+    orig = og.xz;
+    if (dot(nf, d0) > 0.0) nf = -nf;
+    vec3 t1 = refract(d0, nf, 1.0 / ior);                       // het glas in
+    float dik = distance(b, f);
+    vec3 p2 = f + t1 * dik;
+    if (dot(nb, t1) < 0.0) nb = -nb;
+    vec3 t2 = refract(t1, -nb, ior);                            // en er weer uit
+    ok = 1.0;
+    if (dot(t2, t2) < 0.5) { t2 = reflect(t1, -nb); ok = 0.0; } // gevangen in het glas
+    if (t2.y > -0.02) { t2.y = -0.02; ok = 0.0; }
+    vec3 land = raak(p2, normalize(t2)), r = og - L;
+    float sp = smoothstep(kegel, kegel + 0.1, dot(d0, spot));
+    e = I0 * sp * max(-d0.y, 0.0) / dot(r, r) * 0.9 * exp(-dik * ab);
+    gl_Position = vec4(land.xz / F, 0.0, 1.0);
+  }`);
+
+/* ---------- de vloer: direct licht, de schaduw, en wat er door het glas heen kwam ---------- */
+const vloer = program(`
+  in vec3 w; out vec4 uit; uniform sampler2D caus, fn; uniform mat4 lvp; uniform vec3 L, spot; uniform float F, kegel, I0, px, kan;
+  void main() {
+    vec3 d = w - L; float r2 = dot(d, d); vec3 dn = d / sqrt(r2);
+    float sp = smoothstep(kegel, kegel + 0.1, dot(dn, spot)), direct = I0 * sp * max(-dn.y, 0.0) / r2;
+    vec4 q = lvp * vec4(w, 1.0); vec2 lu = q.xy / q.w * 0.5 + 0.5; float sch = 0.0;
+    if (q.w > 0.0 && lu.x > 0.0 && lu.x < 1.0 && lu.y > 0.0 && lu.y < 1.0) {
+      for (int i = 0; i < 8; i++) { float h = float(i) * 2.39996; sch += texture(fn, lu + vec2(cos(h), sin(h)) * (0.8 + float(i) * 0.6) / ${M}.0).a; }
+      sch /= 8.0;
+    }
+    vec2 cu = w.xz / F * 0.5 + 0.5; vec3 ca = vec3(0.0);
+    if (cu.x > 0.0 && cu.x < 1.0 && cu.y > 0.0 && cu.y < 1.0) {
+      ca = texture(caus, cu).rgb * 0.4;
+      for (int i = 0; i < 6; i++) { float h = float(i) * 1.0472; ca += texture(caus, cu + vec2(cos(h), sin(h)) * px * 1.3).rgb * 0.1; }
+    }
+    vec3 lamp = vec3(1.0, 0.95, 0.86);
+    vec3 licht = lamp * (direct * (1.0 - sch * kan) + ca * kan) + vec3(0.018, 0.02, 0.026);
+    float ver = length(w.xz);
+    vec3 k = vec3(0.86, 0.84, 0.8) * licht * smoothstep(5.5, 0.8, ver);
+    uit = vec4(k, 1.0);
+  }`, `
+  uniform mat4 m; uniform float vloer; out vec3 w;
+  void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; w = vec3(q.x * 9.0, vloer, q.y * 9.0); gl_Position = m * vec4(w, 1.0); }`);
+
+/* ---------- het glas zelf: je kijkt erdoorheen naar de vloer, en ziet een beetje spiegeling ---------- */
+const glas = program(`
+  in vec3 w, n; out vec4 uit; uniform mat4 m; uniform vec3 oog, L; uniform sampler2D beeld; uniform float vloer, ior, t;
+  float hs(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  vec3 omgeving(vec3 d) { return vec3(0.012, 0.014, 0.018) + vec3(0.5, 0.52, 0.56) * exp(-pow((d.y - 0.55) * 7.0, 2.0)) * smoothstep(0.9, 0.2, abs(d.x)) * 0.35; }
+  vec3 kijk(vec3 p, vec3 d) {
+    if (d.y > -0.02) return omgeving(d);
+    vec3 h = p + d * ((vloer - p.y) / d.y); vec4 q = m * vec4(h, 1.0);
+    if (q.w <= 0.0) return omgeving(d);
+    vec2 u = q.xy / q.w * 0.5 + 0.5;
+    if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) return vec3(0.02);
+    return texture(beeld, u).rgb;
+  }
+  void main() {
+    vec3 g = cross(dFdx(w), dFdy(w)), V = normalize(oog - w), N = normalize(mix(normalize(n), dot(g, g) > 1e-14 ? normalize(g) : normalize(n), 0.85)); if (dot(N, V) < 0.0) N = -N;
+    float cv = max(dot(N, V), 0.0), f0 = pow((ior - 1.0) / (ior + 1.0), 2.0), fr = f0 + (1.0 - f0) * pow(1.0 - cv, 5.0) * smoothstep(1.0, 1.08, ior);
+    float sp = (ior - 1.0) * 0.04;
+    vec3 door = vec3(kijk(w, refract(-V, N, 1.0 / (ior - sp))).r, kijk(w, refract(-V, N, 1.0 / ior)).g, kijk(w, refract(-V, N, 1.0 / (ior + sp))).b);
+    door *= exp(-(1.0 - cv) * vec3(0.45, 0.16, 0.26) * (ior - 1.0) * 2.4);
+    door *= mix(1.0, mix(0.12, 1.0, smoothstep(0.08, 0.55, cv)), smoothstep(1.0, 1.25, ior));   // dik glas wordt donker aan de randen: daar blijft het licht binnen
+    vec3 R = reflect(-V, N), spiegel = kijk(w, R) + vec3(1.0, 0.95, 0.86) * pow(max(dot(R, normalize(L - w)), 0.0), 260.0) * 9.0 * step(1.001, ior);
+    vec3 k = mix(door, spiegel, fr);
+    uit = vec4(1.0 - exp(-k * 1.25) + (hs(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) / 90.0, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 w, n;
+  void main() { vec4 q = stand * vec4(a, 1.0); w = q.xyz; n = mat3(stand) * b; gl_Position = m * q; }`);
+const toon = program(`uniform sampler2D s; uniform float t;
+  void main() { vec3 k = texture(s, uv).rgb; uit = vec4(1.0 - exp(-k * 1.25) + (hash(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) / 90.0, 1.0); }`);
+
+/* ---------- rekenwerk ---------- */
+const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.sqrt(dot(a, a)), nrm = a => a.map(x => x / len(a));
+const kruis = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function maal(a, b) { const r = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; r[i * 4 + j] = s; } return r; }
+function lampZicht(e, doel, r) {
+  const z = nrm(sub(e, doel)), x = nrm(kruis([0, 0, -1], z)), y = kruis(z, x), d = len(sub(e, doel));
+  const kijk = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1];
+  const fov = 2 * Math.asin(Math.min(0.97, r / d)) * 1.06, f = 1 / Math.tan(fov / 2), n = Math.max(0.05, d - r * 1.3), v = d + r * 1.3;
+  return maal([f, 0, 0, 0, 0, f, 0, 0, 0, 0, (v + n) / (n - v), -1, 0, 0, 2 * v * n / (n - v), 0], kijk);
+}
+function stand(om, s, y) { const co = Math.cos(om), si = Math.sin(om); return [co * s, 0, -si * s, 0, 0, s, 0, 0, si * s, 0, co * s, 0, 0, y, 0, 1]; }
+
+/* ---------- de modellen ---------- */
+const namen = ["kasteel", "verbinding", "dagen", "lijst", "code", "pak"], MAAT = { kasteel: 0.78, verbinding: 0.72, dagen: 0.8, lijst: 0.82, code: 0.7, pak: 0.62 }, klaar = {};
+let nr = 0, model = null, laag = 0, groei = 0;
+async function kies(i) {
+  nr = (i + namen.length) % namen.length;
+  const n = nr;
+  if (!klaar[n]) {
+    const m = await Kit.model(namen[n]);
+    let lo = 1; for (let j = 0; j < m.v; j++) lo = Math.min(lo, m.pos[j * 4 + 1] / 32767);
+    klaar[n] = { m: mesh(m), lo, s: MAAT[namen[n]] };
+  }
+  if (n !== nr) return;
+  model = klaar[n];
+  groei = 0;
+  Kit.kick();
+}
+kies(0);
+
+const caus = target(CR, CR), lamp = [0.6, 2.3, -0.4];
+let vloerBeeld = null;
+const maak = () => { if (vloerBeeld) vloerBeeld.free(); vloerBeeld = target(c.w, c.h); };
+c.onresize = maak;
+maak();
+
+let ior = 1.5, houd = 0, wacht = 10, draai = 0;
+Kit.hint("beweeg de lamp — houd ingedrukt om hem te laten zakken — klik voor een ander model");
+Kit.knop("ander model", () => { wacht = 14; kies(nr + 1); });
+Kit.schuif("breking", 1, 1.9, 1.5, v => (ior = v));
+Kit.onTap(() => { wacht = 14; kies(nr + 1); });
+
+Kit.loop((t, dt) => {
+  if (!model) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h;
+  houd = p.down ? houd + dt : 0;
+  if ((Kit.tile || !p.real) && !Kit.calm && (wacht -= dt) < 0) { wacht = 10; kies(nr + 1); }
+  laag += ((houd > 0.25 ? 1 : 0) - laag) * (1 - Math.exp(-dt * 2));
+  groei += (1 - groei) * (1 - Math.exp(-dt * 3));
+  draai += dt * (Kit.calm ? 0 : 0.12);
+  const doel = [(p.x - 0.5) * 3.4, 1.75 - laag * 0.95, (p.y - 0.78) * 2.6];   // meestal achter het glas: dan valt het licht naar je toe
+  for (let i = 0; i < 3; i++) lamp[i] += (doel[i] - lamp[i]) * k;
+  const s = model.s * (0.4 + 0.6 * groei), y = VLOER - model.lo * s + 0.004, mid = [0, y, 0];
+  const st = stand(0.6 + draai, s, y), lvp = lampZicht(lamp, mid, s);
+  const spot = nrm(sub([0, VLOER + 0.1, 0], lamp)), kegel = Math.cos(0.78);
+  const cam = Kit.camera({ om: Math.sin(t * 0.07) * 0.25 + (p.x - 0.5) * -0.18, op: 0.5, ver: 2.95, asp, hoek: 0.7, hoogte: -0.16 });
+  const oog = [0, 1, 2].map(i => -(cam.x[3] * cam.x[i] + cam.y[3] * cam.y[i] + cam.z[3] * cam.z[i]));
+
+  gl.disable(gl.BLEND);
+  if (kan) {
+    // 1. vanuit de lamp: voorkant en achterkant van het glas
+    gl.enable(gl.DEPTH_TEST);
+    [[voor, gl.LESS, 1], [achter, gl.GREATER, 0]].forEach(([d, f, z]) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb);
+      gl.viewport(0, 0, M, M);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+      gl.clearDepth(z);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.depthFunc(f);
+      use(zicht, { vp: lvp, stand: st });
+      model.m.draw();
+    });
+    gl.depthFunc(gl.LESS);
+    gl.clearDepth(1);
+    gl.disable(gl.DEPTH_TEST);
+    // 2. de stralen op de vloer, rood, groen en blauw apart (blauw breekt sterker)
+    into(caus);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    const sp = (ior - 1) * 0.04;
+    [ior - sp, ior, ior + sp].forEach((n, i) => {
+      gl.colorMask(i === 0, i === 1, i === 2, false);
+      use(straal, { fp: voor.plek, fn: voor.richting, bp: achter.plek, bn: achter.richting, L: lamp, spot, ior: n, F, vloer: VLOER, I0, span: s * 0.09 * 256 / M, ab: [0.3, 0.1, 0.17][i] * (ior - 1) * 2, kegel, M, px: 2 * F / CR });
+      gl.drawArrays(gl.TRIANGLES, 0, (M - 1) * (M - 1) * 6);
+    });
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.BLEND);
+  }
+  // 3. de vloer
+  into(vloerBeeld);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  use(vloer, { m: cam.m, vloer: VLOER, caus, fn: voor.richting, lvp, L: lamp, spot, F, kegel, I0, px: 1 / CR, kan: kan ? 1 : 0 });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  // 4. op het scherm: de vloer, en het glas erop
+  draw(toon, { s: vloerBeeld, t });
+  gl.enable(gl.DEPTH_TEST);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  use(glas, { m: cam.m, stand: st, oog, L: lamp, beeld: vloerBeeld, vloer: VLOER, ior, t });
+  model.m.draw();
+  gl.disable(gl.DEPTH_TEST);
+});
+</script>
+</body>
+</html>

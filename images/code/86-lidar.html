@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lidar</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .lees { position: fixed; right: 16px; top: 16px; z-index: 5; text-align: right; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #ff5a44; background: rgba(0, 0, 0, 0.6); padding: 6px 9px; pointer-events: none; white-space: pre; }
+  html.tegel .lees { display: none; }
+  @media (max-width: 560px) { .lees { top: auto; bottom: 56px; } }
+</style>
+</head>
+<body>
+<div class="lees" aria-hidden="true"></div>
+<script>
+// Een lidar draait in een kamer met de 3D-modellen van dit archief. Hij onthoudt elk punt dat zijn laser raakt, maar alleen tot hij er weer langskomt:
+// wat ondertussen verschoof blijft als spook staan, en wat erachter lag heeft hij nooit gezien. Zo onthoudt een machine een kamer: alleen wat hij het laatst zag.
+const { gl, c, program, use, target, mesh } = Kit.webgl({ max: 2 });
+const lees = document.querySelector(".lees");
+const vol = !!gl.getExtension("EXT_color_buffer_float"), klein = Kit.tile || Kit.touch;
+const PW = klein ? 720 : 1440, C = Kit.tile ? 48 : klein ? 64 : 128, PER = 4, RW = C * PER, RH = klein ? 1024 : 2048, TAU = 6.2831853;
+const S = [0, 1.15, 0], TB = Math.tan(-58 / 180 * Math.PI), TT = Math.tan(38 / 180 * Math.PI);
+
+/* ---------- programma's ---------- */
+// wat de laser ziet: per straal de plek waar hij iets raakt, met de tijd en hoe fel het terugkaatst in één getal
+const vang = program(`
+  in vec3 w, n; uniform vec3 S; uniform float tq, refl, pak; out vec4 uit;
+  void main() { vec3 d = normalize(w - S); float i = clamp(refl * (0.22 + 0.78 * abs(dot(normalize(n), d))), 0.05, 1.0); uit = vec4(w, pak > 0.5 ? tq + i * 0.98 : tq); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 stand; uniform vec3 S, F, Rr; uniform float sx, midden, helft, A, B; out vec3 w, n;
+  void main() { w = (stand * vec4(a, 1.0)).xyz; n = mat3(stand) * b; vec3 q = w - S; float zf = dot(q, F);
+    gl_Position = vec4(dot(q, Rr) * sx, (q.y - midden * zf) * helft, A * zf + B, zf); }`);
+// van het panorama naar het geheugen (een ring die steeds overschreven wordt)
+const kopie = program(`
+  uniform sampler2D pano; uniform int RW, C, PW, K, c0, r0;
+  void main() { ivec2 f = ivec2(gl_FragCoord.xy); int l = (f.y - r0) * RW + f.x, j = l / C, i = l - j * C;
+    if (j >= K) { uit = vec4(0.0, 0.0, 0.0, -1.0); return; }
+    vec4 d = texelFetch(pano, ivec2((c0 + j) % PW, i), 0);
+    uit = d.x > 1000.0 ? vec4(0.0, 0.0, 0.0, -1.0) : d; }`);
+// het geheugen als puntenwolk; wat de laser intussen doorzag, is weg
+const wolk = program(`
+  in vec3 kl; in float al; out vec4 uit;
+  void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; uit = vec4(kl * al * (1.0 - r * 0.55), 1.0); }`, `
+  uniform sampler2D ring, pano; uniform mat4 m; uniform vec3 S; uniform float tmod, tB, tT, maat, pak, kijkver; uniform int RW, PW, C;
+  out vec3 kl; out float al;
+  vec3 turbo(float x) {
+    const vec4 kr = vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234), kg = vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333), kb = vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771);
+    const vec2 kr2 = vec2(-152.94239396, 59.28637943), kg2 = vec2(4.27729857, 2.82956604), kb2 = vec2(-89.90310912, 27.34824973);
+    x = clamp(x, 0.0, 1.0); vec4 v4 = vec4(1.0, x, x * x, x * x * x); vec2 v2 = v4.zw * v4.z;
+    return vec3(dot(v4, kr) + dot(v2, kr2), dot(v4, kg) + dot(v2, kg2), dot(v4, kb) + dot(v2, kb2)); }
+  void weg() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; al = 0.0; kl = vec3(0.0); }
+  void main() {
+    int id = gl_VertexID; vec4 d = texelFetch(ring, ivec2(id % RW, id / RW), 0);
+    if (d.w < 0.0) { weg(); return; }
+    float tw = pak > 0.5 ? floor(d.w) / 64.0 : d.w, sterk = pak > 0.5 ? fract(d.w) / 0.98 : 0.7, oud = mod(tmod - tw, 64.0);
+    vec3 r = d.xyz - S; float ver = length(r);
+    float az = atan(r.z, r.x); if (az < 0.0) az += 6.2831853;
+    float v = (r.y / max(length(r.xz), 1e-4) - tB) / (tT - tB), doorzien = 0.0, flits = 0.0;
+    if (v > 0.0 && v < 1.0) {
+      vec4 nu = texelFetch(pano, ivec2(int(az / 6.2831853 * float(PW)) % PW, int(v * float(C))), 0);
+      if (nu.w >= 0.0) { float tn = pak > 0.5 ? floor(nu.w) / 64.0 : nu.w, nuOud = mod(tmod - tn, 64.0);
+        if (nuOud < oud - 0.05 && length(nu.xyz - S) > ver * 1.02 + 0.06) { doorzien = 1.0; flits = exp(-nuOud * 7.0); } }
+    }
+    float vers = exp(-oud * 5.0);
+    kl = mix(turbo(0.08 + 0.86 * clamp(ver / 7.0, 0.0, 1.0)) * (0.3 + 0.7 * sterk), vec3(1.0, 0.92, 0.88), vers * 0.85);
+    al = exp(-oud / 30.0) * (1.0 - doorzien) * 0.85 + flits * 0.9;
+    al *= mix(0.18, 1.0, smoothstep(0.6, 2.6, ver));   // vlak bij de kop liggen de rijen dicht op elkaar: daar minder fel
+    if (doorzien > 0.5) kl = vec3(1.0, 0.18, 0.1);
+    if (al < 0.01) { weg(); return; }
+    gl_Position = m * vec4(d.xyz, 1.0);
+    al *= smoothstep(kijkver * 0.25, kijkver * 0.55, gl_Position.w);   // vlak voor je neus wordt het doorzichtig
+    gl_PointSize = clamp(maat / gl_Position.w, 1.0, 4.5);
+  }`);
+// de laserstralen van de laatste kolom
+const straal = program(`in float al; out vec4 uit; void main() { uit = vec4(vec3(1.0, 0.07, 0.04) * al, 1.0); }`, `
+  uniform sampler2D pano; uniform mat4 m; uniform vec3 S; uniform int col, stap, PW, C; uniform float sterk, tB, tT; out float al;
+  void main() { int i = (gl_VertexID / 2) * stap, e = gl_VertexID % 2; vec4 d = texelFetch(pano, ivec2(col, i), 0);
+    float f = (float(col) + 0.5) / float(PW) * 6.2831853, te = tB + (float(i) + 0.5) / float(C) * (tT - tB);
+    vec3 p = d.x > 1000.0 ? S + normalize(vec3(cos(f), te, sin(f))) * 6.0 : d.xyz;
+    al = e == 0 ? sterk : sterk * (d.x > 1000.0 ? 0.0 : 0.45);
+    gl_Position = m * vec4(e == 0 ? S : p, 1.0); }`);
+// lijnen (afstandsringen, statief) en vlakken (de kop)
+const lijn = program(`uniform vec4 kleur; out vec4 uit; void main() { uit = kleur; }`, `
+  layout(location = 0) in vec3 a; uniform mat4 m; void main() { gl_Position = m * vec4(a, 1.0); }`);
+const kop = program(`
+  in vec3 n, w; uniform float az; uniform vec3 S; out vec4 uit;
+  void main() { vec3 o = normalize(n); float l = 0.25 + 0.6 * max(dot(o, normalize(vec3(0.4, 1.0, 0.3))), 0.0);
+    float h = atan(o.z, o.x), d = abs(mod(h - az + 3.14159265, 6.2831853) - 3.14159265);
+    float raam = smoothstep(0.5, 0.25, d) * smoothstep(0.05, 0.02, abs(w.y - S.y)) * step(abs(o.y), 0.5);
+    uit = vec4(vec3(0.16, 0.17, 0.19) * l + vec3(1.0, 0.1, 0.05) * raam * 1.6, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 n, w;
+  void main() { w = (stand * vec4(a, 1.0)).xyz; n = mat3(stand) * b; gl_Position = m * vec4(w, 1.0); }`);
+// de werkelijkheid, als je erom vraagt: doorgelicht zoals in röntgen
+const echt = program(`
+  in vec3 n; uniform mat4 r; out vec4 uit;
+  void main() { float a = 0.02 + 0.22 * pow(1.0 - abs(normalize(mat3(r) * n).z), 2.6); uit = vec4(vec3(0.7, 0.85, 1.0) * a, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; out vec3 n;
+  void main() { n = mat3(stand) * b; gl_Position = m * stand * vec4(a, 1.0); }`);
+
+/* ---------- doeken ---------- */
+function panorama() {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, vol ? gl.RGBA32F : gl.RGBA16F, PW, C);
+  [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, PW, C);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, -1]);
+  return { tex, fb };
+}
+const pano = panorama(), ring = target(RW, RH, { precise: true, filter: gl.NEAREST });
+gl.bindFramebuffer(gl.FRAMEBUFFER, ring.fb);
+gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, -1]);
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+const pak = vol ? 1 : 0, leeg = gl.createVertexArray();
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  [pos, nor].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw(soort = gl.TRIANGLES) { gl.bindVertexArray(vao); gl.drawArrays(soort, 0, n); gl.bindVertexArray(null); } };
+}
+function blok([x, y, z], [w, h, d]) {
+  const p = [], n = [], hw = w / 2, hh = h / 2, hd = d / 2;
+  const vlak = (o, u, v, nn) => { const q = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]; q.forEach(([a, b]) => { p.push(x + o[0] + u[0] * a + v[0] * b, y + o[1] + u[1] * a + v[1] * b, z + o[2] + u[2] * a + v[2] * b); n.push(...nn); }); };
+  vlak([hw, 0, 0], [0, hh, 0], [0, 0, hd], [1, 0, 0]); vlak([-hw, 0, 0], [0, hh, 0], [0, 0, hd], [-1, 0, 0]);
+  vlak([0, hh, 0], [hw, 0, 0], [0, 0, hd], [0, 1, 0]); vlak([0, -hh, 0], [hw, 0, 0], [0, 0, hd], [0, -1, 0]);
+  vlak([0, 0, hd], [hw, 0, 0], [0, hh, 0], [0, 0, 1]); vlak([0, 0, -hd], [hw, 0, 0], [0, hh, 0], [0, 0, -1]);
+  return vorm(p, n);
+}
+// de kamer: vloer, vier wanden, een pilaar (met een schaduw waar de laser nooit komt) en twee sokkels
+const EEN = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const kamer = [
+  [[0, -0.05, 0], [12.4, 0.1, 9.4], 0.55], [[0, 1.3, -4.7], [12.4, 2.6, 0.1], 0.42], [[0, 1.3, 4.7], [12.4, 2.6, 0.1], 0.42],
+  [[-6.2, 1.3, 0], [0.1, 2.6, 9.4], 0.42], [[6.2, 1.3, 0], [0.1, 2.6, 9.4], 0.42], [[1.7, 1.5, -0.9], [0.36, 3.0, 0.36], 0.62],
+  [[2.8, 0.3, 1.5], [0.9, 0.6, 0.9], 0.72], [[3.7, 0.45, -2.4], [0.7, 0.9, 0.7], 0.72]
+].map(([p, m, refl]) => ({ v: blok(p, m), refl, stand: EEN }));
+// de kop van de lidar: een kleine cilinder
+const cil = (() => { const p = [], n = [], R = 0.11, H = 0.1, N = 28; for (let i = 0; i < N; i++) { const a = i / N * TAU, b = (i + 1) / N * TAU, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  [[ca, -1, sa], [cb, -1, sb], [cb, 1, sb], [ca, -1, sa], [cb, 1, sb], [ca, 1, sa]].forEach(([x, y, z]) => { p.push(x * R, y * H, z * R); n.push(x, 0, z); });
+  [[0, 0], [ca, sa], [cb, sb]].forEach(([x, z]) => { p.push(x * R, H, z * R); n.push(0, 1, 0); }); } return vorm(p, n); })();
+// afstandsringen op de vloer en het statief
+const lijnen = (() => { const p = []; for (let r = 1; r <= 6; r++) for (let i = 0; i < 120; i++) { const a = i / 120 * TAU, b = (i + 1) / 120 * TAU; p.push(Math.cos(a) * r, 0.005, Math.sin(a) * r, Math.cos(b) * r, 0.005, Math.sin(b) * r); }
+  for (let i = 0; i < 3; i++) { const a = i / 3 * TAU + 0.5; p.push(S[0], S[1] - 0.12, S[2], Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5); } p.push(S[0], S[1] - 0.12, S[2], S[0], 0.35, S[2]); return vorm(p, p.map(() => 0)); })();
+
+/* ---------- de modellen in de kamer ---------- */
+// Ry(b) · Rx(a), geschaald en verplaatst: als 4 × 4 getallen (kolom voor kolom)
+function zet(P, a, b, s, mid) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  const R = [cb, sb * sa, sb * ca, 0, ca, -sa, -sb, cb * sa, cb * ca], o = new Float32Array(16);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o[k * 4 + r] = R[r * 3 + k] * s;
+  for (let r = 0; r < 3; r++) o[12 + r] = P[r] - s * (R[r * 3] * mid[0] + R[r * 3 + 1] * mid[1] + R[r * 3 + 2] * mid[2]);
+  o[15] = 1;
+  return o;
+}
+const stil = Kit.calm;
+const DINGEN = [
+  { naam: "container", s: 1.6, plek: t => [[-3.7, 0, -1.2], 0, 0.45] },
+  { naam: "kasteel", s: 0.7, plek: t => [[2.8, 0.6, 1.5], 0, stil ? 0.6 : t * 0.35] },
+  { naam: "verbinding", s: 0.85, plek: t => [[-2.1, 1.35 + Math.sin(t * 0.5) * 0.15, 2.5], Math.sin(t * 0.3) * 0.5, stil ? 1 : t * 0.4] },
+  { naam: "lijst", s: 1.05, plek: t => [[0.6, 1.45, -4.1], Math.sin(t * 0.6) * 0.25, 0] },
+  { naam: "dagen", s: 1.15, plek: t => [[stil ? 0 : 3.3 * Math.sin(t * 0.13), 0.9, -1.9], 0, -0.1] },
+  { naam: "code", s: 0.8, plek: t => [[3.7, 0.9, -2.4], 0, stil ? 0.3 : t * 0.25] },
+  { naam: "pak", s: 0.55, plek: t => [[0.9, 0, 3.1], Math.sin(t * 1.3) * 0.12, stil ? 0 : t * 0.2] }
+];
+DINGEN.forEach(d => Kit.model(d.naam).then(ruw => {
+  const p = ruw.pos; let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+  d.mid = lo.map((v, a) => (v + hi[a]) / 2); d.hy = (hi[1] - lo[1]) / 2; d.m = mesh(ruw); Kit.kick();
+}));
+const dingStand = (d, t) => { const [P, a, b] = d.plek(t); return zet([P[0], P[1] + (P[1] < 0.05 || d.naam === "kasteel" || d.naam === "code" ? d.hy * d.s : 0), P[2]], a, b, d.s, d.mid); };
+
+/* ---------- de zwaai ---------- */
+let kolom = 0, azAcc = 0, snel = 1, echtAan = 0, echtDoel = 0, laatste = 0, rp = 0, om = 0.8, op = 0.62, tLees = 0;
+const RONDE = Kit.tile ? 6 : 8.5;
+function vangen(cs, cn, tq, alles) {
+  const fc = (cs + cn / 2) / PW * TAU, half = cn / PW * TAU / 2, n = 0.05, f = 40;
+  const F = [Math.cos(fc), 0, Math.sin(fc)], Rr = [-Math.sin(fc), 0, Math.cos(fc)], hl = 2 / (TT - TB);
+  gl.viewport(cs, 0, cn, C);
+  gl.scissor(cs, 0, cn, C);
+  gl.clearBufferfv(gl.COLOR, 0, [1e4, 1e4, 1e4, tq]);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  const u = { S, F, Rr, sx: 1 / Math.tan(half), midden: (TT + TB) / 2, helft: hl, A: (f + n) / (f - n), B: -2 * f * n / (f - n), tq, pak };
+  alles.forEach(o => { use(vang, { ...u, stand: o.stand, refl: o.refl }); o.v.draw(); });
+}
+function zwaai(t) {
+  const tmod = t % 64, tq = pak ? Math.floor(tmod * 64) : tmod;
+  azAcc += (TAU / RONDE) * snel * (1 / 60) * PW / TAU * (Kit.calm ? 0.6 : 1) * zwaai.dt * 60;
+  let wacht = Math.floor(azAcc) - kolom;
+  if (wacht < PER && snel <= 1) return false;
+  wacht = Math.min(wacht, 64);
+  if (wacht <= 0) return false;
+  const c0 = kolom % PW, alles = kamer.slice();
+  DINGEN.forEach(d => d.m && alles.push({ v: d.m, refl: 0.95, stand: dingStand(d, t) }));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, pano.fb);
+  gl.enable(gl.SCISSOR_TEST);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LESS);
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+  for (let j = 0; j < wacht;) { const cs = (c0 + j) % PW, cn = Math.min(PER, wacht - j, PW - cs); vangen(cs, cn, tq, alles); j += cn; }
+  gl.disable(gl.DEPTH_TEST);
+  // in het geheugen: een paar hele rijen
+  const rijen = Math.ceil(wacht / PER);
+  if (rp + rijen > RH) rp = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ring.fb);
+  gl.viewport(0, rp, RW, rijen);
+  gl.scissor(0, rp, RW, rijen);
+  gl.bindVertexArray(leeg);
+  use(kopie, { pano, RW, C, PW, K: wacht, c0, r0: rp });
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST);
+  rp += rijen;
+  kolom += wacht;
+  laatste = (kolom - 1) % PW;
+  // na één snelle ronde weer rustig
+  if (snel > 1 && kolom >= zwaai.einde) snel = 1;
+  return true;
+}
+zwaai.dt = 1 / 60; zwaai.einde = 0;
+function volle() { snel = Kit.calm ? 3 : 9; zwaai.einde = kolom + PW; }
+volle();
+Kit.onTap(volle);
+Kit.hint("beweeg om rond te kijken — klik voor één snelle volle zwaai — hij onthoudt alleen wat hij het laatst zag; rood is wat net verdween");
+Kit.knop("volle zwaai", volle);
+Kit.knop("werkelijkheid", b => { echtDoel = 1 - echtDoel; b.textContent = echtDoel ? "alleen het geheugen" : "werkelijkheid"; });
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { volle(); e.preventDefault(); } });
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h;
+  zwaai.dt = dt;
+  zwaai(t);
+  echtAan += (echtDoel - echtAan) * (1 - Math.exp(-dt * 5));
+  om += (((p.x - 0.5) * 3.2 + (Kit.calm ? 0.8 : 0.8 + t * 0.04)) - om) * k;
+  op += ((0.32 + (1 - p.y) * 0.75) - op) * k;
+  const ver = asp < 1 ? 13.5 : 11, cam = Kit.camera({ om, op, ver, asp, hoek: 0.8, hoogte: 0.7 });
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, c.w, c.h);
+  gl.clearColor(0.006, 0.007, 0.01, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  use(lijn, { m: cam.m, kleur: [0.07, 0.075, 0.09, 1] });
+  lijnen.draw(gl.LINES);
+  const tmod = t % 64;
+  gl.bindVertexArray(leeg);
+  use(wolk, { ring, pano, m: cam.m, S, tmod, tB: TB, tT: TT, maat: (Kit.tile ? 14 : 22) * c.dpr, pak, kijkver: ver, RW, PW, C });
+  gl.drawArrays(gl.POINTS, 0, RW * RH);
+  const stap = C >= 96 ? 3 : 2;
+  use(straal, { pano, m: cam.m, S, col: laatste, stap, PW, C, sterk: 0.32, tB: TB, tT: TT });
+  gl.drawArrays(gl.LINES, 0, Math.floor(C / stap) * 2);
+  gl.bindVertexArray(null);
+  if (echtAan > 0.01) DINGEN.forEach(d => { if (!d.m) return; use(echt, { m: cam.m, r: cam.r, stand: dingStand(d, t) }); for (let i = 0; i < Math.ceil(echtAan * 2); i++) d.m.draw(); });
+  gl.disable(gl.BLEND);
+  const az = (laatste + 0.5) / PW * TAU;
+  use(kop, { m: cam.m, stand: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, S[0], S[1], S[2], 1]), az, S });
+  cil.draw();
+
+  if ((tLees -= dt) < 0) {
+    tLees = 0.15;
+    lees.textContent = `LIDAR · ${C} KANALEN\nAZIMUT ${String(Math.round(az / TAU * 360) % 360).padStart(3, "0")}°\nRONDE ${(RONDE / snel).toFixed(1)} s · GEHEUGEN ${Math.round(RH * PER / PW * RONDE)} s`;
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>scan</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: ns-resize; }
+  .over { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+</style>
+</head>
+<body>
+<script>
+// Een MRI-scanner voor de 3D-modellen van dit archief. Elke plak is een echte doorsnede: de scanner telt hoe vaak een straal
+// de huid van het model kruist (oneven is binnen), en vult dat met weefsel. Lig stil, anders komen er spoken. Kijken in wat je zelf hebt gemaakt.
+const { gl, c, program, use, mesh } = Kit.webgl({ max: 2 });
+const over = document.createElement("canvas"), g = over.getContext("2d");
+over.className = "over";
+document.body.appendChild(over);
+
+/* ---------- de programma's ---------- */
+// snijden: alles onder het vlak telt; de stencil klapt om bij elk oppervlak, dus oneven = binnen
+const snij = program(`
+  in float y; out vec4 uit; uniform float h;
+  void main() { if (y > h) discard; uit = vec4(1.0); }`, `
+  layout(location = 0) in vec3 a; uniform mat4 stand; uniform vec3 mid; uniform float sc; out float y;
+  void main() { vec3 w = (stand * vec4(a - mid, 1.0)).xyz; y = w.y; gl_Position = vec4(w.x * sc, -w.z * sc, 0.0, 1.0); }`);
+const vul = program(`void main() { uit = vec4(1.0); }`);
+// het beeld: zachte randen, een heldere schors, groeven diep in het weefsel, ringen erbuiten, een spoel die niet overal even goed hoort
+const mri = program(`
+  uniform sampler2D s; uniform vec4 bron; uniform float lod, spook, zaad, h, sc, korrel; uniform mat4 terug;
+  float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float ruis3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+  float m(vec2 l, float b) { return textureLod(s, bron.xy + clamp(l, 0.003, 0.997) * bron.zw, b).r; }
+  float weefsel(vec2 l) {
+    float b = max(lod, 0.45);
+    float a = m(l, b), d1 = m(l, b + 1.5), d2 = m(l, b + 2.6), d3 = m(l, b + 3.8);
+    vec3 o = mat3(terug) * vec3((l.x * 2.0 - 1.0) / sc, h, -(l.y * 2.0 - 1.0) / sc);   // dezelfde plek in het model, hoe het ook ligt
+    float n = ruis3(o * 16.0) * 0.55 + ruis3(o * 41.0) * 0.3 + ruis3(o * 97.0) * 0.15;
+    float plooi = abs(ruis3(o * 7.0 + 3.1) - 0.5);
+    float rand = a * smoothstep(0.985, 0.6, d1);
+    float diep = smoothstep(0.75, 0.98, d3);
+    float k = a * (0.36 + 0.62 * rand - 0.1 * diep) * (0.7 + 0.6 * n);
+    k *= mix(1.0, 0.3 + 0.7 * smoothstep(0.0, 0.06, plooi), diep * 0.85);
+    k += (1.0 - a) * sin(d2 * 46.0) * 0.035 * smoothstep(0.02, 0.3, d2);              // gibbs: ringen buiten de rand
+    return k;
+  }
+  void main() {
+    float k = weefsel(uv);
+    if (spook > 0.01) { vec2 o = vec2(0.0, 0.1 + 0.03 * sin(zaad * 3.0));                 // wie beweegt, wordt herhaald in de faserichting
+      k = k * (1.0 - 0.4 * spook) + spook * (0.22 * (weefsel(uv + o) + weefsel(uv - o)) + 0.1 * (weefsel(uv + o * 2.0) + weefsel(uv - o * 2.0))); }
+    k *= 0.76 + 0.42 * ruis(uv * 2.2 + zaad);
+    float nz = 0.05 * hash(gl_FragCoord.xy + fract(zaad * 0.137 + korrel) * 731.0);
+    k = sqrt(k * k + nz * nz);
+    uit = vec4(vec3(pow(clamp(k, 0.0, 1.0), 0.86)) * vec3(0.95, 1.0, 1.05), 1.0);
+  }`);
+// het overzichtsbeeld (scout): een doorlichting van opzij
+const scout = program(`
+  in vec3 n; out vec4 uit;
+  void main() { float a = 0.035 + 0.42 * pow(1.0 - abs(normalize(n).z), 2.4); uit = vec4(vec3(0.8, 0.95, 0.9) * a, 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 stand; uniform vec3 mid; uniform float sc; out vec3 n;
+  void main() { vec3 w = (stand * vec4(a - mid, 1.0)).xyz; n = mat3(stand) * b; gl_Position = vec4(w.x * sc, w.y * sc, 0.0, 1.0); }`);
+
+/* ---------- doeken met een stencil ---------- */
+function doos(w, h) {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
+    .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb, w, h };
+}
+const klein = Kit.tile || Kit.touch, S = klein ? 128 : 256, ROOS = 4, atlas = doos(S * ROOS, S * ROOS), live = doos(klein ? 256 : 512, klein ? 256 : 512);
+const mip = d => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, d.tex); gl.generateMipmap(gl.TEXTURE_2D); };
+// één doorsnede in een vakje van een doek
+function snee(d, x, y, w, h, st, hoogte) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb);
+  gl.viewport(x, y, w, h);
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(x, y, w, h);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clearStencil(0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.STENCIL_TEST);
+  gl.colorMask(false, false, false, false);
+  gl.stencilFunc(gl.ALWAYS, 0, 0xff);
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+  use(snij, { stand: st, mid: pat.mid, sc: 0.94 / pat.R, h: hoogte });
+  pat.m.draw();
+  gl.colorMask(true, true, true, true);
+  gl.stencilFunc(gl.NOTEQUAL, 0, 0xff);
+  gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+  use(vul, {});
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.STENCIL_TEST);
+  gl.disable(gl.SCISSOR_TEST);
+}
+
+/* ---------- houding ---------- */
+// Ry(b) · Rx(a) · Rz(d), als rijen van drie
+const mul = (A, B) => [0, 1, 2].flatMap(r => [0, 1, 2].map(k => A[r * 3] * B[k] + A[r * 3 + 1] * B[3 + k] + A[r * 3 + 2] * B[6 + k]));
+function draai(a, b, d) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cd = Math.cos(d), sd = Math.sin(d);
+  return mul(mul([cb, 0, sb, 0, 1, 0, -sb, 0, cb], [1, 0, 0, 0, ca, -sa, 0, sa, ca]), [cd, -sd, 0, sd, cd, 0, 0, 0, 1]);
+}
+const vier = R => { const o = new Float32Array(16); for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o[k * 4 + r] = R[r * 3 + k]; o[15] = 1; return o; };
+const omgekeerd = R => { const o = new Float32Array(16); for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o[k * 4 + r] = R[k * 3 + r]; o[15] = 1; return o; };
+// hoe hoog het model nu ligt (een greep uit de punten is genoeg)
+function hoogte(R) {
+  const p = pat.m.pos, stap = Math.max(4, Math.floor(p.length / 4 / 2500) * 4);
+  let lo = 1e9, hi = -1e9;
+  for (let i = 0; i < p.length; i += stap) { const y = R[3] * (p[i] / 32767 - pat.mid[0]) + R[4] * (p[i + 1] / 32767 - pat.mid[1]) + R[5] * (p[i + 2] / 32767 - pat.mid[2]); if (y < lo) lo = y; if (y > hi) hi = y; }
+  return [lo, hi];
+}
+
+/* ---------- patiënten ---------- */
+const PATIENT = [["kasteel", "dag 2"], ["verbinding", "connectoren"], ["lijst", "dag 2"], ["dagen", "24 days"], ["code", "code tests"], ["container", "alle beelden"], ["pak", "dag 2"]];
+const klaar = {};
+let pat = null, nr = -1, wil = -1;
+async function volgende() {
+  const n = (wil = (wil + 1) % PATIENT.length);
+  const [naam, geb] = PATIENT[n];
+  if (!klaar[naam]) {
+    const ruw = await Kit.model(naam), m = mesh(ruw), p = ruw.pos;
+    let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+    const mid = lo.map((v, a) => (v + hi[a]) / 2);
+    let R = 0;
+    for (let i = 0; i < p.length; i += 4) R = Math.max(R, Math.hypot(p[i] / 32767 - mid[0], p[i + 1] / 32767 - mid[1], p[i + 2] / 32767 - mid[2]));
+    klaar[naam] = { m, mid, R, naam, geb };
+  }
+  if (n !== wil) return;
+  pat = klaar[naam]; nr = n;
+  // nieuwe film: alles leeg, de scanner begint bovenaan
+  gl.bindFramebuffer(gl.FRAMEBUFFER, atlas.fb);
+  gl.viewport(0, 0, atlas.w, atlas.h);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  mip(atlas);
+  plak.forEach(q => { q.vol = false; q.spook = 0; q.mm = 0; });
+  bezig = -1; rondes = 0; klaarSinds = 0;
+  Kit.kick();
+}
+volgende();
+
+/* ---------- de opstelling op het scherm ---------- */
+let L = null;
+function indeling() {
+  const W = innerWidth, H = innerHeight, M = Kit.tile ? 0 : W < 600 ? 10 : 18, gat = 2, liggend = W > H * 1.1 && !Kit.tile;
+  let live, vak;
+  if (liggend) {
+    const l = Math.min(H - 2 * M, W * 0.5);
+    live = { x: M, y: (H - l) / 2, w: l, h: l };
+    vak = { x: M * 2 + l, y: M, w: W - l - 3 * M, h: H - 2 * M };
+  } else {
+    const l = Math.min(W - 2 * M, H * (Kit.tile ? 0.66 : 0.55));
+    live = { x: (W - l) / 2, y: M, w: l, h: l };
+    vak = { x: M, y: M * 2 + l, w: W - 2 * M, h: H - l - 3 * M - (Kit.tile ? 0 : 52) }; // onderaan ruimte voor de knop
+  }
+  // zoveel plakken als er mooi passen (hooguit zestien)
+  let best = null;
+  for (let k = 2; k <= 6; k++) for (let r = 1; r <= 6; r++) {
+    const n = k * r; if (n > 16 || n < (Kit.tile ? 3 : 4)) continue;
+    const s = Math.min((vak.w - gat * (k - 1)) / k, (vak.h - gat * (r - 1)) / r);
+    const score = s * Math.pow(n, 0.7);
+    if (!best || score > best.score) best = { k, r, n, s, score };
+  }
+  const { k, r, n, s } = best, bx = vak.x + (vak.w - (s * k + gat * (k - 1))) / 2, by = vak.y + (vak.h - (s * r + gat * (r - 1))) / 2;
+  const cel = [...Array(n)].map((_, i) => ({ x: bx + (i % k) * (s + gat), y: by + Math.floor(i / k) * (s + gat), w: s, h: s }));
+  L = { W, H, live, cel, n, liggend };
+}
+const plak = [...Array(16)].map(() => ({ vol: false, spook: 0, mm: 0 }));
+const dpr = () => c.dpr, gv = r => [Math.round(r.x * dpr()), Math.round(c.h - (r.y + r.h) * dpr()), Math.round(r.w * dpr()), Math.round(r.h * dpr())];
+
+/* ---------- bewegen, scannen ---------- */
+let om = 0.6, omDoel = 0.6, kant = 1.18, h = 0, hz = 0, bezig = -1, voort = 0, rondes = 0, klaarSinds = 0, beweging = 0, lig = 0, stil = 0;
+const DUUR = Kit.calm ? 0.05 : Kit.tile ? 0.5 : 0.42;
+Kit.hint("beweeg op en neer om door het model te snijden — opzij draait de patiënt, maar lig stil: wie beweegt krijgt spoken — klik voor de volgende patiënt");
+Kit.knop("volgende patiënt", () => volgende());
+Kit.onTap(() => volgende());
+addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") { volgende(); e.preventDefault(); } });
+
+const datum = new Date(), dd = x => String(x).padStart(2, "0"), DAG = `${dd(datum.getDate())}-${dd(datum.getMonth() + 1)}-${datum.getFullYear()}`;
+const mm = (y, R) => Math.round(y / R * 1500) / 10;
+
+Kit.loop((t, dt) => {
+  if (!L || L.W !== innerWidth || L.H !== innerHeight) indeling();
+  if (!pat) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 5), oud = om;
+  // draaien: langzaam uit zichzelf, sneller met de muis
+  if (!Kit.calm) omDoel += dt * 0.05;
+  const muis = p.real ? (p.x - 0.5) * 2.6 : 0;
+  om += (omDoel + muis - om) * k;
+  kant = 1.18 + (Kit.calm ? 0 : 0.14 * Math.sin(t * 0.09));
+  const v = Math.abs(om - oud) / Math.max(dt, 1e-3);
+  beweging += (Math.max(0, v - 0.2) * 0.9 - beweging) * (1 - Math.exp(-dt * 6));
+  lig = Math.min(1, beweging);
+  const R3 = draai(kant, om, 0.08 * Math.sin(t * 0.07)), st = vier(R3), terug = omgekeerd(R3), [lo, hi] = hoogte(R3), rand = (hi - lo) * 0.05;
+  // de snede onder de muis (binnen het grote beeld), of vanzelf op en neer
+  const ly = (p.y * L.H - L.live.y) / L.live.h;
+  const wilH = p.real ? hi - rand - (hi - lo - 2 * rand) * Math.min(1, Math.max(0, ly)) : (lo + hi) / 2 + (hi - lo) * 0.42 * Math.sin(t * 0.32);
+  h += (wilH - h) * (1 - Math.exp(-dt * 9));
+
+  // de scanner: plak voor plak, van boven naar beneden; tijdens het opnemen komt het beeld uit het midden van k-ruimte (eerst vaag, dan scherp)
+  if (bezig < 0 || voort >= 1) {
+    if (bezig >= 0) { plak[bezig].vol = true; if (bezig === L.n - 1) { rondes++; klaarSinds = t; } }
+    bezig = (bezig + 1) % L.n; voort = 0;
+    const q = plak[bezig], y = hi - rand - (hi - lo - 2 * rand) * (bezig + 0.5) / L.n;
+    q.mm = mm(y, pat.R); q.spook = 0; q.zaad = Math.random() * 100; q.vol = true; q.h = y; q.terug = terug;
+    snee(atlas, (bezig % ROOS) * S, (ROOS - 1 - Math.floor(bezig / ROOS)) * S, S, S, st, y);
+    mip(atlas);
+  }
+  voort += dt / DUUR;
+  plak[bezig].spook = Math.max(plak[bezig].spook, lig);
+  stil = lig > 0.25 ? 1.2 : Math.max(0, stil - dt);
+  // vanzelf de volgende patiënt (in een tegel, of als niemand kijkt)
+  if (rondes > 0 && t - klaarSinds > (Kit.tile ? 2.5 : 9) && (!p.real || Kit.tile) && !Kit.calm) { rondes = 0; volgende(); }
+
+  // het grote beeld: elke frame een verse snede
+  snee(live, 0, 0, live.w, live.h, st, h);
+  mip(live);
+
+  /* tekenen */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, c.w, c.h);
+  gl.clearColor(0.012, 0.014, 0.018, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  L.cel.forEach((r, i) => {
+    const q = plak[i], [x, y, w, hh] = gv(r);
+    gl.viewport(x, y, w, hh);
+    const lod = i === bezig ? 6.5 * Math.pow(1 - Math.min(1, voort), 1.6) : 0;
+    use(mri, { s: atlas, bron: [(i % ROOS) / ROOS, (ROOS - 1 - Math.floor(i / ROOS)) / ROOS, 1 / ROOS, 1 / ROOS], lod, spook: q.vol ? q.spook : 0, zaad: q.zaad || i, h: q.h || 0, sc: 0.94 / pat.R, korrel: 0, terug: q.terug || terug });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  });
+  const [x, y, w, hh] = gv(L.live);
+  gl.viewport(x, y, w, hh);
+  use(mri, { s: live, bron: [0, 0, 1, 1], lod: 0, spook: lig, zaad: 7.7, h, sc: 0.94 / pat.R, korrel: Kit.calm ? 0 : t, terug });
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // de scout, rechtsboven in het grote beeld
+  const sw = L.live.w * (L.liggend ? 0.27 : 0.3), sr = { x: L.live.x + L.live.w - sw - 8, y: L.live.y + 8, w: sw, h: sw }, [sx, sy, sww, shh] = gv(sr);
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(sx, sy, sww, shh); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST);
+  gl.viewport(sx, sy, sww, shh);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  use(scout, { stand: st, mid: pat.mid, sc: 0.9 / pat.R });
+  pat.m.draw();
+  gl.disable(gl.BLEND);
+
+  /* ---------- de letters en lijnen erover ---------- */
+  const D = dpr();
+  if (over.width !== c.w || over.height !== c.h) { over.width = c.w; over.height = c.h; }
+  g.setTransform(D, 0, 0, D, 0, 0);
+  g.clearRect(0, 0, L.W, L.H);
+  const F = n => `${n}px Menlo, Monaco, "Courier New", monospace`, wit = "rgba(235,240,245,0.82)", geel = "#ffd84a";
+  g.textBaseline = "top";
+  const klein2 = L.cel[0].w < 95;
+  L.cel.forEach((r, i) => {
+    const q = plak[i], f = Math.max(7, Math.min(10, r.w / 13));
+    g.font = F(f); g.fillStyle = wit;
+    g.textAlign = "left";
+    g.fillText(`SL ${dd(i + 1)}`, r.x + 4, r.y + 4);
+    g.textAlign = "right";
+    if (q.vol) g.fillText(`${q.mm > 0 ? "+" : ""}${q.mm.toFixed(1)}`, r.x + r.w - 4, r.y + 4);
+    if (!klein2) { g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText(`${pat.naam.toUpperCase()}`, r.x + 4, r.y + r.h - 4); g.textBaseline = "top"; }
+    if (i === bezig) {
+      g.strokeStyle = geel; g.lineWidth = 1.5; g.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
+      g.fillStyle = geel; g.fillRect(r.x, r.y + r.h - 3, r.w * Math.min(1, voort), 3);
+    }
+  });
+  // in het grote beeld: de kop, de snede, de maat
+  const lv = L.live, f = Math.max(9, Math.min(13, lv.w / 46));
+  g.font = F(f); g.textAlign = "left"; g.fillStyle = wit;
+  const regels = [`MVDW · ARCHIEF MRI 1,5 T`, `PATIËNT  ${pat.naam.toUpperCase()}^${pat.geb.toUpperCase()}`, `AX T1 SE   ${h / pat.R * 150 > 0 ? "+" : ""}${(h / pat.R * 150).toFixed(1)} mm`];
+  if (Kit.tile) regels.length = 2;
+  regels.forEach((s, i) => g.fillText(s, lv.x + 10, lv.y + 10 + i * f * 1.35));
+  g.textBaseline = "bottom"; g.textAlign = "right";
+  if (!Kit.tile) g.fillText(`${DAG}   TR 480  TE 12  FOV 300`, lv.x + lv.w - 10, lv.y + lv.h - 10);
+  if (stil > 0) { g.fillStyle = `rgba(255,74,61,${0.55 + 0.45 * Math.sin(t * 12)})`; g.textAlign = "center"; g.font = `bold ${F(f * 1.25)}`; g.fillText("LIG STIL", lv.x + lv.w / 2, lv.y + lv.h - 10 - f * 1.6); }
+  // een liniaal van tien centimeter
+  const cm = lv.w / 2 * 0.94 / pat.R * (pat.R / 150) * 10, rx = lv.x + lv.w - 14;
+  g.strokeStyle = wit; g.lineWidth = 1; g.beginPath();
+  for (let i = 0; i <= 10; i++) { const yy = lv.y + lv.h - 30 - i * cm; if (yy < lv.y + lv.h * 0.4) break; g.moveTo(rx, yy); g.lineTo(rx - (i % 5 ? 4 : 9), yy); }
+  g.moveTo(rx, lv.y + lv.h - 30); g.lineTo(rx, Math.max(lv.y + lv.h * 0.4, lv.y + lv.h - 30 - 10 * cm)); g.stroke();
+  // scout: de geplande plakken, en waar je nu snijdt
+  const sMid = sr.y + sr.h / 2, sS = sr.h / 2 * 0.9 / pat.R;
+  g.strokeStyle = "rgba(90,200,255,0.35)"; g.beginPath();
+  for (let i = 0; i < L.n; i++) { const yy = sMid - (hi - rand - (hi - lo - 2 * rand) * (i + 0.5) / L.n) * sS; g.moveTo(sr.x + 4, yy); g.lineTo(sr.x + sr.w - 4, yy); }
+  g.stroke();
+  const hy = sMid - h * sS;
+  g.strokeStyle = geel; g.lineWidth = 1.5; g.beginPath(); g.moveTo(sr.x, hy); g.lineTo(sr.x + sr.w, hy); g.stroke();
+  g.strokeStyle = "rgba(235,240,245,0.4)"; g.lineWidth = 1; g.strokeRect(sr.x + 0.5, sr.y + 0.5, sr.w - 1, sr.h - 1);
+  g.textBaseline = "top"; g.textAlign = "left"; g.font = F(Math.max(7, f * 0.75)); g.fillStyle = wit; g.fillText("SCOUT", sr.x + 5, sr.y + 4);
+  // een randje om het grote beeld
+  g.strokeStyle = "rgba(235,240,245,0.18)"; g.strokeRect(lv.x + 0.5, lv.y + 0.5, lv.w - 1, lv.h - 1);
+});
+</script>
+</body>
+</html>
