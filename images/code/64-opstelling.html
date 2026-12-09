@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>opstelling</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  iframe { position: fixed; left: 0; top: 0; width: 100%; height: calc(100% - 58px); border: 0; background: #000; transition: opacity 0.22s; } iframe.weg { opacity: 0; }
+  .balk { position: fixed; left: 0; right: 0; bottom: 0; height: 58px; display: flex; background: #000; color: #fff; border-top: 1px solid #333; box-sizing: border-box; font: 15px/1.2 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; } .balk::-webkit-scrollbar { display: none; }
+  .balk button { flex: 1 0 auto; min-width: 96px; font: inherit; text-align: left; color: #fff; background: none; border: 0; border-right: 1px solid #333; padding: 8px 14px; cursor: pointer; overflow: hidden; touch-action: pan-x; }
+  .balk small { display: block; font-size: 11px; color: #8a8a8a; margin-bottom: 3px; white-space: nowrap; } .balk span { display: block; height: 18px; line-height: 18px; overflow: hidden; white-space: nowrap; }
+  .balk button:hover { background: #161616; } .balk [aria-current] { background: #fff; color: #000; } .balk [aria-current]:hover { background: #fff; } .balk [aria-current] small { color: #555; } .balk button:focus-visible { outline: 2px solid #ff5a1f; outline-offset: -3px; }
+  .balk .doe { flex: 0 0 auto; min-width: 0; color: #ff7a4a; } .tegel iframe, .tegel .balk { display: none; }
+</style>
+</head>
+<body>
+<script>
+// Alle portfolio-stukken als één site. Kies per onderdeel welk stuk je wilt, loop er doorheen en kijk of het samen klopt.
+// Klik op een onderdeel om erheen te gaan; klik nog eens en je krijgt het volgende stuk. Je keuze blijft bewaard in deze browser.
+// Nieuw stuk gemaakt? Zet het hieronder bij het goede onderdeel.
+const ONDERDELEN = [
+  ["opening", "57-schaduw", "45-kier", "53-vacuum"],
+  ["menu", "56-stekker", "58-vertrek", "46-laden"],
+  ["overzicht", "54-lichtbak", "62-vlek", "52-kookwekker", "55-bon"],
+  ["project", "61-uitklap", "59-werktekening", "47-vouwblad"],
+  ["overgang", "60-rolgordijn", "49-rits"],
+  ["over mij", "50-kortom"],
+  ["contact", "63-beslagen", "51-bel"],
+  ["404", "48-vermist"]
+].map(([naam, ...stuk]) => ({ naam, stuk })), kaal = f => f.replace(/^\d+-/, "");
+const toeval = n => Math.floor(Math.random() * n);
+
+if (Kit.tile) { // in het raster: een gokkast
+  document.documentElement.classList.add("tegel");
+  const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), R = ONDERDELEN.filter(o => o.stuk.length > 1).slice(0, 5).map(o => ({ o, p: 0, doel: 0 })); let klok = 1;
+  const maten = new Map(), breed = s => { if (!maten.has(s)) { g.font = `600 100px "Helvetica Neue", Helvetica, Arial, sans-serif`; const m = g.measureText(s); maten.set(s, [m.width, m.actualBoundingBoxAscent]); } return maten.get(s); };
+  Kit.loop((t, dt) => {
+    if ((klok -= dt) < 0 && !Kit.calm) { klok = 4; R.forEach((r, i) => (r.doel += 3 + i + toeval(r.o.stuk.length))); }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, c.w, c.h); const h = c.h / R.length;
+    R.forEach((r, i) => { r.p += (r.doel - r.p) * (1 - Math.exp(-dt * (3.4 - i * 0.35))); g.save(); g.beginPath(); g.rect(0, i * h, c.w, h); g.clip(); const n = r.o.stuk.length; for (let j = Math.floor(r.p) - 1; j <= r.p + 2; j++) { const s = kaal(r.o.stuk[((j % n) + n) % n]), y = (j - r.p) * h, [b] = breed(s); g.save(); g.translate(c.w * 0.03, (i + 0.5) * h + y); g.scale(c.w * 0.94 / b, h / 100 * 0.98); g.font = `600 100px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textBaseline = "middle"; g.fillStyle = `hsl(0 0% ${100 - Math.min(60, Math.abs(r.doel - r.p) * 40)}%)`; g.fillText(s, 0, -2); g.restore(); } g.restore(); g.fillStyle = "#333"; if (i) g.fillRect(0, i * h, c.w, c.dpr); });
+  });
+} else {
+  const fr = document.createElement("iframe"), balk = document.createElement("nav"); fr.title = "het stuk"; balk.className = "balk"; balk.setAttribute("aria-label", "onderdelen"); document.body.append(fr, balk);
+  let keuze = ONDERDELEN.map(() => 0), nu = -1; try { const b = JSON.parse(localStorage.getItem("opstelling")); if (Array.isArray(b)) keuze = ONDERDELEN.map((o, i) => Math.max(0, o.stuk.indexOf(b[i]))); } catch {}
+  const bewaar = () => { try { localStorage.setItem("opstelling", JSON.stringify(ONDERDELEN.map((o, i) => o.stuk[keuze[i]]))); } catch {} };
+  const knoppen = ONDERDELEN.map((o, i) => { const b = document.createElement("button"); b.innerHTML = "<small></small><span></span>"; b.firstChild.textContent = o.naam; b.onclick = () => { if (nu === i && o.stuk.length > 1) { keuze[i] = (keuze[i] + 1) % o.stuk.length; bewaar(); laad(i); } else if (nu !== i) laad(i); }; balk.append(b); return b; });
+  const doe = (kop, t, f) => { const b = document.createElement("button"); b.className = "doe"; b.innerHTML = "<small></small><span></span>"; b.firstChild.textContent = kop; b.lastChild.textContent = t; b.onclick = () => f(b); balk.append(b); return b; };
+  const tekst = i => { const o = ONDERDELEN[i]; return kaal(o.stuk[keuze[i]]); };
+  function merk() { knoppen.forEach((b, i) => { const n = ONDERDELEN[i].stuk.length; b.lastChild.textContent = tekst(i); b.firstChild.textContent = ONDERDELEN[i].naam + (n > 1 ? `  ${keuze[i] + 1}/${n}` : ""); i === nu ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); }); const b = knoppen[nu]; if (b) balk.scrollTo({ left: b.offsetLeft - innerWidth / 2 + b.offsetWidth / 2, behavior: Kit.calm ? "auto" : "smooth" }); }
+  let wacht = 0; function laad(i) { nu = i; merk(); fr.classList.add("weg"); clearTimeout(wacht); wacht = setTimeout(() => { fr.src = ONDERDELEN[i].stuk[keuze[i]] + ".html"; }, Kit.calm ? 0 : 220); }
+  fr.onload = () => { if (!fr.src) return; fr.classList.remove("weg"); let pad = ""; try { pad = fr.contentWindow.location.pathname; } catch {} // een link in een stuk kan naar een ander stuk gaan: de balk loopt mee
+    const naam = pad.split("/").pop().replace(".html", ""); ONDERDELEN.forEach((o, i) => { const j = o.stuk.indexOf(naam); if (j >= 0 && (i !== nu || j !== keuze[i])) { nu = i; keuze[i] = j; bewaar(); merk(); } }); };
+  doe("kies voor mij", "verras me", () => { const eind = ONDERDELEN.map(o => toeval(o.stuk.length)); if (Kit.calm) { keuze = eind; bewaar(); return laad(0); } let n = 0; const draai = setInterval(() => { n++; knoppen.forEach((b, i) => { const o = ONDERDELEN[i], stil = n > 8 + i * 3; b.lastChild.textContent = kaal(o.stuk[stil ? eind[i] : (n + i) % o.stuk.length]); }); if (n > 10 + ONDERDELEN.length * 3) { clearInterval(draai); keuze = eind; bewaar(); laad(0); } }, 110); });
+  doe("deze keuze", "kopieer", async b => { try { await navigator.clipboard.writeText(ONDERDELEN.map((o, i) => `${o.naam}: ${tekst(i)}`).join("\n")); b.lastChild.textContent = "gekopieerd"; } catch { b.lastChild.textContent = "lukt niet"; } setTimeout(() => (b.lastChild.textContent = "kopieer"), 1600); });
+  laad(0);
+}
+</script>
+</body>
+</html>

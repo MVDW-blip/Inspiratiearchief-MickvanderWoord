@@ -1173,9 +1173,10 @@ window.COLLECTIONS = [
     "page": "code",
     "title": "code tests",
     "question": "",
-    "text": "Zestig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
+    "text": "Vierenzestig effecten in code, als proef voor mijn portfolio. Klik er een aan om ermee te spelen.",
     "folder": "images/code",
     "images": [
+      "64-opstelling.html",
       "45-kier.html",
       "46-laden.html",
       "47-vouwblad.html",
@@ -1192,6 +1193,9 @@ window.COLLECTIONS = [
       "58-vertrek.html",
       "59-werktekening.html",
       "60-rolgordijn.html",
+      "61-uitklap.html",
+      "62-vlek.html",
+      "63-beslagen.html",
       "01-grijze-massa.html",
       "02-rek.html",
       "03-kluwen.html",
@@ -1597,6 +1601,46 @@ window.COLLECTIONS = [
         "title": "Het rolgordijn → rolgordijn",
         "url": "https://en.wikipedia.org/wiki/Window_blind",
         "image": "images/links/window-blind.jpg"
+      },
+      {
+        "title": "Het pop-upboek → uitklap",
+        "url": "https://en.wikipedia.org/wiki/Pop-up_book",
+        "image": "images/links/pop-up-boek.jpg"
+      },
+      {
+        "title": "Origamische architectuur → uitklap",
+        "url": "https://en.wikipedia.org/wiki/Origamic_architecture",
+        "image": "images/links/origami-architectuur.jpg"
+      },
+      {
+        "title": "De rorschachtest → vlek",
+        "url": "https://en.wikipedia.org/wiki/Rorschach_test",
+        "image": "images/links/rorschachtest.jpg"
+      },
+      {
+        "title": "Pareidolie → vlek",
+        "url": "https://en.wikipedia.org/wiki/Pareidolia",
+        "image": "images/links/gezichten-zien.jpg"
+      },
+      {
+        "title": "Saul Leiter → beslagen",
+        "url": "https://www.saulleiterfoundation.org/",
+        "image": "images/links/saul-leiter.jpg"
+      },
+      {
+        "title": "Condens → beslagen",
+        "url": "https://en.wikipedia.org/wiki/Condensation",
+        "image": "images/links/condens.jpg"
+      },
+      {
+        "title": "Cadavre exquis → opstelling",
+        "url": "https://en.wikipedia.org/wiki/Exquisite_corpse",
+        "image": "images/links/cadavre-exquis.jpg"
+      },
+      {
+        "title": "Karl Gerstner, Programme entwerfen → opstelling",
+        "url": "https://en.wikipedia.org/wiki/Karl_Gerstner",
+        "image": "images/links/karl-gerstner.jpg"
       }
     ]
   }

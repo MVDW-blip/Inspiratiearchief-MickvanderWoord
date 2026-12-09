@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vlek</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: crosshair; }
+  .vraag { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 20px 22px; box-sizing: border-box; min-height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; text-align: center; font: 17px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; }
+  .vraag p { margin: 0; max-width: 60ch; } .vraag div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; }
+  .vraag button, .vraag a { font: inherit; color: #fff; background: none; border: 0; padding: 6px 2px; cursor: pointer; pointer-events: auto; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .vraag button:hover, .vraag a:hover { color: #ff5a3c; } .vraag button:focus-visible, .vraag a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .tegel .vraag { display: none; }
+</style>
+</head>
+<body>
+<section class="vraag"><p aria-live="polite"></p><div></div></section>
+<script>
+// We zien onszelf terug in alles. Dus hier is elk werk een inktvlek: de donkere helft van de foto, dubbelgevouwen, zoals Rorschach het deed.
+// Wat zie je? Pas als je antwoordt vouwt het papier zich open en staat er wat het was. Fout bestaat niet.
+// Met je vinger maak je de vlek groter; aan de andere kant van de vouw gebeurt hetzelfde.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { c, program, draw, pair, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten, N = P.length, vraag = document.querySelector(".vraag"), tekst = vraag.querySelector("p"), keuze = vraag.querySelector("div");
+const veeg = program(`
+  uniform sampler2D s; uniform vec2 van, tot; uniform float asp, kracht, wis;
+  float lijn(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / max(dot(d, d), 1e-7), 0.0, 1.0)); }
+  void main() { vec2 p = (uv - 0.5) * vec2(asp, 1.0), m = p * vec2(-1, 1); float d = min(lijn(p, van, tot), lijn(m, van, tot)); float v = texture(s, uv).r * (1.0 - wis); v = min(1.0, v + kracht * exp(-d * d * 900.0)); uit = vec4(v, 0, 0, 1); }`);
+const toon = program(`
+  uniform sampler2D foto, inkt; uniform float asp, fa, groei, open, drempel, omkeer, half_, zaad, tegel; uniform vec2 kaart, mid; uniform vec3 tint;
+  float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * ruis(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
+  vec2 opfoto(vec2 q) { float v = kaart.x / kaart.y; vec2 m = v > fa ? vec2(1.0, fa / v) : vec2(v / fa, 1.0); return q * 0.5 / kaart * m + 0.5; }
+  float licht(vec2 q, float lod) { vec3 k = textureLod(foto, opfoto(q), lod).rgb; float l = dot(k, vec3(0.3, 0.59, 0.11)); return mix(l, 1.0 - l, omkeer); }
+  // hoeveel inkt hier ligt (boven nul = nat)
+  float vlek(vec2 q, float g) {
+    vec2 w = q + 0.02 * (vec2(fbm(q * 7.0 + zaad), fbm(q * 7.0 - zaad + 9.0)) - 0.5); vec2 m = vec2(abs(w.x) * half_, w.y);          // gevouwen
+    float l = licht(m + vec2(half_ * 0.0, 0.0), 4.0) * 0.55 + licht(m, 2.2) * 0.45; float r = length(q / kaart * vec2(0.95, 1.06));
+    float i = drempel + 0.04 - l + 0.2 * (fbm(vec2(abs(q.x), q.y) * 5.0 + zaad) - 0.5) - smoothstep(0.62, 1.0, r) * 1.3 - (1.0 - g) * (0.45 + r * 1.1) ; i += 0.12 * exp(-abs(q.x) * 30.0) * g * step(r, 0.8) * fbm(vec2(3.0, q.y * 9.0 + zaad));
+    i += texture(inkt, uv).r * 0.9 * step(0.02, texture(inkt, uv).r);
+    float spat = 0.0; for (float s = 12.0; s < 30.0; s += 9.0) { vec2 a = vec2(abs(w.x), w.y) * s, ce = floor(a), o = hash2(ce + zaad); float R = 0.13 * pow(hash(ce + 3.0 + zaad), 9.0); spat = max(spat, smoothstep(0.02, -0.02, length(fract(a) - 0.3 - 0.4 * o) - R * 2.4) * step(r, 0.78) * step(1.0 - g * 0.5, hash(ce - 5.0 + zaad))); }
+    return spat > 0.0 ? max(i, spat * 0.3 - 0.06) : i;
+  }
+  void main() {
+    vec2 p = (uv - 0.5) * vec2(asp, 1.0) - mid, d = abs(p) - kaart; if (max(d.x, d.y) > 0.0) { uit = vec4(0, 0, 0, 1); return; }
+    float vezel = fbm(p * 90.0) * 0.5 + fbm(p * vec2(300.0, 40.0)) * 0.5; vec3 papier = vec3(0.955, 0.94, 0.905) * (0.965 + 0.06 * vezel);
+    float v = p.x, vouw = exp(-v * v * 9000.0); papier *= 1.0 - 0.07 * vouw + 0.035 * sign(v) * exp(-abs(v) * 6.0);
+    float i = vlek(p, groei), e = fwidth(i) + 0.012, nat = smoothstep(-e, e, i);
+    float diep = clamp(i * 2.4, 0.0, 1.0), wolk = fbm(vec2(abs(p.x), p.y) * 11.0 + zaad * 2.0); float dek = nat * (0.6 + 0.32 * diep + 0.22 * (wolk - 0.5)); dek += nat * 0.26 * exp(-abs(i) * 34.0); // de rand droogt het donkerst op
+    vec3 kl = papier * mix(vec3(1), mix(vec3(0.1, 0.1, 0.12), tint, smoothstep(0.5, 0.72, fbm(vec2(abs(p.x), p.y) * 2.4 + zaad + 4.0)) * 0.9), clamp(dek, 0.0, 1.0));
+    kl *= 1.0 - 0.1 * smoothstep(-0.07, 0.0, i) * (1.0 - nat) * wolk;                                         // een vochtkring
+    // open: eerst ontwikkelt de helft die er al lag, dan vouwt de rest erbij
+    float w = open * 1.5 - length(p / kaart) * 0.35 - fbm(p * 5.0) * 0.18; float o = smoothstep(0.0, 0.3, w);
+    vec2 q = p; float spiegel = 1.0 - smoothstep(0.25, 0.9, open); if (half_ * p.x < 0.0) q.x = mix(p.x, -p.x, spiegel); 
+    vec3 f = textureLod(foto, opfoto(q), 0.0).rgb; kl = mix(kl, f, o);
+    uit = vec4(kl, 1.0);
+  }`);
+let tex = [], maten = [], nr = 0, groei = 0, open = 0, fase = 0, vorige = null, inkt = pair(512, 512), wis = 1, rust = 0, zelf = true, klok = 0;
+// waar ligt de grens tussen inkt en papier? Zo dat ongeveer een derde van de kaart nat wordt
+function meet(im) {
+  const d = document.createElement("canvas"); d.width = d.height = 48; const g = d.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, 48, 48);
+  try { const q = g.getImageData(0, 0, 48, 48).data, uit = []; for (const kant of [-1, 1]) { const ls = []; for (let y = 4; y < 44; y++) for (let x = 0; x < 48; x++) { const a = (x - 23.5) / 24, b = (y - 23.5) / 24; if (a * kant < 0 || a * a + b * b > 0.6) continue; const o = (y * 48 + x) * 4; ls.push((q[o] * 0.3 + q[o + 1] * 0.59 + q[o + 2] * 0.11) / 255); } ls.sort((a, b) => a - b); const p = f => ls[Math.floor(f * (ls.length - 1))]; uit.push({ kant, l: p(0.42), h: p(0.58), spreiding: p(0.9) - p(0.1) }); } const b = uit[0].spreiding > uit[1].spreiding ? uit[0] : uit[1], om = b.l < 0.32; return { half_: b.kant, omkeer: om ? 1 : 0, drempel: om ? 1 - b.h : b.l }; } catch { return { half_: 1, omkeer: 0, drempel: 0.45 }; }
+}
+P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { maten[i] = meet(im); tex[i] = texture(im); Kit.kick(); if (i === nr) stel(); }));
+const schud = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
+const knop = (t, f) => { const b = document.createElement("button"); b.textContent = t; b.onclick = f; keuze.append(b); return b; };
+function stel() { // een nieuwe kaart
+  fase = 0; groei = Kit.calm ? 1 : 0; open = 0; wis = 1; rust = 0; tekst.textContent = "Wat zie je?"; keuze.replaceChildren(); schud([nr, ...schud([...Array(N).keys()].filter(i => i !== nr)).slice(0, 2)]).forEach(i => knop(P[i].titel, e => antwoord(i, !e.detail))); Kit.kick();
+}
+function antwoord(i, toets) {
+  zelf = false; fase = 1; rust = 0; const w = P[nr]; tekst.textContent = (i === nr ? "Dat zag ik ook. " : i < 0 ? "" : `${P[i].titel[0].toUpperCase() + P[i].titel.slice(1)}? Dat zegt iets over jou. Het is ${w.titel}. `) + w.zin; keuze.replaceChildren(); if (w.url) { const a = document.createElement("a"); a.href = w.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "bekijk"; keuze.append(a); }
+  const b = knop("volgende vlek", e => { volgende(); if (!e.detail) keuze.querySelector("button")?.focus(); }); if (toets) b.focus(); Kit.kick();
+}
+function volgende() { nr = (nr + 1) % N; stel(); }
+stel();
+addEventListener("keydown", e => { if (e.target.closest?.("button, a")) return; if (e.key === "Enter" || e.key === " ") { zelf = false; fase ? volgende() : antwoord(-1); e.preventDefault(); } const n = +e.key; if (!fase && n >= 1 && n <= 3) keuze.children[n - 1]?.click(); });
+addEventListener("pointerdown", () => { rust = 0; zelf = false; });
+Kit.hint("wat zie je? — teken met je muis");
+Kit.loop((t, dt) => {
+  const im = tex[nr], asp = c.w / c.h, p = Kit.pointer; rust += dt;
+  if (!im) { if (t > 1) draw(toon, { groei: 0, kaart: [0, 0], mid: [0, 0], asp, fa: 1 }); return; }
+  groei += (1 - groei) * (1 - Math.exp(-dt * 0.9)); open = Kit.calm ? fase : Math.max(0, Math.min(1, open + (fase ? dt / 2.4 : -dt * 2)));
+  if (!Kit.calm && (Kit.tile || zelf || rust > 40)) { if (!fase && rust > 5.5) { const z = zelf; antwoord(-1); zelf = z; } else if (fase && rust > 5) { const z = zelf; volgende(); zelf = z; } }
+  const onderW = Kit.tile ? 0 : Math.min(0.24, 118 * c.dpr / c.h), vrij = 1 - onderW - (Kit.tile ? 0.06 : 0.05), hoog = vrij / 2, breed = Math.min(asp / 2 - 0.02, hoog * (asp < 0.8 ? 0.74 : 1.36)), kaart = [breed, Math.min(hoog, breed * (asp < 0.8 ? 1.5 : 1))], mid = [0, Kit.tile ? 0 : onderW / 2 + 0.0];
+  const q = [(p.x - 0.5) * asp, 0.5 - p.y]; inkt.pass(veeg, { s: inkt.read, van: vorige || q, tot: q, asp, wis: Math.max(wis, fase ? 0.04 : 0), kracht: p.real && !fase && !Kit.calm ? (p.down ? 0.5 : 0.06) * Math.min(1, Math.hypot(p.dx, p.dy) * 60 + (p.down ? 0.5 : 0)) : 0 }); vorige = q; wis = 0;
+  draw(toon, { foto: im, inkt: inkt.read, asp, fa: im.asp, groei, open, ...maten[nr], zaad: nr * 3.7 + 1.3, kaart, mid, tint: nr % 3 === 1 ? [0.75, 0.16, 0.1] : nr % 3 === 2 ? [0.16, 0.24, 0.5] : [0.16, 0.16, 0.18] });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uitklap</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: grab; } .doek:active { cursor: grabbing; }
+  .zin { position: fixed; right: 0; bottom: 0; margin: 0; padding: 20px 24px; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; }
+  .zin a { color: inherit; text-underline-offset: 3px; } .tegel .zin { display: none; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<p class="alleen" aria-live="polite"></p>
+<p class="zin"><a hidden>bekijk</a></p>
+<script>
+// Een pop-upboek. Elk werk is één vel papier met sneden en vouwen: sla je de bladzijde om, dan staat het op.
+// De wiskunde is mooier dan ze klinkt: alles wat je uit een gevouwen vel kunt laten opstaan is een stapel parallellogrammen,
+// dus elk punt is gewoon zoveel stappen langs de ene bladzijde plus zoveel langs de andere. Draai de bladzijden en de rest volgt vanzelf.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { gl, c, program, use, into, target, texture } = Kit.webgl({ max: 2, depth: true, antialias: true }), P = WERK.projecten, N = P.length, mod = i => ((i % N) + N) % N, zeg = document.querySelector(".alleen"), link = document.querySelector(".zin a");
+const OPEN = 1.86, PAPIER = ["#f4f0e6", "#f4f0e6"], L0 = (v => v.map(x => x / Math.hypot(...v)))([-0.55, 0.95, 0.85]);
+let W = 2.5, D = 1.62, boeken = [], staand = null;
+const KNOOP = `layout(location = 0) in vec3 q; layout(location = 1) in float soort; uniform float ha, hb; uniform vec2 blad;
+  vec3 ri(float h) { return vec3(0.0, sin(h), cos(h)); }
+  vec3 plek() { return vec3(q.x, 0, 0) + q.z * ri(ha) + q.y * ri(hb); }`;
+const LICHT = `const vec3 L = vec3(${L0.map(x => x.toFixed(5))}); const vec3 LX = vec3(${((x, y, z) => { const l = Math.hypot(x, z); return [z / l, 0, -x / l].map(v => v.toFixed(5)); })(...L0)}); vec3 LY = cross(L, LX);
+  vec3 inlicht(vec3 p) { p -= vec3(0, 0.35, 0.2); return vec3(dot(p, LX), dot(p, LY), dot(p, L)); }`;
+const pDiep = program(`in float z; out vec4 uit; void main() { uit = vec4(z, 0, 0, 1); }`, KNOOP + LICHT + `out float z; void main() { vec3 l = inlicht(plek()); z = l.z; gl_Position = vec4(l.xy / 2.4, -l.z * 0.3, 1.0); }`);
+const pBlad = program(LICHT + `
+  in vec3 p, b; in float s; uniform sampler2D diep, beeld, grond; uniform float asp, ha, hb; uniform vec2 blad; uniform vec3 oog; out vec4 uit;
+  float vrij(vec3 p) { vec3 l = inlicht(p); float v = 0.0, j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) * 6.28; for (float i = 0.0; i < 12.0; i++) { vec2 o = vec2(cos(i * 2.4 + j), sin(i * 2.4 + j)) * 0.028 * sqrt((i + 0.5) / 12.0); v += step(texture(diep, (l.xy + o) / 4.8 + 0.5).r, l.z + 0.022); } return v / 12.0; }
+  void main() {
+    vec3 n = normalize(cross(dFdx(p), dFdy(p))), e = normalize(oog - p); if (dot(n, e) < 0.0) n = -n;
+    bool wand = s < 0.5 || (s > 1.5 && s < 2.5); vec3 binnen = wand ? vec3(0.0, sin(hb - 1.5708), cos(hb - 1.5708)) : vec3(0.0, sin(ha + 1.5708), cos(ha + 1.5708)); float kant = dot(binnen, e); vec3 k;
+    if (s < 1.5 && kant < 0.0) discard;                                        // een bladzijde heeft twee kanten; de achterkant hoort bij het volgende werk
+    if (kant < 0.0) k = vec3(0.82, 0.8, 0.75);                                 // de achterkant van wat opstaat is kaal papier
+    else if (wand) { vec2 u = vec2(b.x / blad.x + 0.5, b.y / blad.y); float v = blad.x / blad.y; vec2 m = v > asp ? vec2(1.0, asp / v) : vec2(v / asp, 1.0); k = texture(beeld, (u - 0.5) * m + 0.5).rgb; }
+    else k = texture(grond, vec2(b.x / blad.x + 0.5, 1.0 - b.z / blad.y)).rgb;
+    float l = max(dot(n, L), 0.0) * vrij(p), hoek = wand ? (s < 0.5 ? b.y : b.y) : b.z; float ao = s < 1.5 ? 0.62 + 0.38 * smoothstep(0.0, 0.5, hoek) : 1.0;
+    k = k * k; k *= (0.34 + 0.12 * n.y) * ao + 0.72 * l; uit = vec4(sqrt(k), 1.0);
+  }`, KNOOP + `uniform mat4 cam; out vec3 p, b; out float s; void main() { p = plek(); b = q; s = soort; gl_Position = cam * vec4(p, 1.0); }`);
+
+/* ---------- snijden en vouwen ---------- */
+let zaad = 1; const toeval = () => (zaad = (zaad * 16807 + 11) % 2147483647) / 2147483647;
+function boek(i) {
+  if (boeken[i]) return boeken[i]; zaad = 1234 + i * 7919; toeval(); toeval();
+  const v = [], vlak = (soort, x0, x1, a, b) => [[x0, a], [x1, a], [x1, b], [x0, a], [x1, b], [x0, b]].forEach(([x, [u, f]]) => v.push(x, u, f, soort));
+  vlak(0, -W / 2, W / 2, [0, 0], [D, 0]); vlak(1, -W / 2, W / 2, [0, 0], [0, D]);
+  // repen die naar voren komen; sommige krijgen zelf weer een trede
+  const n = staand ? 7 : 9 + Math.floor(toeval() * 3), rand = 0.1, gr = []; let x = -W / 2 + rand; for (let j = 0; j < n; j++) gr.push(0.5 + toeval()); const som = gr.reduce((a, b) => a + b, 0), vorm = Math.floor(toeval() * 3);
+  for (let j = 0; j < n; j++) {
+    const b = gr[j] / som * (W - 2 * rand), m = (j + 0.5) / n * 2 - 1, boog = vorm === 0 ? 1 - m * m : vorm === 1 ? m * m : 0.5 + 0.5 * Math.sin(j * 2.3 + i), h = D * (0.26 + 0.42 * boog + 0.16 * toeval()), d = Math.min(D * (0.1 + 0.22 * toeval() + 0.12 * (1 - boog)), D * 0.97 - h);
+    vlak(2, x, x + b, [0, d], [h, d]); vlak(3, x, x + b, [h, 0], [h, d]);
+    if (toeval() < 0.75) { const h2 = h * (0.25 + 0.4 * toeval()), d2 = Math.min(D * (0.05 + 0.1 * toeval()), D * 0.5 - d), xa = x + b * (toeval() < 0.5 ? 0 : 0.28), xb = x + b * (toeval() < 0.5 ? 1 : 0.8); if (d2 > 0.02) { vlak(2, xa, xb, [0, d + d2], [h2, d + d2]); vlak(3, xa, xb, [h2, d], [h2, d + d2]); } }
+    x += b;
+  }
+  const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 12); gl.bindVertexArray(null);
+  return (boeken[i] = { vao, n: v.length / 4, grond: grond(i), vrij() { gl.deleteVertexArray(vao); gl.deleteBuffer(buf); gl.deleteTexture(this.grond.tex); } });
+}
+function grond(i) { // de onderste bladzijde: titel en zin, gedrukt
+  const d = document.createElement("canvas"), h = Kit.tile ? 512 : 1400; d.height = h; d.width = Math.round(h * W / D); const g = d.getContext("2d"), w = P[i], F = (px, v = 500) => `${v} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.fillStyle = PAPIER[0]; g.fillRect(0, 0, d.width, h);
+  g.fillStyle = "#111"; let px = h * (staand ? 0.17 : 0.235); g.font = F(px); px = Math.min(px, px * (d.width - h * 0.14) / g.measureText(w.titel).width); g.font = F(px); g.letterSpacing = -px * 0.035 + "px"; const y = h * (staand ? 0.75 : 0.83); g.fillText(w.titel, h * 0.06, y); g.letterSpacing = "0px";
+  const pz = h * (staand ? 0.045 : 0.036); g.font = F(pz, 400); let r = "", yy = y + px * 0.2 + pz * 1.1; w.zin.split(" ").forEach(q => { if (r && g.measureText(r + " " + q).width > d.width - h * 0.14) { g.fillText(r, h * 0.068, yy); yy += pz * 1.3; r = q; } else r = r ? r + " " + q : q; }); g.fillText(r, h * 0.068, yy);
+  const t = texture(d), an = gl.getExtension("EXT_texture_filter_anisotropic"); gl.bindTexture(gl.TEXTURE_2D, t.tex); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); return t;
+}
+const grijs = document.createElement("canvas"); grijs.width = grijs.height = 8; grijs.getContext("2d").fillStyle = "#d8d4c8"; grijs.getContext("2d").fillRect(0, 0, 8, 8);
+const leeg = texture(grijs), tex = []; P.forEach((w, i) => Kit.image("werk/" + w.beeld).then(im => { tex[i] = texture(im); const an = gl.getExtension("EXT_texture_filter_anisotropic"); gl.bindTexture(gl.TEXTURE_2D, tex[i].tex); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); Kit.kick(); }));
+const DS = Kit.tile ? 768 : 1536, diep = target(DS, DS, { filter: gl.NEAREST }), rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, DS, DS); gl.bindFramebuffer(gl.FRAMEBUFFER, diep.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+
+/* ---------- bladeren ---------- */
+let tau = Kit.calm ? 0 : -0.75, doel = 0, snel = 0, wacht = 0, sleep = null, rust = 0, zelf = true, getoond = -1, mx = 0, my = 0;
+const ga = d => { doel = Math.round(doel) + d; rust = 0; zelf = false; Kit.kick(); };
+if (!Kit.tile) {
+  addEventListener("wheel", e => { doel += Math.max(-0.5, Math.min(0.5, (e.deltaY + e.deltaX) * 0.0018)); wacht = 0.2; rust = 0; zelf = false; Kit.kick(); }, { passive: true });
+  addEventListener("pointerdown", e => { if (e.target.closest?.("a")) return; sleep = { x: e.clientX, y: e.clientY, d: doel, v: false }; });
+  addEventListener("pointermove", e => { if (!sleep) return; const dy = e.clientY - sleep.y; if (Math.abs(dy) > 6) sleep.v = true; if (sleep.v) { doel = sleep.d + dy / (innerHeight * 0.55); rust = 0; zelf = false; } });
+  addEventListener("pointerup", () => { if (!sleep) return; const s = sleep; sleep = null; if (!s.v) return ga(1); const d = doel - s.d; doel = Math.abs(d) < 0.15 ? s.d : s.d + Math.sign(d) * Math.max(1, Math.round(Math.abs(d))); });
+  addEventListener("pointercancel", () => { sleep = null; doel = Math.round(doel); });
+  addEventListener("keydown", e => { if (e.target.closest?.("a")) return; if (["ArrowDown", "Enter", " "].includes(e.key) || (e.key === "ArrowRight" && !Kit.embedded)) { ga(1); e.preventDefault(); } if (e.key === "ArrowUp" || (e.key === "ArrowLeft" && !Kit.embedded)) { ga(-1); e.preventDefault(); } });
+}
+Kit.hint("trek de bladzijde naar je toe — scroll kan ook");
+const zacht = x => x * x * (3 - 2 * x);
+Kit.loop((t, dt) => {
+  const st = c.w / c.h < 0.8, br = st ? 1.62 : c.w / c.h < 1.25 ? 1.95 : 2.5; if (st !== staand || br !== W) { staand = st; W = br; D = st ? 1.75 : 1.62; boeken.forEach(b => b && b.vrij()); boeken = []; }
+  rust += dt; if (wacht > 0 && (wacht -= dt) <= 0) doel = Math.round(doel + Math.sign(doel - tau) * 0.2);
+  if (!sleep && wacht <= 0 && !Kit.calm && (Kit.tile || zelf || rust > 30) && rust > (Kit.tile ? 3.2 : 4.5)) { doel = Math.round(doel) + 1; rust = 0; }
+  if (Kit.calm) tau = Math.round(doel); else { snel += ((doel - tau) * 11 - snel * 5.6) * dt; tau += snel * dt; }
+  const k = Math.floor(tau + 1e-4), f = Math.max(0, tau - k), al = OPEN * (1 - zacht(f)), lijst = []; // bladzijde k+1 valt van achteren naar voren
+  if (al > 0.02) lijst.push([mod(k), 0, al]); if (OPEN - al > 0.02) lijst.push([mod(k + 1), al, OPEN]);
+  const nu = mod(Math.round(tau)); if (nu !== getoond && Math.abs(tau - Math.round(tau)) < 0.3) { getoond = nu; zeg.textContent = P[nu].titel + ". " + P[nu].zin; link.hidden = !P[nu].url; if (P[nu].url) { link.href = P[nu].url; link.target = "_blank"; link.rel = "noopener"; } }
+  const teken = (prog, w) => lijst.forEach(([i, ha, hb]) => { const b = boek(i), im = tex[i] || leeg; use(prog, { ...w, ha, hb, blad: [W, D], beeld: im, asp: im.asp, grond: b.grond }); gl.bindVertexArray(b.vao); gl.drawArrays(gl.TRIANGLES, 0, b.n); gl.bindVertexArray(null); });
+  lijst.forEach(([i]) => boek(i));
+  gl.enable(gl.DEPTH_TEST); into(diep); gl.clearColor(-9, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); teken(pDiep, {});
+  const asp = c.w / c.h, p = Kit.pointer, echt = p.real && !Kit.touch; mx += ((echt ? p.x - 0.5 : Math.sin(t * 0.4) * 0.3) - mx) * 0.05; my += ((echt ? p.y - 0.5 : Math.sin(t * 0.31) * 0.2) - my) * 0.05; if (Kit.calm) mx = my = 0;
+  const ver = st ? 5.4 : 4.7, hoogte = st ? 0.22 : 0.17, cam = Kit.camera({ om: mx * 0.4, op: 0.5 + my * 0.14, ver, asp, hoek: st ? 0.53 : 0.66, hoogte }), cz = cam.z.slice(0, 3), oog = cz.map((v, i) => v * ver + (i === 1 ? hoogte : 0));
+  into(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); teken(pBlad, { cam: cam.m, oog, diep }); gl.disable(gl.DEPTH_TEST);
+});
+</script>
+</body>
+</html>

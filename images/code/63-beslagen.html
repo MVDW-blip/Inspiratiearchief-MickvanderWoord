@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>beslagen</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: text; }
+  textarea { position: fixed; left: 50%; top: 35%; width: 2px; height: 20px; opacity: 0; border: 0; padding: 0; font-size: 16px; resize: none; pointer-events: none; }
+  .streep { position: fixed; display: none; width: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.85); pointer-events: none; }
+  .onder { position: fixed; left: 0; right: 0; bottom: 0; padding: 16px 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 24px; font: 15px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; pointer-events: none; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+  .onder ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 18px; } .onder a { color: inherit; pointer-events: auto; text-underline-offset: 3px; }
+  .onder div { display: flex; gap: 8px; align-items: center; } .onder button { font: inherit; pointer-events: auto; color: #000; background: #fff; border: 0; padding: 11px 18px; cursor: pointer; } .onder button.stil { background: rgba(0, 0, 0, 0.55); color: #fff; }
+  .onder button:focus-visible, .onder a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; } .tegel .onder, .tegel textarea { display: none; }
+</style>
+</head>
+<body>
+<textarea aria-label="je bericht" maxlength="160" autocomplete="off" spellcheck="false"></textarea>
+<div class="onder"><ul></ul><div><span role="status"></span><button class="stil" id="veeg">wissen</button><button id="stuur">verstuur</button></div></div>
+<script>
+// Een contactformulier zonder formulier: een beslagen raam. Typ, en een vinger schrijft het voor je; wat je schrijft druipt.
+// Door je eigen letters heen zie je het werk buiten staan. Laat je het te lang staan, dan beslaat het raam weer.
+if (Kit.tile) document.documentElement.classList.add("tegel");
+const { c, gl, program, draw, texture } = Kit.webgl({ max: 2 }), P = WERK.projecten, ta = document.querySelector("textarea"), status = document.querySelector("[role=status]");
+const raam = program(`
+  uniform sampler2D foto, mas; uniform float asp, fa, t, schaal; uniform vec2 mpx;
+  vec3 beeld(vec2 u, float lod) { vec2 q = cover(u, asp, fa); return textureLod(foto, clamp(q, 0.002, 0.998), lod).rgb; }
+  vec3 wazig(vec2 u) { vec3 k = vec3(0); for (float i = 0.0; i < 12.0; i++) { vec2 o = vec2(cos(i * 2.4), sin(i * 2.4)) * 0.05 * sqrt((i + 0.5) / 12.0) / vec2(asp, 1.0); k += beeld(u + o, 5.0); } return k / 12.0; }
+  // condens: druppels op een rooster dat je niet ziet, elk een lensje
+  vec3 druppel(vec2 p, float s, float kans, float z) { vec2 g = p * s, ce = floor(g); vec3 beste = vec3(0); for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 q = ce + vec2(x, y); float h = hash(q + z); if (h > kans) continue; float R = 0.14 + 0.26 * hash(q + z + 7.0); vec2 d = g - q - 0.2 - 0.6 * hash2(q + z + 3.0); d *= vec2(1.0, 0.88); d += 0.05 * sin(d.yx * 9.0 + h * 40.0); float a = length(d) / R; if (a < 1.0 && 1.0 - a > beste.z) beste = vec3(d / R, 1.0 - a); } return beste; }
+  void main() {
+    vec2 p = (uv - 0.5) * vec2(asp, 1.0); float m = texture(mas, uv).r, mx = texture(mas, uv + vec2(mpx.x, 0)).r - texture(mas, uv - vec2(mpx.x, 0)).r, my = texture(mas, uv + vec2(0, mpx.y)).r - texture(mas, uv - vec2(0, mpx.y)).r;
+    float open = smoothstep(0.16, 0.62, m); vec3 w = wazig(uv), grijs = vec3(dot(w, vec3(0.333)));
+    vec3 mist = mix(w, grijs, 0.7) * 0.4 + vec3(0.37, 0.4, 0.425) * (0.78 + 0.4 * uv.y); mist *= 0.96 + 0.06 * hash(gl_FragCoord.xy) + 0.05 * (ruis(p * 60.0) - 0.5) + 0.07 * (ruis(p * 5.0) - 0.5);
+    vec3 helder = beeld(uv + vec2(mx, my) * 0.02, 0.0); vec3 k = mix(mist, helder, open);
+    vec2 gr = vec2(mx, my); k += 0.4 * clamp(dot(gr, vec2(0.6, -0.8)), -0.5, 0.5) * (1.0 - abs(open * 2.0 - 1.0) * 0.6);      // een dikke rand water om elke streep
+    float rand = smoothstep(0.02, 0.2, m) * (1.0 - open);
+    vec3 a = druppel(p, 70.0 / schaal, 0.3, 1.0), b = druppel(p, 26.0 / schaal, 0.12 + 0.5 * rand, 9.0), d = b.z > 0.02 ? b : a; d.z *= b.z > 0.02 ? 1.0 - open * 0.7 : 1.0 - open;
+    if (d.z > 0.02) { vec3 l = beeld(vec2(0.5) + (uv - 0.5) * 0.9 - d.xy * vec2(0.16, 0.22), 1.5); float f = dot(d.xy, d.xy); l *= 1.05 - 0.75 * f * step(d.y, 0.6); l += 0.55 * smoothstep(0.42, 0.1, length(d.xy - vec2(-0.35, 0.45))); k = mix(k, l, smoothstep(0.02, 0.2, d.z) * 0.9); }
+    k *= 1.0 - 0.35 * dot(uv - 0.5, uv - 0.5); uit = vec4(k, 1.0);
+  }`);
+/* ---------- het masker: waar is het raam open? ---------- */
+const mk = document.createElement("canvas"), g = mk.getContext("2d"); let mt = null, u = 1;
+function maat() { const s = Math.min(1, 1000 / Math.max(c.w, c.h)); mk.width = Math.round(c.w * s); mk.height = Math.round(c.h * s); u = mk.height / 800; u = Math.min(u, mk.width / 560); g.fillStyle = "#000"; g.fillRect(0, 0, mk.width, mk.height); mt = { tex: gl.createTexture() }; gl.bindTexture(gl.TEXTURE_2D, mt.tex); [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v)); opmaak(); }
+let tekst = "", letters = [], druip = [], foto = null, fn = Math.max(0, P.findIndex(p => p.titel === "raam")), eigen = false, spook = 0, sT = 0, rust = 0, vorige = null, vervaag = 0, knip = 0;
+const SPOOK = ["schrijf me", "hoi", "kom je langs?"], F = px => `500 ${px}px "Bradley Hand", "Chalkboard SE", "Segoe Print", "Comic Sans MS", cursive`;
+let grootte = 0;
+function opmaak() { // van linksboven, op vaste grootte; pas als het niet meer past worden de letters kleiner
+  const x0 = mk.width * 0.07, B = mk.width * 0.86, y1 = mk.height * (Kit.tile ? 0.34 : 0.3), H = mk.height * (Kit.tile ? 0.86 : 0.8) - y1; let px = Math.min(mk.height * 0.22, mk.width * (Kit.tile ? 0.2 : 0.15)), regels = [];
+  for (; px > 12; px *= 0.85) { g.font = F(px); regels = [""]; tekst.split(/(\s+)/).forEach(w => { const l = regels.length - 1; if (w.includes("\n")) regels.push(""); else if (regels[l] && g.measureText(regels[l] + w.trimEnd()).width > B) regels.push(w.trimStart()); else regels[l] += w; }); if ((regels.length - 1) * px * 1.05 <= H && regels.every(x => g.measureText(x.trimEnd()).width <= B)) break; }
+  const oud = letters, nieuw = []; if (grootte && Math.abs(grootte - px) > 0.5) { g.fillStyle = "rgba(0,0,0,0.9)"; g.fillRect(0, 0, mk.width, mk.height); } grootte = px;
+  regels.forEach((q, i) => { let x = x0; [...q].forEach(l => { const b = g.measureText(l).width, k = nieuw.length, o = oud[k], zelfde = o && o.l === l && Math.abs(o.x - x) < 1 && o.px === px; nieuw.push({ l, x, y: y1 + i * px * 1.05 + Math.sin(k * 2.1) * px * 0.03, px, b, d: Math.sin(k * 3.7) * 0.04, oud: zelfde ? o.oud : 0, nat: zelfde ? o.nat : 1 }); x += b; }); });
+  oud.forEach((o, k) => { const n = nieuw[k]; if ((eigen || n) && (!n || n.l !== o.l || Math.abs(n.x - o.x) > 1)) { g.fillStyle = "rgba(0,0,0,0.75)"; g.fillRect(o.x - o.px * 0.05, o.y - o.px * 0.85, o.b + o.px * 0.1, o.px * 1.15); } }); // uitgegumd
+  letters = nieuw;
+}
+function zet(s) { if (s === tekst) return; tekst = s; opmaak(); rust = 0; Kit.kick(); }
+const eigenaar = () => { if (!eigen) { eigen = true; zet(""); g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(0, 0, mk.width, mk.height); } };
+function schilder(dt) {
+  vervaag += dt; if (vervaag > 0.12) { g.globalCompositeOperation = "source-over"; g.fillStyle = `rgba(0,0,0,${!eigen && !tekst ? 0.07 : 0.017})`; g.fillRect(0, 0, mk.width, mk.height); vervaag = 0; }
+  g.globalCompositeOperation = "lighter"; g.lineCap = g.lineJoin = "round"; g.textBaseline = "alphabetic";
+  letters.forEach(l => { l.oud += dt; if (l.oud < 0.06 || !l.l.trim()) return; g.save(); g.translate(l.x, l.y); g.rotate(l.d); g.font = F(l.px); g.strokeStyle = g.fillStyle = `rgba(255,255,255,${Kit.calm ? 1 : 0.16})`; g.lineWidth = l.px * 0.05; g.strokeText(l.l, 0, 0); g.fillText(l.l, 0, 0); g.restore(); if (l.nat && l.oud > 0.3) { l.nat = 0; if (Math.random() < 0.42 && druip.length < 40) druip.push({ x: l.x + l.b * (0.2 + 0.6 * Math.random()), y: l.y - l.px * 0.08, v: 0, r: (2.2 + Math.random() * 2) * u, w: Math.random() * 1.6, l: (60 + Math.random() * 300) * u }); } });
+  // druppels: even wachten, dan schieten ze een stukje door
+  druip = druip.filter(d => { d.w -= dt; if (d.w < 0) { d.v += 500 * u * dt; if (Math.random() < dt * 2.6) { d.v = 0; d.w = Math.random() * 0.9; } const ny = d.y + d.v * dt, nx = d.x + (Math.random() - 0.5) * d.v * dt * 0.1; g.strokeStyle = "rgba(255,255,255,0.8)"; g.lineWidth = d.r * 1.7; g.beginPath(); g.moveTo(d.x, d.y); g.lineTo(nx, ny); g.stroke(); d.l -= ny - d.y; d.x = nx; d.y = ny; } return d.l > 0 && d.y < mk.height; });
+  const p = Kit.pointer, x = p.x * mk.width, y = p.y * mk.height; if (p.real && p.down && !Kit.tile) { if (vorige && Math.hypot(x - vorige.x, y - vorige.y) > 0.5) { g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 30 * u; g.beginPath(); g.moveTo(vorige.x, vorige.y); g.lineTo(x, y); g.stroke(); rust = 0; if (Math.random() < 0.03) druip.push({ x, y: y + 14 * u, v: 0, r: 3 * u, w: 0.6, l: 220 * u }); } vorige = { x, y }; } else vorige = null;
+  // een knipperend streepje: hier ben je
+  const l = letters[letters.length - 1], kx = l ? l.x + l.b + grootte * 0.08 : mk.width * 0.07, ky = l ? l.y : mk.height * 0.3; knip += dt; streep.style.cssText = document.activeElement === ta && knip % 1 < 0.55 ? `display:block;left:${kx / mk.width * 100}%;top:${(ky - grootte * 0.6) / mk.height * 100}%;height:${grootte * 0.7 / mk.height * 100}%` : "";
+  g.globalCompositeOperation = "source-over";
+}
+const streep = document.createElement("div"); streep.className = "streep"; document.body.append(streep);
+/* ---------- typen en versturen ---------- */
+ta.oninput = () => { eigenaar(); zet(ta.value); status.textContent = ""; };
+ta.onfocus = () => { eigenaar(); zet(ta.value); };
+if (!Kit.tile) c.el.addEventListener("click", () => ta.focus({ preventScroll: true }));
+addEventListener("keydown", e => { if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("button, a")) return; if (e.target !== ta && e.key.length === 1) ta.focus({ preventScroll: true }); if (e.key === "Escape") ta.blur(); });
+document.getElementById("veeg").onclick = () => { ta.value = ""; eigen = true; zet(""); druip = []; g.fillStyle = "rgba(0,0,0,0.85)"; g.fillRect(0, 0, mk.width, mk.height); status.textContent = ""; kies(fn + 1); ta.focus({ preventScroll: true }); };
+document.getElementById("stuur").onclick = async () => {
+  const s = ta.value.trim(), m = WERK.contact.find(x => x.url.startsWith("mailto:")); if (!s) { status.textContent = "schrijf eerst iets"; return ta.focus({ preventScroll: true }); }
+  if (m) { location.href = m.url + (m.url.includes("?") ? "&" : "?") + "body=" + encodeURIComponent(s); return; }
+  try { await navigator.clipboard.writeText(s); status.textContent = "gekopieerd (nog geen mailadres in werk.js)"; } catch { status.textContent = "nog geen mailadres in werk.js"; }
+};
+const ul = document.querySelector("ul"); WERK.contact.filter(x => !x.url.endsWith(".html")).forEach(x => { const li = document.createElement("li"); if (x.url) { const a = document.createElement("a"); a.href = x.url; a.textContent = x.tekst; li.append(a); } else li.textContent = x.tekst; ul.append(li); });
+function kies(i) { fn = i % P.length; const n = fn; Kit.image("werk/" + P[n].beeld).then(im => { if (n !== fn) return; if (foto) gl.deleteTexture(foto.tex); foto = texture(im); Kit.kick(); }); }
+kies(fn); maat(); c.onresize = maat;
+Kit.hint("typ een bericht — veeg met je muis");
+Kit.loop((t, dt) => {
+  rust += dt; sT += dt;
+  if (eigen && !tekst && document.activeElement !== ta && rust > 14) { eigen = false; sT = 0; }
+  if (!eigen) { const w = SPOOK[spook % SPOOK.length], n = Kit.calm ? w.length : Math.floor((sT - 0.6) / 0.2); if (sT > w.length * 0.2 + 11 && !Kit.calm) { sT = 0; spook++; zet(""); } else if (sT < w.length * 0.2 + 5) zet(w.slice(0, Math.max(0, n))); else if (tekst) zet(""); }
+  schilder(dt); gl.bindTexture(gl.TEXTURE_2D, mt.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mk); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  if (foto) draw(raam, { foto, mas: mt, asp: c.w / c.h, fa: foto.asp, t, schaal: Math.max(0.6, Math.min(2.2, 900 / (c.h / c.dpr))), mpx: [1.5 / mk.width, 1.5 / mk.height] });
+});
+</script>
+</body>
+</html>

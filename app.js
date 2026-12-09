@@ -422,7 +422,9 @@ function measure(b) {
 // Haal elk beeld uit het raster, precies vanaf zijn eigen plek, zodat het vrij kan bewegen.
 // Zweeft het al (je komt uit een andere stand), dan gaat het gewoon verder vanaf waar het is.
 function lift() {
-  document.querySelectorAll(".floater").forEach(img => {
+  // html-tegels (de code tests) komen bovenop, anders verdwijnen ze onder de linkbeelden
+  const html = el => el.tagName === "IFRAME";
+  [...document.querySelectorAll(".floater")].sort((a, b) => html(a) - html(b)).forEach(img => {
     if (bodies.has(img)) return;
     let r = img.getBoundingClientRect();
     if (!r.width) r = img.parentElement.getBoundingClientRect();
