@@ -20,7 +20,7 @@
 // Er is nergens een kleur gekozen: elk puntje folie is een rooster van lijntjes, en de kleur is de golflengte die op deze hoek jouw kant op buigt.
 const { gl, c, program, use, into, target, texture, mesh } = Kit.webgl({ max: 2 });
 const NAMEN = ["kasteel", "verbinding", "lijst", "dagen", "code", "container", "pak"], onder = document.querySelector(".onder");
-const NAAM = (window.WERK && WERK.naam) || "Mick van der Woord", D = 4.5;
+const NAAM = (window.WERK && WERK.naam) || "Grey matter", D = 4.5;
 
 /* ---------- het model, als richting van het oppervlak ---------- */
 const vorm = program(`

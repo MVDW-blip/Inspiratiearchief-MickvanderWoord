@@ -8,7 +8,7 @@
 // over     de tekst van kortom: [kort|lang] is een woord dat bij een klik langer wordt (dat mag in elkaar), {benen.jpg} is een beeld in de regel
 // contact  de deurbellen van bel. Dit zijn voorbeelden: vul je eigen tekst en url in (bijvoorbeeld "mailto:…")
 window.WERK = {
-  naam: "Mick van der Woord",
+  naam: "Grey matter", // de naam als letterbeeld in alle stukken (was: "Mick van der Woord")
   thuis: "../../index.html", // waar de knop "terug naar het begin" heen gaat
   over: "[Hoi.|Ik maak [dingen|[lampen|lampen op benen {benen.jpg}], [gezichten|gezichten die pas bestaan als het licht aangaat {gezicht.jpg}] en [ramen|ramen die het licht breken {raam.jpg}]]. [Waarom?|Omdat we [vergeten|tussen het dagelijks leven door vergeten] dat we [dieren zijn|zelf ook dieren zijn, met [een brein|een grijze massa] voor een wereld die niet meer bestaat {masker.jpg}]. We zien [onszelf|ons eigen binnenste] terug in [alles|de dingen om ons heen {verbinding.jpg}]. Zo maken we [het onbekende vertrouwd|het onbekende vertrouwd, en het levenloze levend {tv.jpg}].]]",
   contact: [

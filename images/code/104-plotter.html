@@ -192,7 +192,7 @@ function stempel(B, naam, yaw, pitch) {
   [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y], [x, y + 8, x + w, y + 8], [x, y + 16, x + w, y + 16], [x + w * 0.62, y + 16, x + w * 0.62, y + 24]].forEach(l => uit.push(l));
   const d = new Date(), dat = `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
   const graad = a => Math.round(((a * 180 / Math.PI) % 360 + 360) % 360);
-  uit.push(...schrijf((window.WERK && WERK.naam) || "Mick van der Woord", x + 2.5, y + 6, 3.4, w - 5));
+  uit.push(...schrijf((window.WERK && WERK.naam) || "Grey matter", x + 2.5, y + 6, 3.4, w - 5));
   uit.push(...schrijf(`model: ${naam} · aanzicht ${graad(yaw)}°/${graad(pitch)}°`, x + 2.5, y + 14, 2.8, w - 5));
   uit.push(...schrijf("pen 0,3 mm · geen schaal", x + 2.5, y + 22, 2.4, w * 0.62 - 5));
   uit.push(...schrijf(dat, x + w * 0.62 + 2.5, y + 22, 2.4, w * 0.38 - 5));
