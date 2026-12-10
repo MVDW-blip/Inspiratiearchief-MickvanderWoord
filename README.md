@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: honderdacht effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: honderddertien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -67,7 +67,8 @@ ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
   `python3 images/code/assets/bouw-atlas.py .` in de map van de repository (eenmalig `pip install pillow numpy`). *Wenteltrap*, *leesbril* en *kaart* lezen `data.js` en zijn dus altijd actueel.
 - `assets/modellen/` zijn de 3D-modellen uit dit archief in een klein formaat, voor *röntgen*, *pudding*, *stof*, *printfout*, *rgb*, *maquette*,
   *scan* (mri-plakken), *lidar*, *echtheid* (hologram), *penning*, *oscilloscoop* (met geluid: de vorm is het geluid), *stereogram*, *brandpunt* (glas en caustics),
-  *fotogrammetrie*, *gietvorm*, *plotter* (met een echte SVG om te downloaden), *sneeuwbol*, *zoetroop*, *spleet* (slit-scan) en *spiegelkabinet*. *Smeltpunt* is een opening: je naam van was
+  *fotogrammetrie*, *gietvorm*, *plotter* (met een echte SVG om te downloaden), *sneeuwbol*, *zoetroop*, *spleet* (slit-scan) en *spiegelkabinet*. *Smeltpunt* is een opening: je naam van was.
+  Ambachten: *stempel* (contact), *sjabloon* (spuitbus), *kopieerapparaat* (elke kopie van de vorige), *luchtfoto* (het archief als landschap) en *letterpers*
   (`…-print.bin` is het pad dat een 3D-printer zou afleggen).
 - *Lithofaan* maakt van beelden uit het archief een geprinte plaat: pas als de lamp erachter staat zie je de foto.
 - De webcam in *tijdlaag* en *onbewaarbaar* en de microfoon in *kaarsen* gaan pas aan als je op de knop drukt; beeld en geluid blijven in de browser.

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>letterpers</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .regel { position: fixed; right: 16px; bottom: 16px; z-index: 5; max-width: 56vw; text-align: right; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace;
+    letter-spacing: 0.06em; color: #d8cfbd; background: rgba(0, 0, 0, 0.62); padding: 6px 9px; pointer-events: none; white-space: pre-wrap; }
+  html.tegel .regel { display: none; }
+</style>
+</head>
+<body>
+<div class="regel" aria-live="polite"></div>
+<script>
+// Een letterpers. Je naam, en daarna de tekst over jezelf, wordt letter voor letter gezet uit loden lettertjes: gespiegeld, met de keep aan de voorkant.
+// Een rol brengt inkt op, de plaat klapt dicht, en als hij weer opengaat staat de afdruk erin geperst. Elke letter was ooit iets dat je kon vasthouden.
+const { gl, c, program, use } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const P = window.WERK || {}, regelEl = document.querySelector(".regel");
+const MAX = Kit.tile ? 12 : innerWidth < 640 ? 14 : 22;
+const D = 1, H = 2.2, SPATIE = 0.32, SPOOR = 0.035, OPEN = 1.83, ROL = 0.32;
+const INKT = [[0.035, 0.035, 0.045], [0.78, 0.12, 0.05], [0.07, 0.15, 0.52]];
+
+/* ---------- de tekst ---------- */
+// [kort|lang] wordt de lange vorm, {beeld} gaat eruit
+const plat = s => { let o = String(s || ""), v; do { v = o; o = o.replace(/\[([^\[\]|]*)\|([^\[\]]*)\]/g, "$2"); } while (o !== v); return o.replace(/\{[^}]*\}/g, "").replace(/\s+([.,?!])/g, "$1").replace(/\s+/g, " ").trim(); };
+function breek(s) { const uit = []; let r = ""; s.split(" ").forEach(w => { w = w.slice(0, MAX); if (r && (r + " " + w).length > MAX) { uit.push(r); r = w; } else r = r ? r + " " + w : w; }); if (r) uit.push(r); return uit; }
+const REGELS = [...breek(P.naam || "Mick van der Woord"), ...plat(P.over).split(/(?<=[.?!,])\s+/).flatMap(breek)].filter(Boolean);
+
+/* ---------- de regel als beeld: rood = de letter, groen = vervaagd (daar maken we de schuine kant van) ---------- */
+const doek = document.createElement("canvas"), g = doek.getContext("2d", { willReadFrequently: true });
+const lijn = { tex: gl.createTexture() };
+const FONT = e => `700 ${e * 0.78}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+let E = 128, W = 1, sorts = [], tekst = "";
+function kastje(a, b, w, h, r, liggend) {
+  const len = liggend ? w : h, rijen = liggend ? h : w, k = 1 / (2 * r + 1);
+  for (let j = 0; j < rijen; j++) {
+    const at = i => liggend ? j * w + i : i * w + j;
+    let som = 0;
+    for (let i = -r; i <= r; i++) som += a[at(Math.min(len - 1, Math.max(0, i)))];
+    for (let i = 0; i < len; i++) { b[at(i)] = som * k; som += a[at(Math.min(len - 1, i + r + 1))] - a[at(Math.max(0, i - r))]; }
+  }
+}
+function zet(s, nu) {
+  const oud = sorts; sorts = []; let x = 0;
+  g.font = FONT(128);
+  [...s].forEach((ch, i) => {
+    const w = ch === " " ? SPATIE : g.measureText(ch).width / 128 + SPOOR, o = oud[i] && oud[i].ch === ch ? oud[i] : null;
+    sorts.push({ ch, x, w, t0: o ? o.t0 : nu + (Kit.calm ? 0 : i * 0.055) });
+    x += w;
+  });
+  W = Math.max(x, 0.6); tekst = s;
+  E = Math.max(32, Math.min(128, Math.floor(4000 / W)));
+  const cw = Math.ceil(W * E) + 2, ch = E;
+  doek.width = cw; doek.height = ch;
+  g.fillStyle = "#000"; g.fillRect(0, 0, cw, ch);
+  g.fillStyle = "#fff"; g.font = FONT(E); g.textBaseline = "alphabetic";
+  sorts.forEach(q => { if (q.ch !== " ") g.fillText(q.ch, (q.x + SPOOR / 2) * E, E * 0.8); });
+  const d = g.getImageData(0, 0, cw, ch).data, n = cw * ch, a = new Float32Array(n), b = new Float32Array(n), r = Math.max(1, Math.round(E * 0.022));
+  for (let i = 0; i < n; i++) a[i] = d[i * 4] / 255;
+  const t2 = new Float32Array(n);
+  kastje(a, b, cw, ch, r, true); kastje(b, t2, cw, ch, r, false); kastje(t2, b, cw, ch, r, true); kastje(b, t2, cw, ch, r, false);
+  const px = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { px[i * 4] = d[i * 4]; px[i * 4 + 1] = Math.round(t2[i] * 255); px[i * 4 + 3] = 255; }
+  gl.bindTexture(gl.TEXTURE_2D, lijn.tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cw, ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+}
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  [pos, nor].forEach((dd, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dd), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw() { gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, n); gl.bindVertexArray(null); } };
+}
+const kubus = (() => {
+  const p = [], n = [], vlak = (o, u, v, nn) => [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { for (let k = 0; k < 3; k++) p.push(o[k] + u[k] * a + v[k] * b); n.push(...nn); });
+  vlak([0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.5], [1, 0, 0]); vlak([-0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.5], [-1, 0, 0]);
+  vlak([0, 0.5, 0], [0.5, 0, 0], [0, 0, 0.5], [0, 1, 0]); vlak([0, -0.5, 0], [0.5, 0, 0], [0, 0, 0.5], [0, -1, 0]);
+  vlak([0, 0, 0.5], [0.5, 0, 0], [0, 0.5, 0], [0, 0, 1]); vlak([0, 0, -0.5], [0.5, 0, 0], [0, 0.5, 0], [0, 0, -1]);
+  return vorm(p, n);
+})();
+const cilinder = (() => { // langs x, straal 1
+  const p = [], n = [], N = 48;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2, b = (i + 1) / N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    [[-0.5, ca, sa], [0.5, ca, sa], [0.5, cb, sb], [-0.5, ca, sa], [0.5, cb, sb], [-0.5, cb, sb]].forEach(([x, y, z]) => { p.push(x, y, z); n.push(0, y, z); });
+    [-0.5, 0.5].forEach(x => [[0, 0], [ca, sa], [cb, sb]].forEach(([y, z]) => { p.push(x, y, z); n.push(Math.sign(x), 0, 0); }));
+  }
+  return vorm(p, n);
+})();
+const vel = vorm([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0], new Array(18).fill(0));
+
+/* ---------- programma's ---------- */
+const RUIS = `
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float ruis(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
+// lood, hout, staal en de rol: alles is een blok (of een cilinder) met een soort
+const massief = program(`
+  in vec3 w, n, l; out vec4 uit;
+  uniform sampler2D lijn; uniform vec3 oog, lamp, inkt; uniform float soort, W, D, x0, sx0, sx1, top, inkZ, inkL, rol, zaad;
+  ${RUIS}
+  float hoog(vec2 q) { vec2 uv = vec2((q.x - x0) / W, (D * 0.5 - q.y) / D); return smoothstep(0.32, 0.68, textureLod(lijn, uv, 0.0).g); }
+  vec3 licht(vec3 p, vec3 N, vec3 kl, float glans, float ruw) {
+    vec3 L = normalize(lamp - p), V = normalize(oog - p), h = normalize(L + V);
+    float dif = max(dot(N, L), 0.0), sp = pow(max(dot(N, h), 0.0), ruw) * glans;
+    vec3 amb = mix(vec3(0.05, 0.045, 0.04), vec3(0.17, 0.18, 0.2), N.y * 0.5 + 0.5);
+    return kl * (amb + dif * vec3(1.0, 0.95, 0.86) * 1.15) + sp * vec3(1.0, 0.96, 0.9);
+  }
+  void main() {
+    vec3 N = normalize(n), p = w, kl; float gl = 0.35, rw = 28.0;
+    vec3 lood = vec3(0.47, 0.48, 0.51) * (0.9 + 0.1 * ruis(w.xy * vec2(3.0, 40.0) + zaad));
+    if (soort < 1.5) {
+      kl = lood;
+      if (soort < 0.5 && N.y > 0.5) {                    // het oog van de letter: verhoogd, met een schuine kant (parallax)
+        vec3 dir = normalize(w - oog); float dep = 0.09, stap = dep / 28.0 / max(-dir.y, 0.15);
+        vec3 q = w; float h = hoog(q.xz);
+        for (int i = 0; i < 28; i++) {
+          if ((1.0 - h) * dep <= top - q.y) break;
+          q += dir * stap; q.x = clamp(q.x, sx0, sx1); q.z = clamp(q.z, -D * 0.5, D * 0.5);
+          h = hoog(q.xz);
+        }
+        float e = 0.012, hx = hoog(q.xz + vec2(e, 0.0)) - hoog(q.xz - vec2(e, 0.0)), hz = hoog(q.xz + vec2(0.0, e)) - hoog(q.xz - vec2(0.0, e));
+        N = normalize(vec3(-hx / (2.0 * e) * dep, 1.0, -hz / (2.0 * e) * dep));
+        p = q;
+        float oogvlak = smoothstep(0.86, 0.98, h);
+        float ink = inkL * smoothstep(inkZ + 0.06, inkZ - 0.06, q.z) * (0.78 + 0.22 * ruis(q.xz * 30.0 + zaad)) * oogvlak;
+        kl = lood * mix(0.42, 1.0, h) * mix(0.7, 1.0, smoothstep(0.0, 0.6, h + 0.3));
+        kl = mix(kl, inkt, ink);
+        gl = mix(0.4, 1.3, ink); rw = mix(30.0, 90.0, ink);
+      } else if (N.z > 0.5) {                            // de keep: twee groeven aan de voorkant
+        float gr = smoothstep(0.014, 0.0, abs(l.y + 0.27)) + smoothstep(0.01, 0.0, abs(l.y + 0.19));
+        kl *= 1.0 - 0.55 * gr;
+      }
+      kl *= 0.6 + 0.4 * smoothstep(0.5, 0.46, abs(l.x));  // naad tussen twee letters
+    } else if (soort < 2.5) {                            // hout (wit)
+      kl = vec3(0.5, 0.34, 0.19) * (0.78 + 0.22 * sin(w.x * 34.0 + ruis(w.xz * vec2(2.0, 9.0)) * 7.0)); gl = 0.12; rw = 12.0;
+    } else if (soort < 3.5) {                            // het ijzeren raam
+      kl = vec3(0.16, 0.17, 0.19) * (0.85 + 0.15 * ruis(w.xz * vec2(30.0, 2.0))); gl = 0.7; rw = 40.0;
+    } else if (soort < 4.5) {                            // het bed van de pers
+      kl = vec3(0.07, 0.07, 0.08) * (0.85 + 0.15 * ruis(w.xz * vec2(1.0, 60.0))); gl = 0.25; rw = 18.0;
+    } else {                                             // de inktrol
+      float a = atan(l.z, l.y) + rol;
+      kl = mix(vec3(0.05), inkt * 0.9 + 0.015, 0.85) * (0.88 + 0.12 * ruis(vec2(l.x * 24.0, a * 5.0)));
+      gl = 1.4; rw = 70.0;
+      if (abs(N.x) > 0.5) { kl = vec3(0.4, 0.41, 0.43); gl = 0.8; }
+    }
+    vec3 k = licht(p, N, kl, gl, rw);
+    uit = vec4(1.0 - exp(-k * 1.25), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m; uniform vec3 cen, mid, maat; out vec3 w, n, l;
+  void main() { l = a; w = mid + a * maat; n = b / maat; gl_Position = m * vec4(w - cen, 1.0); }`);
+// het vel papier aan de plaat, die om de achterkant scharniert
+const papier = program(`
+  in vec2 pq; in vec3 w; out vec4 uit;
+  uniform sampler2D lijn; uniform vec3 oog, lamp, inkt; uniform float W, D, x0, zh, hoek, druk, inkL, zaad;
+  ${RUIS}
+  vec2 beeld(vec2 q) { vec2 uv = vec2((q.x - x0) / W, (D * 0.5 - (zh + q.y)) / D);
+    if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec2(0.0); return texture(lijn, uv).rg; }
+  float diep(vec2 q) { return smoothstep(0.3, 0.7, beeld(q).y) * druk; }
+  void main() {
+    vec3 Np = vec3(0.0, -cos(hoek), sin(hoek)), T = vec3(1.0, 0.0, 0.0), B = vec3(0.0, sin(hoek), cos(hoek));
+    vec3 V = normalize(oog - w); bool voor = dot(Np, V) > 0.0;
+    float e = 0.01, hx = (diep(pq + vec2(e, 0.0)) - diep(pq - vec2(e, 0.0))) / (2.0 * e), hv = (diep(pq + vec2(0.0, e)) - diep(pq - vec2(0.0, e))) / (2.0 * e);
+    vec3 N = voor ? normalize(Np + (T * hx + B * hv) * 0.016) : normalize(-Np - (T * hx + B * hv) * 0.009);
+    vec3 kl = vec3(0.93, 0.9, 0.84) * (0.93 + 0.07 * ruis(pq * 70.0)) * (0.97 + 0.03 * ruis(pq * vec2(300.0, 9.0)));
+    float ink = 0.0;
+    if (voor && druk > 0.0) {
+      vec2 b = beeld(pq);
+      float rand = smoothstep(0.25, 0.5, b.y) * (1.0 - smoothstep(0.5, 0.8, b.y));     // waar de inkt uitgeperst wordt
+      ink = druk * inkL * smoothstep(0.4, 0.6, b.x) * (0.7 + 0.3 * ruis(pq * 38.0 + zaad)) * (0.86 + 0.14 * ruis(pq * 4.0 + zaad));
+      ink *= 1.0 + 0.55 * rand;
+      ink *= 1.0 - 0.55 * step(0.84, ruis(pq * 95.0 + zaad));                            // spikkels waar het papier de inkt niet pakte
+      kl = mix(kl, inkt, clamp(ink, 0.0, 0.96));
+    }
+    vec3 L = normalize(lamp - w), h = normalize(L + V);
+    float dif = max(dot(N, L), 0.0), sp = pow(max(dot(N, h), 0.0), 40.0) * 0.25 * clamp(ink, 0.0, 1.0);
+    vec3 k = kl * (0.28 + 0.95 * dif) + sp;
+    uit = vec4(1.0 - exp(-k * 1.3), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; uniform mat4 m; uniform vec3 cen; uniform float px0, PW, PL, hoek, top, zh; out vec2 pq; out vec3 w;
+  void main() { float v = a.y * PL; pq = vec2(px0 + a.x * PW, v); w = vec3(pq.x, top + 0.006 + v * sin(hoek), zh + v * cos(hoek)); gl_Position = m * vec4(w - cen, 1.0); }`);
+
+/* ---------- geluid (pas na een klik of toets) ---------- */
+let geluid = null;
+const wek = () => { if (!geluid) { try { geluid = new AudioContext(); } catch { geluid = false; } } if (geluid && geluid.state === "suspended") geluid.resume(); };
+["pointerdown", "keydown"].forEach(e => addEventListener(e, wek));
+function bonk(sterk) {
+  if (!geluid) return;
+  const t = geluid.currentTime, n = geluid.createBufferSource(), b = geluid.createBuffer(1, geluid.sampleRate * 0.25, geluid.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / d.length * 9);
+  const f = geluid.createBiquadFilter(), v = geluid.createGain();
+  f.type = "lowpass"; f.frequency.value = 420; v.gain.setValueAtTime(0.5 * sterk, t);
+  n.buffer = b; n.connect(f).connect(v).connect(geluid.destination); n.start(t);
+}
+
+/* ---------- het verloop: zetten, inkten, drukken, klaar, weg ---------- */
+let fase = "zet", ft = 0, nr = -1, eigen = false, druk = 0, drukInk = 1, drukKleur = INKT[0], inkZ = -9, inkL = 0, hoek = OPEN, kijk = 0, tt = 0, wacht = 0, zaad = 0;
+let cen = [0, 1, 0], ver = 8, om = 0, op = 0.6, lamp = [0, 4, 2.5], schok = 0;
+const ZH = () => -D / 2 - 0.7, PL = D + 1.4, PW = () => W + 1.2;
+const snel = Kit.calm ? 40 : 1;
+function zeg(s) { if (regelEl.textContent !== s) regelEl.textContent = s; }
+function volgende() { nr = (nr + 1) % REGELS.length; eigen = false; druk = 0; inkL = 0; inkZ = -9; zaad = Math.random() * 50; zet(REGELS[nr], tt); fase = "zet"; ft = 0; }
+function naar(f) { fase = f; ft = 0; }
+function afdrukken() { if (!tekst.trim() || fase === "inkt" || fase === "druk") return; naar("inkt"); inkL = 0; inkZ = -9; }
+function weg() { if (fase === "weg") return; naar("weg"); }
+volgende();
+
+Kit.onTap(() => {
+  if (fase === "klaar") weg();
+  else if (fase === "zet" && eigen) afdrukken();
+});
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("button, input")) return;
+  if (fase === "inkt" || fase === "druk" || fase === "weg") return;
+  if (e.key.length === 1 && /[\p{L}\p{N} .,:;!?&'’()\-]/u.test(e.key)) {
+    if (!eigen) { eigen = true; druk = 0; inkL = 0; inkZ = -9; zaad = Math.random() * 50; sorts = []; zet("", tt); }
+    if (tekst.length < MAX) zet(tekst + e.key, tt);
+    naar("zet"); e.preventDefault();
+  } else if (e.key === "Backspace" && eigen) { zet(tekst.slice(0, -1), tt); e.preventDefault(); }
+  else if (e.key === "Enter") { if (eigen) afdrukken(); else if (fase === "klaar") weg(); e.preventDefault(); }
+  else if (e.key === "Escape" && eigen) { weg(); }
+});
+Kit.hint(Kit.touch ? "tik voor de volgende regel — veeg om het licht over het papier te laten scheren"
+  : "klik voor de volgende regel — typ om zelf te zetten, Enter drukt af — beweeg om het licht over het papier te laten scheren");
+Kit.knop("volgende regel", () => { if (fase === "klaar" || (fase === "zet" && !eigen)) weg(); else if (fase === "zet") afdrukken(); });
+
+Kit.loop((t, dt) => {
+  tt = t; ft += dt * snel;
+  const p = Kit.pointer, asp = c.w / c.h, kort = 1 - Math.exp(-dt * 3);
+  const laatst = sorts.length ? sorts[sorts.length - 1].t0 : t, geland = t - laatst > 0.5 || Kit.calm;
+  // het verloop
+  if (fase === "zet") {
+    hoek = OPEN;
+    zeg(eigen ? `typ je regel (${tekst.length}/${MAX}) — Enter drukt af\n${tekst}` : `zetsel · ${sorts.filter(s => s.ch !== " ").length} letters\n${tekst}`);
+    if (!eigen && geland && ft > 0.3) naar("inkt");
+  } else if (fase === "inkt") {
+    zeg("inkten");
+    const v = ft / 2.4;
+    if (v >= 1) { inkL = 1; inkZ = 9; naar("druk"); }
+  } else if (fase === "druk") {
+    zeg("drukken");
+    const a = 0.55, b = 0.3, d = 0.8;
+    if (ft < a) { const k = ft / a; hoek = OPEN * (1 - k * k); }
+    else if (ft < a + b) { if (druk === 0) { druk = 1; drukInk = 0.85 + Math.random() * 0.15; drukKleur = INKT[(nr < 0 ? 0 : nr) % INKT.length]; schok = 1; bonk(1); } hoek = 0; }
+    else if (ft < a + b + d) { const k = (ft - a - b) / d; hoek = OPEN * (1 - (1 - k) * (1 - k)); }
+    else { hoek = OPEN; naar("klaar"); wacht = 0; }
+  } else if (fase === "klaar") {
+    hoek = OPEN; wacht += dt;
+    zeg(`afdruk · ${tekst}\n${Kit.touch ? "tik" : "klik"} voor de volgende regel${Kit.touch ? "" : ", of typ zelf"}`);
+    if (!eigen && wacht > (Kit.tile ? 3.2 : 11)) weg();
+  } else if (fase === "weg") {
+    if (ft > 0.75) volgende();
+  }
+  // de inktrol
+  let rz = -9, ry = 9;
+  if (fase === "inkt") {
+    const z0 = -D / 2 - 0.35, z1 = D / 2 + 0.55, k = ft;
+    if (k < 0.35) { rz = z0; ry = (1 - k / 0.35) * 3; }
+    else if (k < 1.25) { rz = z0 + (z1 - z0) * glad((k - 0.35) / 0.9); ry = 0; }
+    else if (k < 2.05) { rz = z1 - (z1 - z0) * glad((k - 1.25) / 0.8); ry = 0; }
+    else { rz = z0; ry = (k - 2.05) / 0.35 * 3; }
+    if (ry === 0) { inkZ = Math.max(inkZ, rz + ROL * 0.5); inkL = k < 1.25 ? 0.75 : 0.75 + 0.25 * glad((k - 1.25) / 0.8); }
+  }
+  // de camera: eerst het zetsel, dan de afdruk
+  const doelKijk = fase === "klaar" || (fase === "druk" && ft > 0.85) ? 1 : 0;
+  kijk += (doelKijk - kijk) * (1 - Math.exp(-dt * 2.2));
+  const zh = ZH(), pw = PW(), f = 1 / Math.tan(0.35) * Math.min(1, asp * 1.18);
+  const vF = Math.max((W + 3.4) / 2 * f / asp, 1.7 * f) * 1.08, vP = Math.max((pw + 0.5) / 2 * f / asp, (PL + 0.7) / 2 * f) * 1.06;
+  const doelVer = vF + (vP - vF) * kijk, doelCen = [0, H * 0.45 + (H + PL * 0.5 * Math.sin(OPEN) - H * 0.45) * kijk, 0.15 + (zh + PL * 0.5 * Math.cos(OPEN) - 0.15) * kijk];
+  ver += (doelVer - ver) * kort;
+  for (let i = 0; i < 3; i++) cen[i] += (doelCen[i] - cen[i]) * kort;
+  schok *= Math.exp(-dt * 9);
+  om += (((p.x - 0.5) * (Kit.calm ? 0 : 0.5)) - om) * kort;
+  op += ((0.7 - 0.5 * kijk + (p.y - 0.5) * 0.22) - op) * kort;
+  const cam = Kit.camera({ om, op, ver, asp, hoek: 0.7 }), cenS = [cen[0], cen[1] + schok * 0.03 * Math.sin(t * 90), cen[2]];
+  const oog = [cenS[0] - ver * Math.cos(op) * Math.sin(om), cenS[1] + ver * Math.sin(op), cenS[2] + ver * Math.cos(op) * Math.cos(om)];
+  // de lamp volgt de muis en strijkt laag langs het papier
+  const doelLamp = [(p.x - 0.5) * (W + 3.5), H + 0.5 + (1 - p.y) * 2.4, kijk > 0.5 ? zh + 0.9 : 2.2];
+  for (let i = 0; i < 3; i++) lamp[i] += (doelLamp[i] - lamp[i]) * (1 - Math.exp(-dt * 5));
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, c.w, c.h);
+  gl.clearColor(0.024, 0.023, 0.021, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  const inkt = INKT[(nr < 0 ? 0 : nr) % INKT.length];
+  const u = { m: cam.m, cen: cenS, oog, lamp, inkt, lijn, W, D, x0: -W / 2, inkZ, inkL, zaad };
+  const blok = (mid, maat, soort, extra) => { use(massief, { ...u, mid, maat, soort, ...extra }); kubus.draw(); };
+  // het bed, het raam en het wit
+  blok([0, -0.06, -0.3], [W + 6, 0.12, D + 4], 4);
+  const bx = W / 2 + 0.9, bz = D / 2 + 0.45;
+  blok([-bx, H * 0.27, 0], [0.2, H * 0.54, D + 1.1], 3); blok([bx, H * 0.27, 0], [0.2, H * 0.54, D + 1.1], 3);
+  blok([0, H * 0.27, -bz], [W + 2, H * 0.54, 0.2], 3); blok([0, H * 0.27, bz], [W + 2, H * 0.54, 0.2], 3);
+  blok([-(W / 2 + 0.4), H * 0.35, 0], [0.76, H * 0.7, D], 2); blok([W / 2 + 0.4, H * 0.35, 0], [0.76, H * 0.7, D], 2);
+  blok([0, H + 0.02, zh], [pw + 0.4, 0.08, 0.08], 3);    // het scharnier
+  // de letters
+  sorts.forEach((s, i) => {
+    const ts = t - s.t0; if (ts < 0) return;
+    let y = 0;
+    if (ts < 0.42) { const k = ts / 0.42; y = (1 - k * k) * 5.5; } else { const k = ts - 0.42; y = Math.abs(Math.sin(k * 14)) * 0.05 * Math.exp(-k * 9); }
+    if (fase === "weg") { const k = Math.max(0, ft - i * 0.02); y += k * k * 14; }
+    const hh = s.ch === " " ? H * 0.72 : H, cx = s.x + s.w / 2 - W / 2;
+    blok([cx, hh / 2 + y, 0], [s.w - 0.006, hh, D], s.ch === " " ? 1 : 0, { sx0: s.x - W / 2 + 0.004, sx1: s.x + s.w - W / 2 - 0.004, top: hh + y, zaad: zaad + i * 3.7 });
+  });
+  // de rol
+  if (ry < 8) { use(massief, { ...u, mid: [0, H + ROL + ry, rz], maat: [W + 0.8, ROL, ROL], soort: 5, rol: rz / ROL }); cilinder.draw(); }
+  // het papier
+  use(papier, { m: cam.m, cen: cenS, oog, lamp, lijn, inkt: drukKleur, W, D, x0: -W / 2, zh, hoek, druk: fase === "weg" ? druk * Math.max(0, 1 - ft * 2) : druk, inkL: drukInk, zaad,
+    px0: -pw / 2, PW: pw, PL, top: H });
+  vel.draw();
+});
+function glad(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+</script>
+</body>
+</html>
