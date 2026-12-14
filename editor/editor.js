@@ -353,7 +353,7 @@ function renderNav() {
     });
   });
   list.scrollTop = scroll;
-  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : page === NOTES_PAGE ? "Blok" : "Sectie";
+  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : page === NOTES_PAGE ? (NOTES_STRUCTUUR ? "Blok" : "Schrijf") : "Sectie";
 }
 
 function setPage(p) {
@@ -405,6 +405,7 @@ function renderPage() {
 // Tekst typen slaat op zonder de pagina opnieuw te tekenen, zodat je cursor blijft waar hij is.
 
 const NV = window.NotesView;
+const NOTES_STRUCTUUR = false; // voor nu alleen rommel; de blokken blijven bewaard in notes.js
 let junkDraft = null; // de rommel die je nu aan het schrijven bent
 
 function autosize(ta) {
@@ -424,7 +425,7 @@ function typing(el, apply) {
 }
 
 function notesNav(list) {
-  notes.blokken.forEach((b, i) => {
+  if (NOTES_STRUCTUUR) notes.blokken.forEach((b, i) => {
     const it = document.createElement("div");
     it.className = "nav-item";
     it.innerHTML = `<span class="t">${esc(b.title || "zonder titel")}</span><span class="n">${pad(i + 1)}</span>`;
@@ -438,7 +439,7 @@ function notesNav(list) {
   list.appendChild(r);
   const add = document.createElement("div");
   add.className = "nav-item add";
-  add.textContent = "+ nieuw blok";
+  add.textContent = NOTES_STRUCTUUR ? "+ nieuw blok" : "+ schrijf iets";
   add.onclick = addBlock;
   list.appendChild(add);
 }
@@ -449,7 +450,7 @@ function renderNotes() {
   wrap.innerHTML = `
     <section class="theme notes">
       <h2 class="theme-title">notities</h2>
-      <div class="notes-part" id="structuur">
+      <div class="notes-part" id="structuur"${NOTES_STRUCTUUR ? "" : " hidden"}>
         <h3 class="notes-kop">structuur <span>${notes.blokken.length}</span>
           <em class="notes-hint">een regel = een punt · twee spaties ervoor = eronder · # kopje · [ ] vinkje</em></h3>
         <div class="note-grid"></div>
@@ -460,7 +461,7 @@ function renderNotes() {
       </div>
     </section>`;
   const grid = $(".note-grid", wrap);
-  notes.blokken.forEach((b, i) => grid.appendChild(noteBlock(b, i)));
+  if (NOTES_STRUCTUUR) notes.blokken.forEach((b, i) => grid.appendChild(noteBlock(b, i)));
   const add = document.createElement("button");
   add.className = "note-add";
   add.textContent = "+ blok";
@@ -472,6 +473,11 @@ function renderNotes() {
 }
 
 function addBlock() {
+  if (!NOTES_STRUCTUUR) { // alleen rommel: naar het schrijfvak onderaan
+    const ta = $(".junk-new textarea");
+    if (ta) { ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); }
+    return;
+  }
   change(() => { notes.blokken.push({ title: "", text: "" }); });
   const last = document.getElementById("note-" + (notes.blokken.length - 1));
   if (last) {

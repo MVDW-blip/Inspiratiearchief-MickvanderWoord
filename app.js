@@ -249,16 +249,18 @@ function buildIndex() {
 }
 
 /* ---------- Notities (notities.html) ---------- */
-// Twee delen: "structuur" (blokken met punten, kopjes en vinkjes) en "rommel" (losse teksten onder
-// elkaar). De inhoud staat in notes.js; schrijven doe je in de Archief Editor. Zie notes-view.js.
+// Voor nu alleen "rommel": losse teksten onder elkaar, met de datum erbij. De inhoud staat in
+// notes.js; schrijven doe je in de Archief Editor. (De "blokken" met structuur staan ook in notes.js,
+// maar worden even niet getoond: zet NOTES_STRUCTUUR op true om ze terug te halen.)
+const NOTES_STRUCTUUR = false;
 function buildNotes() {
   const N = window.NOTES || {}, V = window.NotesView;
-  const blokken = N.blokken || [], rommel = N.rommel || [];
+  const blokken = NOTES_STRUCTUUR ? N.blokken || [] : [], rommel = N.rommel || [];
   const wrap = document.getElementById("archief");
   wrap.innerHTML = `
     <section class="theme notes">
       <h2 class="theme-title">notities</h2>
-      <div class="notes-part" id="structuur">
+      ${blokken.length ? `<div class="notes-part" id="structuur">
         <h3 class="notes-kop">structuur <span>${blokken.length}</span></h3>
         <div class="note-grid">${blokken.map((b, i) => `
           <article class="note">
@@ -267,7 +269,7 @@ function buildNotes() {
             <div class="note-body">${V.lines(b.text)}</div>
           </article>`).join("")}
         </div>
-      </div>
+      </div>` : ""}
       <div class="notes-part" id="rommel">
         <h3 class="notes-kop">rommel <span>${rommel.length}</span></h3>
         <div class="junk">${rommel.map(r => `
@@ -278,18 +280,87 @@ function buildNotes() {
     </section>`;
 }
 
-/* ---------- Klein briefje op de index: naar de notities ---------- */
+/* ---------- Geel briefje op de index: vliegt rond, plakt vast als je erop komt ---------- */
+// Het fladdert door het bord (om het vierkant heen, net als de zwevende links). Kom je er met de
+// muis op, dan wordt het met een klap vastgeplakt; ga je eraf, dan laat het na even los en vliegt
+// het verder. Een klik gaat naar de notities. Wie "verminder beweging" aan heeft: het blijft plakken.
 function indexNote() {
   const N = window.NOTES;
   if (!N) return;
-  const last = (N.rommel || []).slice(-1)[0], first = (N.blokken || [])[0];
-  const peek = last ? last.text : first ? first.title + "\n" + (first.text || "").replace(/^\s*(#+|\[.\]|[-*•–])\s*/gm, "") : "";
+  const last = (N.rommel || []).slice(-1)[0];
   const a = document.createElement("a");
   a.className = "index-note";
   a.href = "notities.html";
+  a.setAttribute("aria-label", "notities");
   a.innerHTML = `<span class="index-note-kop">notities</span><span class="index-note-t"></span>`;
-  a.querySelector(".index-note-t").textContent = peek;
+  a.querySelector(".index-note-t").textContent = last ? last.text : "";
   document.body.append(a);
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const speed = 1.1;
+  let x = innerWidth * (0.6 + Math.random() * 0.25), y = innerHeight * (0.08 + Math.random() * 0.2);
+  let ang = Math.random() * Math.PI * 2, vx = Math.cos(ang) * speed, vy = Math.sin(ang) * speed;
+  let rot = rand(-12, 12), lift = calm ? 0 : 1, lv = 0; // lift: 1 = in de lucht, 0 = plat op het bord
+  let stuck = calm, stuckRot = rand(-4, 4), loose = 0, t = Math.random() * 100, prev = performance.now();
+
+  a.addEventListener("pointerenter", () => {
+    clearTimeout(loose);
+    if (stuck) return;
+    stuck = true;
+    stuckRot = rot * 0.25 + rand(-2, 2);
+    lv = -0.09; // de klap: even dieper dan plat, en dan terug
+    a.classList.add("stuck");
+  });
+  a.addEventListener("pointerleave", () => {
+    if (calm) return;
+    clearTimeout(loose);
+    loose = setTimeout(() => { stuck = false; a.classList.remove("stuck"); }, 1400);
+  });
+  if (calm) a.classList.add("stuck");
+
+  const step = now => {
+    const dt = Math.min((now - prev) / 16.67, 3);
+    prev = now;
+    t += 0.03 * dt;
+    const w = a.offsetWidth, h = a.offsetHeight;
+    if (!stuck) {
+      vx += (Math.random() - 0.5) * 0.08 * dt;
+      vy += (Math.random() - 0.5) * 0.08 * dt;
+      const sp = Math.hypot(vx, vy) || 1;
+      vx = vx / sp * speed; vy = vy / sp * speed;
+      // fladderen: een beetje op en neer, zoals papier in de wind
+      x += vx * dt;
+      y += (vy + Math.sin(t * 2.3) * 0.35) * dt;
+      rot += (vx * 9 + Math.sin(t * 1.7) * 7 - rot) * 0.04 * dt;
+    } else {
+      rot += (stuckRot - rot) * 0.25 * dt;
+    }
+    // optillen of plat drukken (een veertje, zodat de klap even doorveert)
+    lv += ((stuck ? 0 : 1) - lift) * 0.12 * dt;
+    lv *= Math.pow(0.78, dt);
+    lift += lv * dt;
+
+    const W = document.documentElement.clientWidth, H = innerHeight;
+    if (x < 0) { x = 0; vx = Math.abs(vx); }
+    if (y < 0) { y = 0; vy = Math.abs(vy); }
+    if (x > W - w) { x = W - w; vx = -Math.abs(vx); }
+    if (y > H - h) { y = H - h; vy = -Math.abs(vy); }
+    const r = document.querySelector(".pop")?.getBoundingClientRect();
+    if (r && !stuck) {
+      const m = 16;
+      const ox = Math.min(x + w, r.right + m) - Math.max(x, r.left - m);
+      const oy = Math.min(y + h, r.bottom + m) - Math.max(y, r.top - m);
+      if (ox > 0 && oy > 0) {
+        const left = x + w / 2 < r.left + r.width / 2, above = y + h / 2 < r.top + r.height / 2;
+        if (ox < oy) { x += left ? -ox : ox; vx = left ? -Math.abs(vx) : Math.abs(vx); }
+        else { y += above ? -oy : oy; vy = above ? -Math.abs(vy) : Math.abs(vy); }
+      }
+    }
+    a.style.transform = `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${1 + lift * 0.07})`;
+    a.style.setProperty("--lift", Math.max(0, lift).toFixed(3));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 /* ---------- Zwevende tekstlink op de index (drijft om het vierkant heen) ---------- */
