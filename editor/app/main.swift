@@ -163,13 +163,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
     let a = NSAlert()
     a.messageText = prompt
-    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+    // breed en meerdere regels hoog, zodat een lang webadres helemaal te zien is (Enter = OK)
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 520, height: 72))
+    field.usesSingleLineMode = false
+    field.cell?.wraps = true
+    field.cell?.isScrollable = false
+    field.lineBreakMode = .byCharWrapping
+    field.font = NSFont.systemFont(ofSize: 13)
     field.stringValue = defaultText ?? ""
     a.accessoryView = field
     a.addButton(withTitle: "OK")
     a.addButton(withTitle: "Annuleer")
     a.window.initialFirstResponder = field
-    completionHandler(a.runModal() == .alertFirstButtonReturn ? field.stringValue : nil)
+    let ok = a.runModal() == .alertFirstButtonReturn
+    completionHandler(ok ? field.stringValue.replacingOccurrences(of: "\n", with: "").trimmingCharacters(in: .whitespaces) : nil)
   }
 
   func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
