@@ -293,6 +293,35 @@ function drift(label, href, speed = 0.9, dot = false) {
   requestAnimationFrame(step);
 }
 
+/* ---------- Schuifje boven het raster: hoeveel vakken naast elkaar ---------- */
+// De vakken blijven vierkant; ze worden groter of kleiner zodat er zoveel naast elkaar passen.
+// Begint bij "across" uit data.js (in te stellen in de Archief Editor), anders past het raster er
+// vanzelf zoveel in als er passen. Wat je hier verschuift blijft in dit tabblad (sessionStorage).
+// Dubbelklik op het schuifje: weer vanzelf.
+const ACROSS_KEY = "archief-across", ACROSS_MAX = 12;
+let acrossStore;
+try { acrossStore = JSON.parse(sessionStorage.getItem(ACROSS_KEY)) || {}; } catch { acrossStore = {}; }
+
+function acrossSlider(grid, start, onSet) {
+  const wrap = document.createElement("label");
+  wrap.className = "across";
+  wrap.title = "Hoeveel beelden naast elkaar · dubbelklik: vanzelf";
+  wrap.innerHTML = `<input type="range" min="1" max="${ACROSS_MAX}" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
+  const r = wrap.querySelector("input"), n = wrap.querySelector(".across-n");
+  let val = start || null;
+  const sync = () => {
+    grid.style.gridTemplateColumns = val ? `repeat(${val}, minmax(0, 1fr))` : "";
+    r.value = val || getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+    n.textContent = r.value;
+  };
+  r.addEventListener("input", () => { val = +r.value; sync(); onSet(val); });
+  r.addEventListener("dblclick", () => { val = null; sync(); onSet(null); });
+  wrap.sync = sync;
+  requestAnimationFrame(sync); // pas als het raster op de pagina staat weet je hoeveel er vanzelf passen
+  return wrap;
+}
+addEventListener("resize", () => document.querySelectorAll(".across").forEach(s => s.sync()));
+
 /* ---------- Archief: alles op één pagina ---------- */
 function buildArchief() {
   const wrap = document.getElementById("archief");
@@ -321,6 +350,13 @@ function buildArchief() {
 
     const grid = sec.querySelector(".gallery");
     items.forEach((it, i) => grid.appendChild(makeImageBlock(c, it.f, i, items)));
+    if (items.length > 1) {
+      grid.before(acrossSlider(grid, acrossStore[c.slug] || c.across, v => {
+        if (v) acrossStore[c.slug] = v; else delete acrossStore[c.slug];
+        try { sessionStorage.setItem(ACROSS_KEY, JSON.stringify(acrossStore)); } catch { /* geblokkeerd */ }
+        bodies.forEach(measure);
+      }));
+    }
     // eigen html-werk (bijv. een test-out): draait gewoon in de pagina, na de beelden.
     // Geen tekst eronder, alleen "open ↗"; de titel is er alleen voor schermlezers.
     if (c.embeds && c.embeds.length) {

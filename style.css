@@ -218,6 +218,37 @@ a.corner:hover { color: #444; }
   padding: clamp(28px, 3.4vw, 56px) 0 0;
 }
 .link-gallery { padding-top: calc(var(--gap-y) * 1.5); }
+
+/* schuifje boven het raster: hoeveel vakken naast elkaar (geen kader, een beetje doorzichtig) */
+.across {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(200px, 60%);
+  margin-top: clamp(22px, 2.6vw, 44px);
+  opacity: 0.4;
+  transition: opacity 0.3s ease;
+  cursor: ew-resize;
+}
+.across:hover, .across:focus-within { opacity: 1; }
+.across input {
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: ew-resize;
+}
+.across input:focus { outline: none; }
+.across input::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
+.across input::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; margin-top: -5px; border-radius: 50%; background: var(--ink); }
+.across input::-moz-range-track { height: 1px; background: var(--ink); }
+.across input::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--ink); }
+.across input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--mid); }
+.across-n { min-width: 2ch; font-size: 11px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.across + .gallery { padding-top: clamp(16px, 1.8vw, 30px); }
 .cell { margin: 0; display: flex; flex-direction: column; min-width: 0; }
 .cell-img {
   aspect-ratio: 1;
