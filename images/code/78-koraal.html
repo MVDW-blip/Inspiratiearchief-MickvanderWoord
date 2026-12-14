@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>koraal</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { touch-action: none; cursor: crosshair; }
+  .stand { position: fixed; right: 18px; top: 16px; font-variant-numeric: tabular-nums; color: #a0a0a0; pointer-events: none; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tegel .stand { display: none; }
+</style>
+</head>
+<body>
+<h1 class="alleen"></h1>
+<div class="stand" aria-hidden="true"></div>
+<script>
+// Een opening: je naam wordt niet gezet maar gekweekt. Twee stoffen reageren en verspreiden zich (Gray-Scott); binnen de letters is er voedsel, erbuiten verhongert alles.
+// Uit ruis groeit zo een levend koraal in de vorm van je naam. Elk patroon heeft een code in het adres: stuur het door en het groeit precies zo nog een keer.
+const { gl, c, program, draw, pair, texture } = Kit.webgl({ max: 2 }), stand = document.querySelector(".stand");
+document.querySelector("h1").textContent = WERK.naam;
+// voeding (f) en sterfte (k): kleine verschillen, heel andere wezens
+const SOORT = [["koraal", 0.0545, 0.062], ["wormen", 0.058, 0.065], ["doolhof", 0.029, 0.057], ["stippen", 0.0367, 0.0649], ["vingerafdruk", 0.037, 0.06], ["zwam", 0.062, 0.0609]];
+
+/* ---------- de reactie ---------- */
+const stap = program(`uniform sampler2D s, vorm; uniform vec2 fk, px; uniform vec4 hand; uniform float asp, zaai, voer, zaad, D;
+  void main() {
+    vec4 c = texture(s, uv);
+    vec2 l = -c.rg + 0.2 * (texture(s, uv + vec2(px.x, 0)).rg + texture(s, uv - vec2(px.x, 0)).rg + texture(s, uv + vec2(0, px.y)).rg + texture(s, uv - vec2(0, px.y)).rg)
+      + 0.05 * (texture(s, uv + px).rg + texture(s, uv - px).rg + texture(s, uv + vec2(px.x, -px.y)).rg + texture(s, uv + vec2(-px.x, px.y)).rg);
+    float m = max(texture(vorm, uv).r, c.b);                       // de letters, en het spoor van je hand
+    vec2 FK = mix(vec2(0.018, 0.076), fk, m);                     // buiten de letters: te weinig voedsel, te veel sterfte
+    float a = c.r, b = c.g, abb = a * b * b;
+    a += D * l.r - abb + FK.x * (1.0 - a);
+    b += D * 0.5 * l.g + abb - (FK.x + FK.y) * b;
+    float d = length((uv - hand.xy) * vec2(asp, 1.0)), kwast = smoothstep(hand.z, hand.z * 0.35, d);
+    if (zaai > 0.0 && hash(floor(uv / px / 2.0) + fract(zaad) * 97.0) > 0.55) b = max(b, kwast * 0.9 * zaai);
+    float spoor = max(c.b * 0.99985, kwast * voer);
+    uit = vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), spoor, 1);
+  }`);
+// het begin: ruis overal, iets meer waar voedsel is
+const begin = program(`uniform sampler2D vorm; uniform vec2 px; uniform float zaad, dicht;
+  void main() { vec2 cel = floor(uv / px / 3.0); float b = hash(cel + zaad * 13.7) > (texture(vorm, uv).r > 0.5 ? dicht : 0.997) ? 0.9 : 0.0; uit = vec4(1.0 - b * 0.5, b, 0, 1); }`);
+// tekenen: koraal met reliëf, in de kleuren van de Heatmap-knop
+const toon = program(`uniform sampler2D s, vorm; uniform vec2 maat; uniform float tijd;
+  float B(vec2 p) { vec2 q = p * maat - 0.5, i = floor(q), f = fract(q); ivec2 m = ivec2(maat) - 1;   // zelf glad maken: niet elke telefoon filtert kommagetallen
+    float a = texelFetch(s, clamp(ivec2(i), ivec2(0), m), 0).g, b = texelFetch(s, clamp(ivec2(i) + ivec2(1, 0), ivec2(0), m), 0).g, c = texelFetch(s, clamp(ivec2(i) + ivec2(0, 1), ivec2(0), m), 0).g, d = texelFetch(s, clamp(ivec2(i) + ivec2(1, 1), ivec2(0), m), 0).g;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+  void main() {
+    vec2 e = 1.0 / maat; float b = B(uv), bx = B(uv + vec2(e.x, 0)) - B(uv - vec2(e.x, 0)), by = B(uv + vec2(0, e.y)) - B(uv - vec2(0, e.y));
+    vec3 n = normalize(vec3(-bx * 5.0, -by * 5.0, 1.0)), L = normalize(vec3(-0.5, 0.6, 0.65));
+    float h = smoothstep(0.08, 0.42, b), dif = max(0.0, dot(n, L)), glans = pow(max(0.0, dot(reflect(-L, n), vec3(0, 0, 1))), 18.0);
+    vec3 k = warmte(0.18 + h * 0.8) * (0.35 + 0.85 * dif) + vec3(1.0, 0.9, 0.75) * glans * 0.35 * h;
+    k *= smoothstep(0.03, 0.16, b);
+    k += vec3(0.035, 0.03, 0.05) * texture(vorm, uv).r;               // waar nog niets groeit, zie je de plek waar het kan
+    uit = vec4(k, 1);
+  }`);
+
+/* ---------- de naam als voedingsbodem ---------- */
+const vormDoek = document.createElement("canvas"); let vorm = null, sim = null, maat = [2, 2], gemaakt = "";
+function letters(W, H) {
+  vormDoek.width = W; vormDoek.height = H; const q = vormDoek.getContext("2d"), naam = WERK.naam, w = naam.split(" "), fnt = px => `900 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  const opties = [[naam]]; for (let i = 1; i < w.length; i++) opties.push([w.slice(0, i).join(" "), w.slice(i).join(" ")]);
+  if (w.length >= 3) for (let i = 1; i < w.length - 1; i++) for (let j = i + 1; j < w.length; j++) opties.push([w.slice(0, i).join(" "), w.slice(i, j).join(" "), w.slice(j).join(" ")]);
+  let best = null; q.font = fnt(100);
+  opties.forEach(r => { const br = Math.max(...r.map(l => q.measureText(l).width)) / 100, px = Math.min(W * (Kit.tile ? 0.9 : 0.86) / br, H * (Kit.tile ? 0.8 : 0.66) / (r.length * 0.9)); if (!best || px > best.px) best = { r, px }; });
+  q.fillStyle = "#000"; q.fillRect(0, 0, W, H); q.fillStyle = "#fff"; q.textAlign = "center"; q.textBaseline = "middle"; q.font = fnt(best.px); q.letterSpacing = `${-best.px * 0.02}px`;
+  q.filter = `blur(${Math.max(1, best.px * 0.015)}px)`; best.r.forEach((l, i) => q.fillText(l, W / 2, H / 2 + (i - (best.r.length - 1) / 2) * best.px * 0.9 + best.px * 0.04));
+  if (vorm) gl.deleteTexture(vorm.tex); vorm = texture(vormDoek, { mip: false });
+}
+
+/* ---------- de code in het adres ---------- */
+let soort = 0, zaad = 1 + Math.floor(Math.random() * 9998);
+const leesAdres = () => { const m = /^#([a-z]+)-(\d+)$/.exec(location.hash); if (!m) return false; const i = SOORT.findIndex(s => s[0] === m[1]); if (i < 0) return false; soort = i; zaad = +m[2]; return true; };
+if (!leesAdres()) soort = 0;
+const schrijf = () => { stand.textContent = `${SOORT[soort][0]} · ${zaad}`; if (!Kit.tile && location.hash !== "#tegel") history.replaceState(null, "", `#${SOORT[soort][0]}-${zaad}`); };
+addEventListener("hashchange", () => { if (leesAdres()) { gemaakt = ""; Kit.kick(); } });
+function bouw() {
+  gemaakt = c.w + "x" + c.h; const asp = c.w / c.h, lang = Math.min(Math.max(c.w, c.h), Kit.tile ? 360 : Kit.touch ? 880 : 1100); maat = asp > 1 ? [lang, Math.round(lang / asp)] : [Math.round(lang * asp), lang];
+  letters(maat[0], maat[1]); if (sim) sim.free(); sim = pair(maat[0], maat[1], { precise: true, filter: gl.NEAREST });
+  sim.pass(begin, { vorm, px: [1 / maat[0], 1 / maat[1]], zaad: zaad / 97.31, dicht: 0.986 }); groei = 0; schrijf();
+}
+let groei = 0, zaaiKlok = 0;
+Kit.knop("nieuw", () => { soort = (soort + 1) % SOORT.length; zaad = 1 + Math.floor(Math.random() * 9998); gemaakt = ""; });
+Kit.knop("opnieuw", () => { gemaakt = ""; });
+Kit.hint("sleep om te zaaien — ga erlangs en het koraal groeit je achterna; het adres onthoudt het patroon");
+
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) bouw();
+  const p = Kit.pointer, asp = c.w / c.h, S = SOORT[soort], px = [1 / maat[0], 1 / maat[1]];
+  const stappen = Kit.calm ? 40 : Kit.tile ? 8 : Kit.touch ? 10 : 14; groei += stappen;
+  // zelf zaaien als niemand iets doet: de automatische muis plant af en toe wat
+  zaaiKlok += dt; const zaai = p.down ? 1 : !p.real && zaaiKlok > 0.25 && groei > 1500 ? (zaaiKlok = 0, 0.8) : 0;
+  const hand = [p.x, 1 - p.y, Kit.tile ? 0.05 : 0.035, 0];
+  for (let i = 0; i < stappen; i++) sim.pass(stap, { s: sim.read, vorm, fk: [S[1], S[2]], px, hand, asp, D: Kit.tile ? 0.42 : 0.55, zaai: i === 0 ? zaai : 0, voer: p.real || !Kit.tile ? 1 : 0, zaad: t * 0.37 + i * 0.011 });
+  draw(toon, { s: sim.read, vorm, maat, tijd: t });
+});
+</script>
+</body>
+</html>

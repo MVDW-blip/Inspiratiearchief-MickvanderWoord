@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>droste</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -44,7 +45,7 @@ const prog = program(`
     uit = (punt(p + vec2(0.125, 0.375)) + punt(p + vec2(-0.375, 0.125)) + punt(p + vec2(0.375, -0.125)) + punt(p - vec2(0.125, 0.375))) / 4.0;
     uit.rgb *= 1.0 + flits;
   }`);
-const beelden = ["gezicht.jpg", "lamp.jpg", "masker.jpg", "koplamp.jpg", "raam.jpg", "achterlicht.jpg"], klaar = {};
+const beelden = Kit.archief(["gezicht.jpg", "lamp.jpg", "masker.jpg", "koplamp.jpg", "raam.jpg", "achterlicht.jpg"]), klaar = {};
 let nr = 0, foto = null, lijst = null, zoom = 0, vaart = 0.16, draai = 1, doel = 1, rol = 0, flits = 0, mid = [0, 0], wacht = 9;
 Kit.image("lijst.webp").then(i => { lijst = texture(i); Kit.kick(); });
 async function toon(i) {

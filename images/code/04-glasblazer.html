@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>glasblazer</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -60,7 +61,7 @@ const prog = program(`
     uit = vec4(k, 1.0);
   }`);
 
-const beelden = ["koplamp.jpg", "gezicht.jpg", "raam.jpg", "lamp.jpg", "masker.jpg"], klaar = {};
+const beelden = Kit.archief(["koplamp.jpg", "gezicht.jpg", "raam.jpg", "lamp.jpg", "masker.jpg"]), klaar = {};
 let nr = 0, tex = null;
 async function toon(i) {
   nr = i % beelden.length;

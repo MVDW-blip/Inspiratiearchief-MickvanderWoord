@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>maatvoering</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  :root { --rood: #ff4a36; }
+  .pagina { position: fixed; inset: 0; box-sizing: border-box; overflow: hidden; color: #f2f0ea; display: grid; align-content: start;
+    grid-template-columns: repeat(var(--k), minmax(0, 1fr)); column-gap: var(--u); row-gap: var(--u); padding: var(--pad);
+    font: 400 var(--tekst)/var(--regel) "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0; -webkit-user-select: text; user-select: text; }
+  .naam { grid-column: 1 / -1; margin: 0; font: 700 var(--kop)/0.9 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.045em; }
+  .beeld { margin: 0; min-width: 0; } .beeld img { display: block; width: 100%; height: var(--bh); object-fit: cover; background: #151515; cursor: pointer; }
+  .kolom { min-width: 0; display: flex; flex-direction: column; gap: var(--u); }
+  .kolom h2 { margin: 0; font: 700 var(--tus)/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.03em; }
+  .kolom p { margin: 0; } .kolom .over { color: #a9a6a0; }
+  .spec { border-collapse: collapse; font: 400 var(--spec)/1.55 Menlo, "SF Mono", "Courier New", monospace; color: #8d8a85; width: 100%; }
+  .spec th { text-align: left; font-weight: 400; color: #5d5b58; border-bottom: 1px solid #333; }
+  .spec td, .spec th { padding: 0 0.6em 0 0; white-space: nowrap; } .spec td:last-child, .spec th:last-child { text-align: right; padding-right: 0; color: #f2f0ea; }
+  .spec td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 100%; }
+  .spec tr.basis td:first-child { color: var(--rood); }
+  .tekening { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+  .tekening text { font: 400 10.5px Menlo, "SF Mono", "Courier New", monospace; fill: var(--rood); }
+  .tekening .greep { pointer-events: all; cursor: ew-resize; touch-action: none; } .tekening .greep.op { cursor: ns-resize; }
+  .tekening .greep:hover + rect, .tekening .greep.actief + rect { fill: #fff; }
+  html.schoon .tekening { display: none; }
+  html.tegel .spec { display: none; }
+  .knoppen { left: auto; right: 12px; bottom: 12px; }
+</style>
+</head>
+<body>
+<main class="pagina">
+  <h1 class="naam"></h1>
+  <figure class="beeld"><img alt=""></figure>
+  <div class="kolom">
+    <h2></h2>
+    <p class="zin"></p>
+    <p class="over"></p>
+    <table class="spec" aria-label="de maten van deze pagina"><thead><tr><th>naam</th><th>formule</th><th>waarde</th></tr></thead><tbody></tbody></table>
+  </div>
+</main>
+<svg class="tekening" aria-hidden="true"></svg>
+<script>
+// Een pagina die haar eigen bouwtekening is. Elke maat komt uit vier getallen (eenheid, kolommen, marge, schaal) en de rode maatlijnen meten wat er écht staat.
+// Sleep aan een maatlijn en de hele pagina rekent zich opnieuw uit. Grafisch ontwerp is een stapel beslissingen; hier zie je ze allemaal.
+const pagina = document.querySelector(".pagina"), naam = document.querySelector(".naam"), fig = document.querySelector(".beeld"), img = fig.querySelector("img"), kolom = document.querySelector(".kolom"),
+  h2 = kolom.querySelector("h2"), zin = kolom.querySelector(".zin"), over = kolom.querySelector(".over"), body = document.querySelector(".spec tbody"), svg = document.querySelector(".tekening"), P = WERK.projecten;
+const klem = (x, a, b) => Math.max(a, Math.min(b, x)), mooi = x => (Math.abs(x - Math.round(x)) < 0.05 ? Math.round(x) : x.toFixed(1)).toString();
+
+/* ---------- inhoud uit werk.js ---------- */
+naam.textContent = WERK.naam || "Naam";
+// de tekst van kortom, telkens de langste versie, zonder beelden; alleen de eerste zin
+const lang = s => { let x = s; for (let i = 0; i < 12 && /\[[^\[\]]*\]/.test(x); i++) x = x.replace(/\[([^\[\]|]*)\|([^\[\]]*)\]/g, "$2").replace(/\[([^\[\]|]*)\]/g, "$1"); return x.replace(/\{[^}]*\}/g, "").replace(/\s+([.,])/g, "$1").replace(/\s+/g, " ").trim(); };
+over.textContent = (lang(WERK.over || "").match(/[^.!?]+[.!?]+/g) || []).slice(0, 1).join(" ").trim();
+let wie = 0, vuil = true;
+function toon(i) { wie = (i + P.length) % P.length; const w = P[wie]; img.src = "assets/werk/" + w.beeld; img.alt = w.titel; h2.textContent = w.titel; zin.textContent = w.zin; vuil = true; }
+img.addEventListener("load", () => { vuil = true; Kit.kick(); });
+toon(0);
+
+/* ---------- de vier beslissingen ---------- */
+const BEGIN = () => { const W = innerWidth, H = innerHeight, staand = W < H * 0.9; return { u: klem(Math.round(Math.sqrt(W * H) / 48), 7, 28), k: staand ? 4 : W < 900 ? 6 : 8, m: staand ? 1.5 : 2, r: 1.5 }; };
+let eigen = BEGIN(), nu = { ...eigen }, M = {};
+// naam, formule, waarde: de tabel staat op de pagina zelf, dus ook zij verschuift mee
+const RIJEN = [
+  ["u", "eenheid", "basis", v => v.u + " px"], ["k", "kolommen", "basis", v => v.k], ["m", "marge (× u)", "basis", v => mooi(v.m)], ["r", "schaal", "basis", v => v.r.toFixed(2)],
+  ["kolom", "(B − 2mu − (k−1)u) / k", "", v => mooi(v.cw) + " px"], ["kop", "u · r⁴", "", v => mooi(v.kop) + " px"], ["tussenkop", "u · r²", "", v => mooi(v.tus) + " px"],
+  ["tekst", "u", "", v => v.u + " px"], ["regel", "u · r", "", v => mooi(v.regel) + " px"], ["beeld", "", "", v => `${mooi(v.bw)} × ${mooi(v.bh)}`]
+].map(([n, f, soort, w]) => { const tr = document.createElement("tr"); tr.className = soort; tr.innerHTML = "<td></td><td></td><td></td>"; tr.children[0].textContent = n; tr.children[1].textContent = f; body.appendChild(tr); return { tr, w, vorig: null }; });
+
+function zet() {
+  const W = innerWidth, H = innerHeight, u = Math.round(nu.u), k = Math.round(nu.k), m = nu.m, r = nu.r, pad = m * u;
+  const naast = k >= 4 && W >= H * 0.9, bk = naast ? Math.max(2, Math.ceil(k * 0.6)) : k;
+  const s = pagina.style, kop = u * r ** 4, tus = u * r * r, regel = u * r;
+  s.setProperty("--u", u + "px"); s.setProperty("--k", k); s.setProperty("--pad", pad + "px"); s.setProperty("--kop", kop + "px"); s.setProperty("--tus", tus + "px");
+  s.setProperty("--tekst", u + "px"); s.setProperty("--regel", regel + "px"); s.setProperty("--spec", Math.max(10, u * 0.6) + "px");
+  fig.style.gridColumn = `1 / span ${bk}`; kolom.style.gridColumn = naast ? `${bk + 1} / -1` : "1 / -1";
+  const cw = (W - 2 * pad - (k - 1) * u) / k, bw = bk * cw + (bk - 1) * u;
+  s.setProperty("--bh", "10px");
+  const top = fig.getBoundingClientRect().top, rest = H - pad - top, vrij = naast ? rest : rest - kolom.scrollHeight - u;
+  const bh = Math.max(u * 3, Math.min(bw * 0.75, vrij)), beperkt = bh < bw * 0.75 - 0.5;
+  s.setProperty("--bh", bh + "px");
+  const kn = document.querySelector(".knoppen"); if (kn) Object.assign(kn.style, naast ? { top: Math.max(34, pad * 0.55 + 14) + "px", bottom: "auto" } : { top: "auto", bottom: "12px" });
+  Object.assign(M, { u, k, m, r, pad, cw, bw, bh, kop, tus, regel, naast, bk, beperkt, W, H });
+  RIJEN[9].tr.children[1].textContent = beperkt ? "breed: " + bk + " kol, hoog: wat past" : bk + " kol × ¾";
+  RIJEN.forEach(x => { const t = String(x.w(M)); if (t !== x.vorig) { x.tr.children[2].textContent = t; if (x.vorig !== null && !Kit.tile) x.tr.animate([{ background: "rgba(255,74,54,0.85)", color: "#000" }, { background: "transparent" }], { duration: 650, easing: "ease-out" }); x.vorig = t; } });
+}
+
+/* ---------- de tekening: alles gemeten, niets aangenomen ---------- */
+const NS = "http://www.w3.org/2000/svg";
+let lijn = "", tekst = "", grepen = "";
+const L = (x1, y1, x2, y2, extra = "") => (lijn += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" ${extra}/>`);
+const tik = (x, y) => L(x - 4, y + 4, x + 4, y - 4, 'stroke-width="1.4"');
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function label(x, y, s, draai = false) {
+  const w = s.length * 6.4 + 8, W = innerWidth, H = innerHeight, bw = draai ? 8 : w / 2 + 1, bh = draai ? w / 2 + 1 : 9;
+  x = klem(x, bw, W - bw); y = klem(y, bh, H - bh); // nooit van het scherm af
+  tekst += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})${draai ? " rotate(-90)" : ""}"><rect x="${(-w / 2).toFixed(1)}" y="-8" width="${w.toFixed(1)}" height="15" fill="#000"/><text text-anchor="middle" y="3.5">${esc(s)}</text></g>`;
+}
+// liggende maat van x1 tot x2 op hoogte y; hulplijnen terug naar het ding dat gemeten wordt
+function liggend(x1, x2, y, s, { van = null, onder = false, stil = false } = {}) {
+  L(x1 - 6, y, x2 + 6, y); tik(x1, y); tik(x2, y);
+  if (van !== null) { L(x1, van, x1, y + (van > y ? -3 : 3), 'stroke-dasharray="2 3" opacity="0.6"'); L(x2, van, x2, y + (van > y ? -3 : 3), 'stroke-dasharray="2 3" opacity="0.6"'); }
+  if (!stil) label((x1 + x2) / 2, y + (onder ? 12 : -11), s);
+}
+function staand(y1, y2, x, s, { van = null, links = true } = {}) {
+  L(x, y1 - 6, x, y2 + 6); tik(x, y1); tik(x, y2);
+  if (van !== null) { L(van, y1, x + (van > x ? 3 : -3), y1, 'stroke-dasharray="2 3" opacity="0.6"'); L(van, y2, x + (van > x ? 3 : -3), y2, 'stroke-dasharray="2 3" opacity="0.6"'); }
+  label(x + (links ? -11 : 11), (y1 + y2) / 2, s, true);
+}
+function greep(x, y, soort, op = false) {
+  const g = Kit.touch ? 34 : 22;
+  grepen += `<rect class="greep${op ? " op" : ""}${sleep && sleep.soort === soort ? " actief" : ""}" data-soort="${soort}" x="${x - g / 2}" y="${y - g / 2}" width="${g}" height="${g}" fill="transparent"/><rect x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" fill="var(--rood)" pointer-events="none"/>`;
+}
+function teken() {
+  lijn = tekst = grepen = "";
+  const { W, H, pad, u, k, m, cw, kop, tus, regel } = M, cols = getComputedStyle(pagina).gridTemplateColumns.split(" ").map(parseFloat).filter(Number.isFinite);
+  // kolommen als zachte banen, met de echte breedtes uit de browser
+  let x = pad, banen = "";
+  const kx = cols.map(w => { const a = x; x += w + u; return [a, a + w]; });
+  kx.forEach(([a, b]) => (banen += `<rect x="${a.toFixed(1)}" y="${pad}" width="${(b - a).toFixed(1)}" height="${Math.max(0, H - 2 * pad).toFixed(1)}" fill="rgba(255,74,54,0.04)"/>`));
+  L(pad, 0, pad, H, 'stroke-dasharray="1 4" opacity="0.5"'); L(W - pad, 0, W - pad, H, 'stroke-dasharray="1 4" opacity="0.5"');
+  L(0, pad, W, pad, 'stroke-dasharray="1 4" opacity="0.5"');
+  // kettingmaat bovenaan: marge, kolom, goot, kolom … marge
+  const y = Math.max(21, pad * 0.55);
+  liggend(0, pad, y, `m·u = ${mooi(pad)}`, { stil: pad < 70 && W < 700 });
+  kx.forEach(([a, b], i) => { liggend(a, b, y, i === 0 ? `kolom = ${mooi(b - a)}` : mooi(b - a), { stil: i > 0 && b - a < 34 }); if (i < kx.length - 1) liggend(b, kx[i + 1][0], y, i === 0 ? `u = ${u}` : "", { onder: true, stil: i > 0 }); });
+  liggend(W - pad, W, y, "", { stil: true });
+  greep(pad, y, "m"); greep(kx[0][1], y, "k");
+  if (kx.length > 1 && !Kit.touch) greep((kx[0][1] + kx[1][0]) / 2, y + 22, "u"); else if (kx.length > 1) greep(kx[1][0], y + 26, "u");
+  // de naam: eerste regel is precies u·r⁴ hoog
+  const n = naam.getBoundingClientRect(), xn = Math.max(9, pad * 0.5);
+  staand(n.top, n.top + kop * 0.9, xn, `kop = u·r⁴ = ${mooi(kop)}`, { van: n.left - 2 });
+  greep(xn, n.top, "r", true);
+  // het beeld
+  const b = img.getBoundingClientRect();
+  if (b.height > 4) {
+    liggend(b.left, b.right, b.bottom + Math.min(u, 18) * 0.8, `${M.bk} kol = ${mooi(b.width)}`, { van: b.bottom + 2 });
+    const xb = M.naast ? b.right + u * 0.5 : b.right - 14;
+    staand(b.top, b.bottom, xb, M.beperkt ? `rest = ${mooi(b.height)}` : `¾ = ${mooi(b.height)}`, { van: b.right - 2 });
+  }
+  // tekst: tussenkop en regel
+  const t = h2.getBoundingClientRect(), z = zin.getBoundingClientRect(), xr = Math.min(W - 10, Math.max(t.right, z.right) + u * 0.5 + 6);
+  if (t.height) staand(t.top, t.top + tus, M.naast ? xr : W - Math.max(9, pad * 0.5), `u·r² = ${mooi(tus)}`, { van: t.right + 2, links: !M.naast });
+  if (z.height) staand(z.top, z.top + regel, M.naast ? xr : W - Math.max(9, pad * 0.5), `regel = ${mooi(regel)}`, { van: z.right + 2, links: !M.naast });
+  // past het niet, dan zegt de tekening dat ook
+  const te = Math.max(0, kolom.getBoundingClientRect().bottom, fig.getBoundingClientRect().bottom) - (H - pad);
+  let over = "";
+  if (te > 1) { over = `<rect x="0" y="${H - pad}" width="${W}" height="${pad}" fill="url(#arcering)"/>`; label(W / 2, H - pad / 2, `past niet: +${Math.round(te)} px`); }
+  svg.innerHTML = `<defs><pattern id="arcering" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="var(--rood)" stroke-width="1.5"/></pattern></defs>`
+    + banen + over + `<g stroke="var(--rood)" stroke-width="1" fill="none">${lijn}</g>` + tekst + grepen;
+}
+
+/* ---------- slepen aan de maatlijnen ---------- */
+let sleep = null, rust = 0;
+svg.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".greep"); if (!g) return;
+  sleep = { soort: g.dataset.soort, x: e.clientX, y: e.clientY, van: { ...nu } }; e.preventDefault();
+  try { g.setPointerCapture(e.pointerId); } catch {}
+});
+addEventListener("pointermove", e => {
+  if (!sleep) return; rust = 0;
+  const { soort, van } = sleep, W = innerWidth, dx = e.clientX - sleep.x, dy = e.clientY - sleep.y;
+  if (soort === "m") nu.m = klem(Math.round(e.clientX / van.u * 4) / 4, 0.25, 8);
+  if (soort === "u") nu.u = klem(Math.round(van.u + dx * 0.5), 4, 48);
+  if (soort === "k") { const pad = nu.m * nu.u, breed = W - 2 * pad, w = Math.max(8, e.clientX - pad); nu.k = klem(Math.round((breed + nu.u) / (w + nu.u)), 1, 16); }
+  if (soort === "r") { const n = naam.getBoundingClientRect(), wil = Math.max(nu.u, n.top + M.kop * 0.9 - e.clientY + (dy * 0)); nu.r = klem(Math.pow(wil / 0.9 / nu.u, 0.25), 1.05, 2.1); }
+  eigen = { ...nu }; vuil = true; Kit.kick();
+});
+["pointerup", "pointercancel"].forEach(n => addEventListener(n, () => { if (sleep) { sleep = null; vuil = true; } }));
+addEventListener("resize", () => { const b = BEGIN(); if (!rustig()) eigen = b; else eigen.u = klem(eigen.u, 4, b.u * 2); nu = { ...eigen }; vuil = true; Kit.kick(); });
+let aangepast = false; const rustig = () => aangepast;
+svg.addEventListener("pointerdown", () => (aangepast = true));
+addEventListener("keydown", e => {
+  const stap = { ArrowLeft: ["k", -1], ArrowRight: ["k", 1], ArrowUp: ["u", 1], ArrowDown: ["u", -1], "[": ["m", -0.25], "]": ["m", 0.25], "-": ["r", -0.05], "=": ["r", 0.05], "+": ["r", 0.05] }[e.key];
+  if (!stap) return; e.preventDefault(); aangepast = true; rust = 0;
+  const [p, d] = stap, grens = { k: [1, 16], u: [4, 48], m: [0.25, 8], r: [1.05, 2.1] }[p];
+  eigen[p] = klem(Math.round((eigen[p] + d) * 100) / 100, ...grens); nu = { ...eigen }; vuil = true; Kit.kick();
+});
+img.addEventListener("click", () => { if (!Kit.tile) toon(wie + 1); });
+
+if (!Kit.tile) {
+  Kit.hint("sleep aan de rode blokjes — of pijltjes, [ ] en + − — elke maat rekent zich opnieuw uit");
+  Kit.knop("schoon", b => { const s = document.documentElement.classList.toggle("schoon"); b.textContent = s ? "tekening" : "schoon"; });
+  Kit.knop("volgend werk", () => toon(wie + 1));
+  Kit.knop("terug naar af", () => { eigen = BEGIN(); nu = { ...eigen }; aangepast = false; vuil = true; });
+}
+
+/* ---------- ademen: in een tegel (of als je lang niets doet) beslist de pagina zelf ---------- */
+let adem = 0;
+Kit.loop((t, dt) => {
+  rust += dt;
+  const wil = !Kit.calm && !sleep && (Kit.tile || rust > 14) ? 1 : 0;
+  adem += (wil - adem) * Math.min(1, dt * (wil ? 0.6 : 4));
+  if (adem > 0.002) {
+    const a = adem, f = Kit.tile ? 1 : 0.6;
+    nu = { u: eigen.u * (1 + 0.18 * f * a * Math.sin(t * 0.53)), k: Math.max(2, eigen.k + Math.round(2 * f * a * Math.sin(t * 0.31 + 1))), m: Math.max(0.5, eigen.m + 0.9 * f * a * Math.sin(t * 0.41 + 2)), r: eigen.r + 0.16 * f * a * Math.sin(t * 0.37 + 3) };
+    vuil = true;
+  } else if (!sleep && ["u", "k", "m", "r"].some(p => nu[p] !== eigen[p])) { nu = { ...eigen }; vuil = true; }
+  if (vuil) { zet(); teken(); vuil = false; }
+});
+</script>
+</body>
+</html>

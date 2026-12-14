@@ -79,7 +79,7 @@ const film = document.createElement("video");
 Object.assign(film, { muted: true, loop: true, playsInline: true, src: "assets/masker.mp4" });
 film.setAttribute("playsinline", "");
 film.play().catch(() => {});
-const beelden = ["film", "gezicht.jpg", "lamp.jpg", "koplamp.jpg", "raam.jpg"], klaar = {};
+const beelden = ["film", ...Kit.archief(["gezicht.jpg", "lamp.jpg", "koplamp.jpg", "raam.jpg"])], klaar = {};
 let nr = 0, foto = null, cel = 8, klap = 0, bril = 0, mx = 0.5, my = 0.5, klok = 0;
 async function toon(i) {
   nr = i % beelden.length;

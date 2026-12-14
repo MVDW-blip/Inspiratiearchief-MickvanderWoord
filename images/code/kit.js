@@ -1,6 +1,7 @@
 // kit.js — het gereedschap onder alle code tests. Geen bibliotheken, geen installatie.
 // Een test meenemen naar een andere site? Kopieer het .html-bestand, dit bestand en (als de test
-// beelden gebruikt) de map assets/. Meer is er niet nodig.
+// beelden gebruikt) de map assets/. Meer is er niet nodig. De beeldtests kiezen uit het hele archief (Kit.archief);
+// zonder ../../data.js gebruiken ze hun eigen lijstje uit assets/.
 //
 //   Kit.loop((t, dt) => …)      tekent alleen als de test in beeld is (en niet op pauze staat)
 //   Kit.pointer                 { x, y, dx, dy, down, real } van 0 tot 1; beweegt uit zichzelf als niemand iets doet
@@ -336,13 +337,31 @@ window.Kit = (() => {
     g.fillRect(0, 0, 512, 512);
     return s;
   }
+  // een naam ("lamp.jpg", "werk/kaart.jpg") komt uit assets/; een pad uit Kit.archief() ("../../images/…") gaat zoals het is
   function image(name) {
     return new Promise(res => {
       const i = new Image();
+      i.decoding = "async";
       i.onload = () => res(i);
       i.onerror = () => res(stand());
-      i.src = "assets/" + name;
+      i.src = /^(\.\.\/|\/|https?:|data:|blob:)/.test(name) ? name : "assets/" + name;
     });
+  }
+  // alle stilstaande beelden van het hele archief, elke keer door elkaar. Live uit ../../data.js (dus wat je toevoegt
+  // komt vanzelf mee), anders uit assets/atlas.js; los meegenomen zonder die twee: de eigen lijst van de test.
+  function archief(eigen = []) {
+    const weg = s => s.split("/").map(encodeURIComponent).join("/");
+    let l = [];
+    try {
+      (window.COLLECTIONS || []).forEach(s => {
+        if (s.page === "code" || !s.folder) return;
+        (s.images || []).forEach(f => { if (/\.(jpe?g|png|webp|gif)$/i.test(f)) l.push("../../" + weg(s.folder + "/" + f)); });
+      });
+    } catch { l = []; }
+    if (!l.length && window.ATLAS && window.ATLAS.bron) l = window.ATLAS.bron.map(p => "../../" + weg(p.replace(/^\.\.\/\.\.\//, "")));
+    if (!l.length) return eigen.slice();
+    for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+    return l;
   }
 
   /* ---------- 3D ---------- */
@@ -422,5 +441,5 @@ window.Kit = (() => {
     document.body.appendChild(d);
   }
 
-  return { tile, calm, touch, embedded, atlasMaat, atlasBeeld, pointer, loop, canvas, webgl, image, model, camera, hint, knop, schuif, melding, onTap: f => taps.push(f), kick };
+  return { tile, calm, touch, embedded, atlasMaat, atlasBeeld, pointer, loop, canvas, webgl, image, archief, model, camera, hint, knop, schuif, melding, onTap: f => taps.push(f), kick };
 })();

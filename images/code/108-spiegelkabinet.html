@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>spiegelkabinet</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .doek { cursor: move; }
+  .bord { position: fixed; z-index: 4; right: 16px; bottom: 16px; pointer-events: none; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace;
+    letter-spacing: 0.06em; color: #9fb8ad; text-align: right; white-space: pre; background: rgba(0, 0, 0, 0.6); padding: 4px 7px; }
+  html.tegel .bord { display: none; }
+</style>
+</head>
+<body>
+<div class="bord" aria-live="polite"></div>
+<script>
+// Een model uit dit archief in een kast vol spiegels: een kaleidoscoop (drie spiegels in een driehoek, met een beeld uit het archief als bodem) of een spiegelkamer (zes spiegels, lampjes aan draadjes).
+// Er wordt niets nagemaakt: de ruimte wordt uitgevouwen, elke weerkaatsing is een echte kopie van dezelfde kamer, een tikje groener en scheever per spiegel. Eén ding, eindeloos herhaald, wordt een wereld.
+const { gl, c, program, use, texture } = Kit.webgl({ max: 1.5, depth: true, antialias: !Kit.touch });
+const bord = document.querySelector(".bord");
+const MAX = Kit.tile ? 90 : Kit.touch ? 140 : 260, KAL = 0, KAMER = 1;
+let modus = KAL;
+
+/* ---------- kleine rekenhulp (4 × 4, kolom voor kolom) ---------- */
+const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; };
+function perspectief(fy, asp, n, f) { const t = 1 / Math.tan(fy / 2), o = new Float32Array(16); o[0] = t / asp; o[5] = t; o[10] = (f + n) / (n - f); o[11] = -1; o[14] = 2 * f * n / (n - f); return o; }
+function kijk(e, d, op) {
+  const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], nor = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const z = nor(sub(e, d)), x = nor(cr(op, z)), y = cr(z, x);
+  return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]);
+}
+// een spiegelbeeld als draaiing R (3 × 3, rij voor rij) plus verschuiving t
+const EEN = () => ({ R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] });
+const na = (A, B) => ({ R: [0, 1, 2].flatMap(r => [0, 1, 2].map(k => A.R[r * 3] * B.R[k] + A.R[r * 3 + 1] * B.R[3 + k] + A.R[r * 3 + 2] * B.R[6 + k])),
+  t: [0, 1, 2].map(r => A.R[r * 3] * B.t[0] + A.R[r * 3 + 1] * B.t[1] + A.R[r * 3 + 2] * B.t[2] + A.t[r]) });
+const toe = (A, p) => [0, 1, 2].map(r => A.R[r * 3] * p[0] + A.R[r * 3 + 1] * p[1] + A.R[r * 3 + 2] * p[2] + A.t[r]);
+const terug = (A, p) => { const q = p.map((v, i) => v - A.t[i]); return [0, 1, 2].map(k => A.R[k] * q[0] + A.R[3 + k] * q[1] + A.R[6 + k] * q[2]); };
+// een spiegel is nooit helemaal vlak: elke kopie draait een heel klein beetje
+const hsh = (a, b, c2) => { let x = Math.imul(a * 73 + 11, 374761393) ^ Math.imul(b * 31 + 5, 668265263) ^ Math.imul(c2 * 17 + 3, 1274126177); x = Math.imul(x ^ x >>> 13, 1274126177); return ((x ^ x >>> 16) >>> 0) / 4294967296; };
+function scheef(n, a, b, c2, vlak) {
+  if (!n) return EEN();
+  const h = n * (Kit.calm ? 0.0015 : vlak ? 0.0035 : 0.0028) * (hsh(c2, b, a) - 0.3), ax = vlak ? [0, 0, 1] : [hsh(a, b, c2) - 0.5, hsh(b, c2, a) - 0.5, hsh(c2, a, b) - 0.5], l = Math.hypot(...ax) || 1, [x, y, z] = ax.map(v => v / l);
+  const cs = Math.cos(h), sn = Math.sin(h), C = 1 - cs;
+  return { R: [cs + x * x * C, x * y * C - z * sn, x * z * C + y * sn, y * x * C + z * sn, cs + y * y * C, y * z * C - x * sn, z * x * C - y * sn, z * y * C + x * sn, cs + z * z * C], t: [0, 0, 0] };
+}
+
+/* ---------- de kaleidoscoop: een driehoek met straal 1, de buis langs z ---------- */
+const S3 = Math.sqrt(3), HOEK = [[0, 1], [-S3 / 2, -0.5], [S3 / 2, -0.5]], RAND = [[0, -1], [S3 / 2, 0.5], [-S3 / 2, 0.5]], BUIS = 4.4;
+const spiegel = RAND.map(([x, y]) => ({ R: [1 - 2 * x * x, -2 * x * y, 0, -2 * x * y, 1 - 2 * y * y, 0, 0, 0, 1], t: [x, y, 0] }));
+// alle driehoeken van de vloer: elke buurdriehoek is dezelfde, één spiegeling verder
+const driehoeken = (() => {
+  const uit = [{ A: EEN(), n: 0 }], gezien = new Set(["0,0"]);
+  for (let i = 0; i < uit.length; i++) for (const s of spiegel) {
+    const B = na(uit[i].A, s), key = Math.round(B.t[0] * 100) + "," + Math.round(B.t[1] * 100);
+    if (gezien.has(key) || Math.hypot(B.t[0], B.t[1]) > 8.5) continue;
+    gezien.add(key); uit.push({ A: B, n: uit[i].n + 1, k: uit.length });
+  }
+  return uit;
+})();
+
+/* ---------- programma's ---------- */
+const KOP = `
+  uniform sampler2D inst; uniform mat4 vp;
+  mat4 beeld(out vec4 e) { int i = gl_InstanceID; e = texelFetch(inst, ivec2(4, i), 0);
+    return mat4(texelFetch(inst, ivec2(0, i), 0), texelFetch(inst, ivec2(1, i), 0), texelFetch(inst, ivec2(2, i), 0), texelFetch(inst, ivec2(3, i), 0)); }`;
+const GLAS = `
+  uniform float modus, mist;
+  vec3 glas(vec3 k, float n, float ver) { return k * pow(vec3(0.9, 0.965, 0.93), vec3(n)) * exp(-ver * mist); }
+  bool buiten(vec3 p) {
+    if (modus > 0.5) return any(greaterThan(abs(p), vec3(1.002)));
+    return p.z < -0.01 || dot(p.xy, vec2(0.0, -1.0)) > 0.502 || dot(p.xy, vec2(0.8660254, 0.5)) > 0.502 || dot(p.xy, vec2(-0.8660254, 0.5)) > 0.502; }`;
+const vorm = program(`
+  in vec3 bp, bn, be; in float nb; uniform vec3 L0, L1, L2, C0, C1, C2, wit; out vec4 uit;` + GLAS + `
+  vec3 licht(vec3 L, vec3 C, vec3 N, vec3 V, vec3 p) { vec3 l = L - p; float d2 = dot(l, l); l *= inversesqrt(d2); vec3 h = normalize(l + V);
+    return C * (max(dot(N, l), 0.0) * 0.85 + pow(max(dot(N, h), 0.0), 60.0) * 1.6) / (1.0 + d2 * 0.5); }
+  void main() {
+    if (buiten(bp)) discard;
+    vec3 N = normalize(bn), V = normalize(be - bp); if (dot(N, V) < 0.0) N = -N;
+    vec3 k = wit * (0.03 + licht(L0, C0, N, V, bp) + licht(L1, C1, N, V, bp) + licht(L2, C2, N, V, bp));
+    k += vec3(0.3, 0.38, 0.42) * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.35;
+    uit = vec4(glas(k, nb, length(be - bp)), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 obj; uniform vec3 mid; out vec3 bp, bn, be; out float nb;` + KOP + `
+  void main() { vec4 e; mat4 M = beeld(e); vec4 q = obj * vec4(a - mid, 1.0); bp = q.xyz; bn = mat3(obj) * b; be = e.xyz; nb = e.w; gl_Position = vp * (M * q); }`);
+// de bodem van de kaleidoscoop: een beeld uit het archief dat langzaam draait, van achteren belicht
+const bodem = program(`
+  in vec3 bp, be; in float nb; uniform sampler2D s; uniform float draai, zoom, asp, heeft; out vec4 uit;` + GLAS + `
+  void main() {
+    float c = cos(draai), sn = sin(draai); vec2 q = mat2(c, sn, -sn, c) * bp.xy * zoom;
+    vec2 u = q * vec2(1.0, asp) + 0.5 + vec2(0.13 * sin(draai * 0.7), 0.1 * cos(draai * 0.5));
+    vec3 k = heeft > 0.5 ? texture(s, u).rgb : 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + length(bp.xy) * 5.0 + draai);
+    k = pow(k, vec3(0.85)) * 1.25 * (0.8 + 0.2 * smoothstep(1.0, 0.0, length(bp.xy)));
+    uit = vec4(glas(k, nb, length(be - bp)), 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; out vec3 bp, be; out float nb;` + KOP + `
+  void main() { vec4 e; mat4 M = beeld(e); bp = a; be = e.xyz; nb = e.w; gl_Position = vp * (M * vec4(a, 1.0)); }`);
+// de naden waar twee spiegels elkaar raken
+const naad = program(`
+  in vec3 bp, be; in float nb; uniform vec3 kleur; out vec4 uit;` + GLAS + `
+  void main() { uit = vec4(glas(kleur, nb, length(be - bp)), 1.0); }`, `
+  layout(location = 0) in vec3 a; out vec3 bp, be; out float nb;` + KOP + `
+  void main() { vec4 e; mat4 M = beeld(e); bp = a; be = e.xyz; nb = e.w; gl_Position = vp * (M * vec4(a, 1.0)); }`);
+// lampjes (in de kamer) en kraaltjes (in de kaleidoscoop): stipjes licht met een gloed
+const lamp = program(`
+  in vec3 k; out vec4 uit;
+  void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; uit = vec4(k * (exp(-r * 10.0) * 1.6 + exp(-r * 2.6) * 0.22), 1.0); }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 kl; uniform float t, px, mist; out vec3 k;` + KOP + `
+  void main() { vec4 e; mat4 M = beeld(e); gl_Position = vp * (M * vec4(a, 1.0)); float ver = length(e.xyz - a);
+    k = kl * (0.82 + 0.18 * sin(t * (2.0 + fract(a.x * 7.3) * 3.0) + a.y * 40.0)) * pow(vec3(0.9, 0.965, 0.93), vec3(e.w)) * exp(-ver * mist);
+    gl_PointSize = clamp(px / gl_Position.w, 1.2, 70.0); }`);
+// vuil op het glas, een groene zweem en een donkere rand
+const vuil = program(`
+  uniform float asp;
+  void main() { vec2 p = (uv - 0.5) * vec2(asp, 1.0); float v = 1.0 - 0.5 * pow(length(p) * 1.2, 2.4);
+    vec2 q = uv * vec2(asp, 1.0); float s = ruis(q * 9.0) * ruis(q * 31.0 + 3.0) + 0.5 * ruis(q * 90.0) * ruis(q * 11.0 + 9.0);
+    v *= 1.0 - 0.09 * smoothstep(0.35, 0.65, s) * smoothstep(0.15, 0.6, length(p));
+    uit = vec4(vec3(v) * vec3(0.97, 1.0, 0.985), 1.0); }`);
+
+/* ---------- vormen op de gpu ---------- */
+function bak(lijsten) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  lijsten.forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  return { v, n: lijsten[0].length / 3 };
+}
+function teken(vorm, soort, k) { gl.bindVertexArray(vorm.v); gl.drawArraysInstanced(soort, 0, vorm.n, k); gl.bindVertexArray(null); }
+const plaat = bak([[...HOEK[0], 0, ...HOEK[1], 0, ...HOEK[2], 0]]);
+const naden = {
+  [KAL]: bak([HOEK.flatMap(([x, y]) => [x, y, 0, x, y, BUIS + 1])]),
+  [KAMER]: bak([(() => { const p = [], e = 0.998; for (const a of [-1, 1]) for (const b of [-1, 1]) p.push(-e, a * e, b * e, e, a * e, b * e, a * e, -e, b * e, a * e, e, b * e, a * e, b * e, -e, a * e, b * e, e); return p; })()])
+};
+const KLEUREN = [[1, 0.72, 0.38], [1, 0.42, 0.62], [0.42, 0.78, 1], [0.7, 1, 0.55], [1, 0.9, 0.75], [0.8, 0.5, 1]];
+const lampjes = {
+  [KAL]: (() => { const p = [], k = []; for (let i = 0; i < 9; i++) { const r = Math.sqrt(Math.random()) * 0.42, h = Math.random() * 6.283; p.push(r * Math.cos(h), r * Math.sin(h), 0.08 + Math.random() * 0.3); k.push(...KLEUREN[i % KLEUREN.length].map(v => v * 0.9)); } return bak([p, k]); })(),
+  [KAMER]: (() => { const p = [], k = []; let i = 0; while (p.length < 22 * 3) { const q = [0, 0, 0].map(() => (Math.random() * 2 - 1) * 0.92); if (Math.hypot(...q) < 0.62) continue; p.push(...q); k.push(...KLEUREN[i++ % KLEUREN.length]); } return bak([p, k]); })()
+};
+// het model, één keer in het geheugen, honderden keren getekend
+function modelVorm(ruw) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v);
+  [[ruw.pos, gl.SHORT, 8], [ruw.nor, gl.BYTE, 4]].forEach(([d, type, stap], i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, type, true, stap, 0); });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ruw.idx, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { draw(k) { gl.bindVertexArray(v); gl.drawElementsInstanced(gl.TRIANGLES, ruw.idx.length, gl.UNSIGNED_SHORT, 0, k); gl.bindVertexArray(null); } };
+}
+const NAMEN = ["kasteel", "verbinding", "dagen", "code", "container", "pak", "lijst"], modellen = {};
+let model = null, wie = 0;
+function haal(i) {
+  const naam = NAMEN[i % NAMEN.length];
+  return modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+    const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let k = 0; k < p.length; k += 4) for (let a = 0; a < 3; a++) { const v = p[k + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+    const mid = lo.map((v, a) => (v + hi[a]) / 2);
+    let rad = 0.01; for (let k = 0; k < p.length; k += 4) rad = Math.max(rad, Math.hypot(p[k] / 32767 - mid[0], p[k + 1] / 32767 - mid[1], p[k + 2] / 32767 - mid[2]));
+    return { vorm: modelVorm(ruw), mid, rad, naam };
+  });
+}
+function volgende(i = wie + 1) { wie = i; haal(wie).then(m => { if (NAMEN[wie % NAMEN.length] === m.naam) { model = m; zeg(); Kit.kick(); } }); }
+volgende(0);
+function stand(x, y, z, [a, b, d], s) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cd = Math.cos(d), sd = Math.sin(d);
+  return [cb * cd * s, cb * sd * s, -sb * s, 0, (sa * sb * cd - ca * sd) * s, (sa * sb * sd + ca * cd) * s, sa * cb * s, 0, (ca * sb * cd + sa * sd) * s, (ca * sb * sd - sa * cd) * s, ca * cb * s, 0, x, y, z, 1];
+}
+
+/* ---------- de bodem: beelden uit het archief ---------- */
+const BRON = Kit.archief([]), bodems = {};
+let bodemNr = 0, bodemNu = null;
+function bodemHalen(i) {
+  if (!BRON.length) return;
+  const n = i % BRON.length;
+  bodems[n] = bodems[n] || Kit.image(BRON[n]).then(im => { const t = texture(im, { wrap: gl.MIRRORED_REPEAT }); return t; });
+  bodems[n].then(t => { if (n === bodemNr % BRON.length) { bodemNu = t; Kit.kick(); } });
+}
+bodemHalen(0);
+
+/* ---------- de kopieën van deze frame ---------- */
+const data = new Float32Array(MAX * 20), instTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, instTex);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 5, MAX);
+[gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+const inst = { tex: instTex };
+function kopieen(oog, vp) {
+  const lijst = [];
+  const zicht = (p, r) => { const x = vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12], y = vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13], w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
+    return w > -r && Math.abs(x) < w + r * 2.4 && Math.abs(y) < w + r * 2.4; };
+  if (modus === KAMER) {
+    const G = Kit.tile ? 4 : 6;
+    for (let i = -G; i <= G; i++) for (let j = -G; j <= G; j++) for (let k = -G; k <= G; k++) {
+      const n = Math.abs(i) + Math.abs(j) + Math.abs(k); if (n > G + 3) continue;
+      const m = [2 * i, 2 * j, 2 * k], d = Math.hypot(m[0] - oog[0], m[1] - oog[1], m[2] - oog[2]);
+      if (d > 2.1 * (G + 1) || !zicht(m, 1.8)) continue;
+      const L = { R: [i % 2 ? -1 : 1, 0, 0, 0, j % 2 ? -1 : 1, 0, 0, 0, k % 2 ? -1 : 1], t: m };
+      lijst.push({ A: na(L, scheef(n, i, j, k)), n, d });
+    }
+  } else {
+    for (const h of driehoeken) {
+      const m = [h.A.t[0], h.A.t[1], 0.6], d = Math.hypot(m[0] - oog[0], m[1] - oog[1], m[2] - oog[2]);
+      if (!zicht(m, 1.3)) continue;
+      lijst.push({ A: na(h.A, scheef(h.n, h.k || 0, 7, 3, true)), n: h.n, d });
+    }
+  }
+  lijst.sort((a, b) => a.d - b.d);
+  const N = Math.min(lijst.length, MAX);
+  for (let q = 0; q < N; q++) {
+    const { A, n } = lijst[q], o = q * 20, e = terug(A, oog);
+    for (let col = 0; col < 3; col++) { for (let r = 0; r < 3; r++) data[o + col * 4 + r] = A.R[r * 3 + col]; data[o + col * 4 + 3] = 0; }
+    data[o + 12] = A.t[0]; data[o + 13] = A.t[1]; data[o + 14] = A.t[2]; data[o + 15] = 1;
+    data[o + 16] = e[0]; data[o + 17] = e[1]; data[o + 18] = e[2]; data[o + 19] = n;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, instTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, Math.max(N, 1), gl.RGBA, gl.FLOAT, data);
+  return N;
+}
+
+/* ---------- knoppen ---------- */
+const NAAM = ["kaleidoscoop", "spiegelkamer"];
+function zeg() { bord.textContent = `${NAAM[modus].toUpperCase()} · ${modus === KAL ? "3" : "6"} SPIEGELS\n${model ? model.naam : "…"} · ${zeg.n || 0} kopieën`; }
+Kit.hint("beweeg je hoofd in de spiegelkast — klik voor een ander model — spatie wisselt van kast");
+const kKast = Kit.knop("naar de spiegelkamer", b => { modus = 1 - modus; b.textContent = "naar de " + NAAM[1 - modus]; zeg(); });
+Kit.knop("ander model", () => { volgende(); bodemNr++; bodemHalen(bodemNr); });
+Kit.onTap(() => { volgende(); bodemNr++; bodemHalen(bodemNr); });
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("button, input")) return;
+  if (e.key === " ") { kKast.click(); e.preventDefault(); }
+  if (e.key === "Enter" || e.key === "ArrowRight") { volgende(); bodemNr++; bodemHalen(bodemNr); }
+});
+
+/* ---------- elke tik ---------- */
+let om = 0.6, op = 0.2, ox = 0, oy = 0, draai = 0, wacht = 11, tZeg = 0;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h;
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 11; kKast.click(); if (modus === KAL) volgende(); }
+  draai += dt * (Kit.calm ? 0.02 : 0.11);
+  let oog, doel, vp, mist, L, C;
+  if (modus === KAMER) {
+    om += (((p.x - 0.5) * 3.4 + t * (Kit.calm ? 0 : 0.05)) - om) * k;
+    op += (((0.5 - p.y) * 1.3) - op) * k;
+    const r = 0.86; oog = [Math.sin(om) * Math.cos(op) * r, Math.sin(op) * r, Math.cos(om) * Math.cos(op) * r]; doel = [0, 0, 0];
+    vp = mul(perspectief(asp < 1 ? 1.35 : 1.15, asp, 0.03, 60), kijk(oog, doel, [0, 1, 0]));
+    mist = 0.035; L = [[0.7, 0.8, 0.6], [-0.8, -0.5, 0.7], [0.3, -0.85, -0.8]]; C = [[1.1, 0.78, 0.5], [0.35, 0.7, 1.1], [1.0, 0.35, 0.75]];
+  } else {
+    ox += ((p.x - 0.5) * 0.52 - ox) * k; oy += ((0.5 - p.y) * 0.44 - oy) * k;
+    oog = [ox, oy, BUIS]; doel = [ox * 0.25, oy * 0.25, 0];
+    const rol = Kit.calm ? 0 : t * 0.04, up = [Math.sin(rol), Math.cos(rol), 0];   // de buis draait langzaam in je hand
+    vp = mul(perspectief(asp < 1 ? 1.15 : 0.88, asp, 0.03, 60), kijk(oog, doel, up));
+    mist = 0.0; L = [[0.2, 0.4, 2.4], [-0.3, -0.3, 0.9], [0.35, 0.1, 0.05]]; C = [[1.25, 1.18, 1.08], [0.5, 0.75, 1.0], [1.0, 0.55, 0.3]];
+  }
+  const N = kopieen(oog, vp);
+  if ((tZeg -= dt) < 0) { tZeg = 0.5; zeg.n = N; zeg(); }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, c.w, c.h);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+  const gedeeld = { inst, vp, modus, mist };
+  if (model) {
+    const s = (modus === KAMER ? 0.3 : 0.36) / model.rad, z = modus === KAMER ? 0 : 0.42;
+    use(vorm, { ...gedeeld, obj: stand(0, 0, z, [modus === KAMER ? 0.4 * Math.sin(t * 0.3) : 0.3, draai * (modus === KAMER ? 2.2 : 3), 0.15 * Math.sin(t * 0.21)], s), mid: model.mid,
+      L0: L[0], L1: L[1], L2: L[2], C0: C[0], C1: C[1], C2: C[2], wit: modus === KAMER ? [0.95, 0.95, 0.97] : [1, 0.96, 0.9] });
+    model.vorm.draw(N);
+  }
+  if (modus === KAL) { use(bodem, { ...gedeeld, s: bodemNu || inst, heeft: bodemNu ? 1 : 0, draai, zoom: 0.42, asp: bodemNu ? bodemNu.asp : 1 }); teken(plaat, gl.TRIANGLES, N); }
+  use(naad, { ...gedeeld, kleur: modus === KAMER ? [0.2, 0.24, 0.22] : [0.06, 0.07, 0.065] });
+  teken(naden[modus], gl.LINES, N);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.depthMask(false);
+  use(lamp, { ...gedeeld, t, px: (modus === KAMER ? 0.05 : 0.07) * c.h });
+  teken(lampjes[modus], gl.POINTS, N);
+  gl.depthMask(true);
+  gl.disable(gl.DEPTH_TEST);
+  gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+  use(vuil, { asp });
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND);
+});
+</script>
+</body>
+</html>

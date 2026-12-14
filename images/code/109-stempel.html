@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>stempel</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: none; }
+  .stand { position: fixed; right: 16px; bottom: 16px; z-index: 5; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em; color: #b8b8b8;
+    background: rgba(0, 0, 0, 0.72); padding: 6px 9px; pointer-events: none; white-space: pre; text-align: right; }
+  html.tegel .stand { display: none; }
+</style>
+</head>
+<body>
+<div class="stand" aria-live="polite"></div>
+<script>
+// Een contactpagina met een echte stempel: je naam, een datumstempel "ontvangen" en een nummerstempel die bij elke afdruk een werk verder telt.
+// Een officieel merk, en toch elke keer met de hand gezet: hoe lang je drukt, hoeveel inkt erop zit en of je beweegt, zie je in elke afdruk terug.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), stand = document.querySelector(".stand"), P = WERK.projecten, NAAM = (WERK.naam || "naam").toUpperCase();
+const INKT = [["rood", [196, 30, 38]], ["blauw", [32, 58, 168]], ["zwart", [26, 24, 28]], ["violet", [104, 46, 150]]], SOORT = ["naam", "ontvangen", "nummer"];
+const MAAND = ["JAN", "FEB", "MRT", "APR", "MEI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEC"], NU = new Date(), DATUM = `${NU.getDate()} ${MAAND[NU.getMonth()]} ${NU.getFullYear()}`;
+const F = '"Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif';
+const klem = (x, a, b) => Math.max(a, Math.min(b, x)), glad = (a, b, x) => { x = klem((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+
+/* ---------- ruis: korrel van het rubber en vezels van het papier ---------- */
+const NS = 512;
+function ruisVeld(lagen) {
+  const a = new Float32Array(NS * NS);
+  lagen.forEach(([n, w]) => {
+    if (n >= NS) { for (let i = 0; i < a.length; i++) a[i] += w * Math.random(); return; }
+    const r = new Float32Array((n + 1) * (n + 1));
+    for (let i = 0; i < r.length; i++) r[i] = Math.random();
+    for (let k = 0; k <= n; k++) { r[k * (n + 1) + n] = r[k * (n + 1)]; r[n * (n + 1) + k] = r[k]; }
+    for (let y = 0; y < NS; y++) {
+      const fy = y / NS * n, iy = fy | 0, ty = fy - iy, sy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < NS; x++) {
+        const fx = x / NS * n, ix = fx | 0, tx = fx - ix, sx = tx * tx * (3 - 2 * tx), i = iy * (n + 1) + ix;
+        a[y * NS + x] += w * ((r[i] * (1 - sx) + r[i + 1] * sx) * (1 - sy) + (r[i + n + 1] * (1 - sx) + r[i + n + 2] * sx) * sy);
+      }
+    }
+  });
+  return a;
+}
+const KORREL = ruisVeld([[16, 0.22], [64, 0.3], [256, 0.3], [512, 0.18]]), DRUK = ruisVeld([[3, 0.6], [7, 0.4]]), VEZEL = ruisVeld([[128, 0.4], [512, 0.6]]);
+
+/* ---------- het stempelvlak: wit op doorzichtig, met een rand eromheen voor het blok ---------- */
+let nummer = 0;
+function vlak(soort, W) {
+  const rond = soort === "ontvangen", H = Math.round(rond ? W : W * (soort === "naam" ? 0.4 : 0.44)), m = W * 0.045;
+  const e = document.createElement("canvas"); e.width = W; e.height = H; const q = e.getContext("2d");
+  q.fillStyle = q.strokeStyle = "#fff"; q.textAlign = "center"; q.textBaseline = "middle";
+  const past = (s, b, px, st = 900) => { q.font = `${st} ${px}px ${F}`; const z = q.measureText(s).width; return z > b ? px * b / z : px; };
+  if (rond) {
+    const r = W / 2 - m, mx = W / 2;
+    q.lineWidth = W * 0.024; q.beginPath(); q.arc(mx, mx, r - q.lineWidth / 2, 0, 7); q.stroke();
+    q.lineWidth = W * 0.009; q.beginPath(); q.arc(mx, mx, r * 0.7, 0, 7); q.stroke();
+    const boog = (s, rr, boven, px) => {
+      q.font = `900 ${px}px ${F}`; const sp = px * 0.12, w = [...s].map(ch => q.measureText(ch).width + sp), tot = w.reduce((a, b) => a + b, 0) - sp;
+      let a = -tot / 2 / rr;
+      [...s].forEach((ch, i) => { const h = a + (w[i] - sp) / 2 / rr; q.save(); q.translate(mx, mx); q.rotate(boven ? h : -h); q.translate(0, boven ? -rr : rr); q.fillText(ch, 0, 0); q.restore(); a += w[i] / rr; });
+    };
+    const rr = r * 0.85, px = r * 0.2;
+    boog("ONTVANGEN", rr, true, px);
+    boog(NAAM.length > 20 ? NAAM.slice(0, 20) : NAAM, rr, false, Math.min(px * 0.8, px * 15 / Math.max(10, NAAM.length)));
+    [-1, 1].forEach(s => { q.font = `900 ${px * 0.7}px ${F}`; q.fillText("★", mx + s * rr, mx); });
+    const dp = past(DATUM, r * 1.18, r * 0.27); q.font = `900 ${dp}px ${F}`; q.fillText(DATUM, mx, mx + dp * 0.04);
+    q.lineWidth = W * 0.008; [-1, 1].forEach(s => { q.beginPath(); q.moveTo(mx - r * 0.56, mx + s * dp * 0.85); q.lineTo(mx + r * 0.56, mx + s * dp * 0.85); q.stroke(); });
+  } else {
+    q.lineWidth = W * 0.02; q.beginPath(); q.roundRect(m + q.lineWidth / 2, m + q.lineWidth / 2, W - 2 * m - q.lineWidth, H - 2 * m - q.lineWidth, W * 0.02); q.stroke();
+    q.lineWidth = W * 0.006; const i2 = m + W * 0.032; q.beginPath(); q.roundRect(i2, i2, W - 2 * i2, H - 2 * i2, W * 0.01); q.stroke();
+    const bin = W - 2 * i2 - W * 0.06, h2 = H - 2 * i2;
+    let boven, groot, onder;
+    if (soort === "naam") { boven = "ORIGINEEL"; groot = NAAM; onder = `MET DE HAND GEZET · ${NU.getFullYear()}`; }
+    else { const w = P[nummer % P.length] || { titel: "werk" }; boven = `WERK Nº ${String(nummer % P.length + 1).padStart(2, "0")} / ${String(P.length).padStart(2, "0")}`; groot = w.titel.toUpperCase(); onder = "GEZIEN EN GOEDGEKEURD"; }
+    const kp = past(boven, bin, h2 * 0.15), gp = past(groot, bin, h2 * 0.4), op = past(onder, bin, h2 * 0.12);
+    q.font = `900 ${kp}px ${F}`; q.fillText(boven, W / 2, i2 + h2 * 0.17);
+    q.font = `900 ${gp}px ${F}`; q.fillText(groot, W / 2, i2 + h2 * 0.53);
+    q.font = `900 ${op}px ${F}`; q.fillText(onder, W / 2, i2 + h2 * 0.85);
+    q.lineWidth = W * 0.005; [0.29, 0.75].forEach(f => { q.beginPath(); q.moveTo(i2 + W * 0.05, i2 + h2 * f); q.lineTo(W - i2 - W * 0.05, i2 + h2 * f); q.stroke(); });
+  }
+  // het rubberblok zelf: zijn rand drukt mee als je te hard drukt
+  const b = document.createElement("canvas"); b.width = W; b.height = H; const bq = b.getContext("2d"); bq.strokeStyle = "#fff"; bq.lineWidth = W * 0.012;
+  bq.beginPath(); if (rond) bq.arc(W / 2, H / 2, W / 2 - bq.lineWidth, 0, 7); else bq.roundRect(bq.lineWidth, bq.lineWidth, W - 2 * bq.lineWidth, H - 2 * bq.lineWidth, W * 0.03); bq.stroke();
+  // vervaagd: waar de inkt zich ophoopt, aan de randen van elke letter
+  const v = document.createElement("canvas"); v.width = W; v.height = H; const vq = v.getContext("2d"); vq.filter = `blur(${Math.max(1, W * 0.004)}px)`; vq.drawImage(e, 0, 0);
+  return { e, b, v, W, H, rond, soort };
+}
+
+/* ---------- een afdruk ---------- */
+function afdruk(f, kleur, dekking, rand, kant) {
+  const { W, H } = f, d = f.e.getContext("2d").getImageData(0, 0, W, H).data, vb = f.v.getContext("2d").getImageData(0, 0, W, H).data, bb = f.b.getContext("2d").getImageData(0, 0, W, H).data;
+  const uit = new ImageData(W, H), o = uit.data, ox = Math.random() * NS | 0, oy = Math.random() * NS | 0, px = Math.random() * NS | 0, py = Math.random() * NS | 0, k = Math.max(1, W / 700);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, a = d[i + 3] / 255, rb = bb[i + 3] / 255; if (a < 0.01 && rb < 0.01) continue;
+    const n = KORREL[(((y / k + oy) | 0) & 511) * NS + (((x / k + ox) | 0) & 511)], p = DRUK[((y / H * 140 + py) & 511) * NS + ((x / W * 140 + px) & 511)];
+    const lok = dekking * (0.62 + 0.75 * p) + (x / W - 0.5) * kant * 0.5;                    // nooit overal even hard
+    let v = a * klem((lok - n) * 3.4 + 0.5, 0, 1);
+    v += Math.max(0, a - vb[i + 3] / 255) * 0.75 * klem(dekking * 1.5, 0, 1) * (0.5 + n);   // inkt aan de randen
+    v += rb * rand * (0.25 + 0.75 * n) * 0.4;                                                 // het blok raakt het papier
+    v *= 0.72 + 0.28 * VEZEL[(((y + py) | 0) & 511) * NS + (((x * 0.35 + px) | 0) & 511)];     // het papier neemt het niet overal op
+    if (v <= 0.004) continue;
+    o[i] = kleur[0]; o[i + 1] = kleur[1]; o[i + 2] = kleur[2]; o[i + 3] = Math.min(255, v * 238);
+  }
+  const e = document.createElement("canvas"); e.width = W; e.height = H; e.getContext("2d").putImageData(uit, 0, 0);
+  return e;
+}
+
+/* ---------- het vel, het kussen en het blad ---------- */
+let L = null, papier = null, inkt = null, afdrukken = [], soort = 0, kleur = 0, niveau = 0.9;
+function maat() {
+  const W = c.w, H = c.h, d = c.dpr, m = (Kit.tile ? 10 : 18) * d, boven = (Kit.tile ? 10 : 48) * d, onder = (Kit.tile ? 10 : 100) * d, liggend = W > H * 1.05;
+  let vel, kus;
+  if (liggend) {
+    const kw = Math.min(W * 0.17, H * 0.32), bw = W - kw - 3 * m, bh = H - boven - onder;
+    let pw = Math.min(bw, bh * 1.414), ph = pw / 1.414;
+    vel = { x: m + (bw - pw) / 2, y: boven + (bh - ph) / 2, w: pw, h: ph };
+    kus = { w: kw, h: kw * 0.72, x: vel.x + pw + m * 1.4, y: vel.y + ph - kw * 0.72 };
+  } else {
+    const kh = Math.min(H * 0.12, W * 0.28), bh = H - boven - onder - kh - m, bw = W - 2 * m;
+    let ph = Math.min(bh, bw * 1.414), pw = ph / 1.414;
+    vel = { x: (W - pw) / 2, y: boven + (bh - ph) / 2, w: pw, h: ph };
+    kus = { w: kh / 0.72, h: kh, x: vel.x + pw - kh / 0.72, y: vel.y + ph + m };
+  }
+  const fw = Math.round(vel.w * (liggend ? 0.44 : 0.72));
+  L = { vel, kus, fw, d };
+  papierMaken(); vlakken = {}; inktOpnieuw();
+}
+function papierMaken() {
+  const { vel, d } = L, e = document.createElement("canvas"); e.width = Math.ceil(vel.w); e.height = Math.ceil(vel.h); const q = e.getContext("2d");
+  q.fillStyle = "#f2ede2"; q.fillRect(0, 0, e.width, e.height);
+  const im = q.getImageData(0, 0, e.width, e.height), o = im.data;
+  for (let y = 0; y < e.height; y++) for (let x = 0; x < e.width; x++) { const i = (y * e.width + x) * 4, n = VEZEL[(y & 511) * NS + ((x * 0.5 | 0) & 511)] - 0.5, s = n * 14; o[i] += s; o[i + 1] += s; o[i + 2] += s * 1.1; }
+  q.putImageData(im, 0, 0);
+  // een formulier: graag een stempel
+  const u = e.width / 100, F2 = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+  q.fillStyle = "rgba(40, 60, 110, 0.55)"; q.strokeStyle = "rgba(40, 60, 110, 0.28)"; q.lineWidth = Math.max(1, u * 0.12);
+  q.font = `600 ${u * 1.6}px ${F2}`; q.textBaseline = "alphabetic"; q.fillText("FORMULIER 109 — GEZIEN, ONTVANGEN, GOEDGEKEURD", u * 5, u * 6);
+  q.font = `400 ${u * 1.3}px ${F2}`; q.textAlign = "right"; q.fillText(NAAM, e.width - u * 5, u * 6); q.textAlign = "left";
+  q.beginPath(); q.moveTo(u * 5, u * 8); q.lineTo(e.width - u * 5, u * 8); q.stroke();
+  const rijen = Math.floor((e.height - u * 16) / (u * 6));
+  for (let r = 0; r < rijen; r++) { const y = u * 16 + r * u * 6; q.beginPath(); q.moveTo(u * 5, y); q.lineTo(e.width - u * 5, y); q.stroke(); }
+  q.font = `400 ${u * 1.1}px ${F2}`; ["plaats", "datum", "paraaf"].forEach((s, i) => q.fillText(s, u * 5 + i * (e.width - u * 10) / 3, e.height - u * 3.5));
+  papier = e;
+}
+function inktOpnieuw() {
+  const { vel } = L; inkt = document.createElement("canvas"); inkt.width = Math.ceil(vel.w); inkt.height = Math.ceil(vel.h);
+  const q = inkt.getContext("2d"); q.globalCompositeOperation = "multiply";
+  afdrukken.forEach(a => { const s = a.f * vel.w / a.e.width; q.save(); q.translate(a.x * vel.w, a.y * vel.h); q.rotate(a.hoek); q.scale(s, s); q.drawImage(a.e, -a.e.width / 2, -a.e.height / 2); q.restore(); });
+}
+let vlakken = {};
+const huidig = () => { const s = SOORT[soort], sleutel = s + (s === "nummer" ? nummer : ""); if (!vlakken[sleutel]) { if (s === "nummer") Object.keys(vlakken).forEach(k => k.startsWith("nummer") && delete vlakken[k]); vlakken[sleutel] = vlak(s, s === "ontvangen" ? Math.round(L.fw * 0.56) : L.fw); vlakken[sleutel].label = label(vlakken[sleutel]); } return vlakken[sleutel]; };
+// het etiket bovenop het blok laat zien wat eronder zit
+function label(f) { const e = document.createElement("canvas"); e.width = f.W; e.height = f.H; const q = e.getContext("2d"); q.fillStyle = "#e9e1cf"; if (f.rond) { q.beginPath(); q.arc(f.W / 2, f.H / 2, f.W / 2, 0, 7); q.fill(); } else q.fillRect(0, 0, f.W, f.H); q.globalCompositeOperation = "source-atop"; const t = document.createElement("canvas"); t.width = f.W; t.height = f.H; const tq = t.getContext("2d"); tq.drawImage(f.e, 0, 0); tq.globalCompositeOperation = "source-in"; tq.fillStyle = `rgb(${INKT[kleur][1].join()})`; tq.fillRect(0, 0, f.W, f.H); q.drawImage(t, 0, 0); return e; }
+
+/* ---------- geluid, pas na een klik ---------- */
+let ac = null;
+function geluid(soortGeluid, sterk = 1) {
+  if (!ac) return;
+  const n = ac.sampleRate * 0.18, b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0);
+  for (let i = 0; i < n; i++) { const t = i / ac.sampleRate; x[i] = soortGeluid === "tok" ? (Math.random() * 2 - 1) * Math.exp(-t * 60) * 0.6 + Math.sin(t * 2 * Math.PI * 110) * Math.exp(-t * 28) : (Math.random() * 2 - 1) * Math.exp(-t * 14) * 0.5; }
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; f.type = "lowpass"; f.frequency.value = soortGeluid === "tok" ? 1400 : 700; v.gain.value = 0.35 * sterk;
+  s.connect(f).connect(v).connect(ac.destination); s.start();
+}
+addEventListener("pointerdown", () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch {} } }, { passive: true });
+
+/* ---------- drukken ---------- */
+let druk = null, z = 1, vx = 0, hoek = 0, opKussen = false, auto = 0, rust = 0, demo = 0;
+const binnen = (r, x, y) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h;
+function stempel(x, y, duur, bewogen) {
+  const { vel } = L, f = huidig(), kl = INKT[kleur][1];
+  const dek = niveau * (0.38 + 0.7 * glad(0.02, 0.45, duur)), rand = glad(0.6, 1.6, duur) * niveau, kant = (Math.random() - 0.5) * 0.7 + hoek * 2;
+  const leg = (dx, dy, e, dekk) => afdrukken.push({ e, x: (x + dx - vel.x) / vel.w, y: (y + dy - vel.y) / vel.h, hoek: hoek * 0.9 + (Math.random() - 0.5) * 0.05, f: e.width / vel.w, dekk });
+  if (bewogen) { const [bx, by] = bewogen; leg(bx - x, by - y, afdruk(f, kl, dek * 0.5, rand * 0.5, kant), dek * 0.5); }   // dubbel: hij schoof
+  leg(0, 0, afdruk(f, kl, dek, rand, kant), dek);
+  const q = inkt.getContext("2d"); afdrukken.slice(bewogen ? -2 : -1).forEach(a => { const s = a.f * vel.w / a.e.width; q.save(); q.translate(a.x * vel.w, a.y * vel.h); q.rotate(a.hoek); q.scale(s, s); q.drawImage(a.e, -a.e.width / 2, -a.e.height / 2); q.restore(); });
+  niveau = Math.max(0, niveau - (0.13 + 0.12 * glad(0, 1, duur)));
+  geluid("tok", 0.6 + 0.6 * glad(0, 0.5, duur));
+  if (SOORT[soort] === "nummer") nummer++;
+}
+function nieuwVel() { afdrukken = []; inktOpnieuw(); }
+
+Kit.hint("druk om te stempelen — hoe langer, hoe voller — schuif niet, of juist wel — veeg over het kussen voor nieuwe inkt");
+const kSoort = Kit.knop("stempel: naam", b => { soort = (soort + 1) % SOORT.length; b.textContent = "stempel: " + SOORT[soort]; });
+const kKleur = Kit.knop("inkt: rood", b => { kleur = (kleur + 1) % INKT.length; b.textContent = "inkt: " + INKT[kleur][0]; vlakken = {}; niveau = Math.max(niveau, 0.5); });
+Kit.knop("nieuw vel", nieuwVel);
+addEventListener("keydown", e => { if (e.target.closest?.("button")) return; if (e.key === " " || e.key === "Enter") { e.preventDefault(); const p = Kit.pointer; stempel(p.x * c.w, p.y * c.h, 0.3, null); Kit.kick(); } });
+c.onresize = () => maat();
+maat();
+
+/* ---------- tekenen ---------- */
+function tekenKussen(t) {
+  const { kus, d } = L, r = kus.w * 0.06, kl = INKT[kleur][1];
+  g.save(); g.shadowColor = "rgba(0,0,0,0.6)"; g.shadowBlur = 14 * d; g.shadowOffsetY = 5 * d;
+  const mg = g.createLinearGradient(kus.x, kus.y, kus.x + kus.w, kus.y + kus.h); mg.addColorStop(0, "#b9bec4"); mg.addColorStop(0.5, "#7d8389"); mg.addColorStop(1, "#4b5056");
+  g.fillStyle = mg; g.beginPath(); g.roundRect(kus.x, kus.y, kus.w, kus.h, r); g.fill(); g.restore();
+  const i = kus.w * 0.08, fx = kus.x + i, fy = kus.y + i, fw = kus.w - 2 * i, fh = kus.h - 2 * i;
+  const vg = g.createRadialGradient(fx + fw * 0.4, fy + fh * 0.4, 0, fx + fw / 2, fy + fh / 2, fw * 0.7);
+  const nat = 0.35 + 0.25 * niveau;
+  vg.addColorStop(0, `rgb(${kl.map(v => v * nat + 8).join()})`); vg.addColorStop(1, `rgb(${kl.map(v => v * 0.28 + 4).join()})`);
+  g.fillStyle = vg; g.beginPath(); g.roundRect(fx, fy, fw, fh, r * 0.5); g.fill();
+  g.strokeStyle = opKussen ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.5)"; g.lineWidth = d; g.stroke();
+  g.fillStyle = "rgba(255,255,255,0.12)"; g.beginPath(); g.ellipse(fx + fw * 0.35, fy + fh * 0.3, fw * 0.25, fh * 0.12, -0.2, 0, 7); g.fill();
+  g.fillStyle = "rgba(200,200,200,0.55)"; g.font = `600 ${Math.max(7 * d, kus.w * 0.055)}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textAlign = "center"; g.fillText("STEMPELKUSSEN · " + INKT[kleur][0].toUpperCase(), kus.x + kus.w / 2, kus.y + kus.h + kus.w * 0.09);
+}
+function tekenStempel(x, y) {
+  const f = huidig(), { d } = L, w = f.W, h = f.H, til = z * w * 0.07, dik = w * 0.06, kl = INKT[kleur][1];
+  g.save(); g.translate(x, y); g.rotate(hoek);
+  // schaduw op het papier
+  g.save(); g.fillStyle = `rgba(0,0,0,${0.18 + 0.25 * (1 - z)})`; g.filter = `blur(${(4 + z * 18) * d}px)`; g.beginPath();
+  if (f.rond) g.arc(til * 0.5, til * 0.8, w / 2, 0, 7); else g.rect(-w / 2 + til * 0.5, -h / 2 + til * 0.8, w, h); g.fill(); g.restore();
+  g.translate(0, -til);
+  // rubber, hout, etiket, handvat
+  const blok = (yy, kleurB) => { g.fillStyle = kleurB; g.beginPath(); if (f.rond) g.ellipse(0, yy, w / 2 * 1.03, h / 2 * 1.03, 0, 0, 7); else g.roundRect(-w / 2 * 1.03, -h / 2 * 1.03 + yy, w * 1.03, h * 1.03, w * 0.02); g.fill(); };
+  blok(dik * 0.25, `rgb(${kl.map(v => v * 0.45 + 18).join()})`);
+  const hg = g.createLinearGradient(0, -h / 2, 0, h / 2 + dik); hg.addColorStop(0, "#9a6234"); hg.addColorStop(1, "#5b3418");
+  for (let k = 0; k < 6; k++) blok(-k * dik / 6, hg);
+  g.fillStyle = "#b67b45"; g.beginPath(); if (f.rond) g.ellipse(0, -dik, w / 2 * 1.03, h / 2 * 1.03, 0, 0, 7); else g.roundRect(-w / 2 * 1.03, -h / 2 * 1.03 - dik, w * 1.03, h * 1.03, w * 0.02); g.fill();
+  g.globalAlpha = 0.9; g.drawImage(f.label, -w * 0.42, -h * 0.42 - dik, w * 0.84, h * 0.84); g.globalAlpha = 1;
+  const hr = Math.min(w, h) * 0.17, hh = Math.min(w, h) * 0.55;
+  const ng = g.createLinearGradient(-hr * 0.5, 0, hr * 0.5, 0); ng.addColorStop(0, "#3c2412"); ng.addColorStop(0.45, "#7a4a24"); ng.addColorStop(1, "#2a180b");
+  g.fillStyle = ng; g.beginPath(); g.roundRect(-hr * 0.45, -dik - hh, hr * 0.9, hh, hr * 0.2); g.fill();
+  const kg = g.createRadialGradient(-hr * 0.35, -dik - hh - hr * 0.4, hr * 0.1, 0, -dik - hh, hr * 1.1); kg.addColorStop(0, "#c08a55"); kg.addColorStop(0.5, "#6e3f1c"); kg.addColorStop(1, "#24140a");
+  g.fillStyle = kg; g.beginPath(); g.ellipse(0, -dik - hh, hr, hr * 0.9, 0, 0, 7); g.fill();
+  g.restore();
+}
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, { vel, kus, d } = L, x = p.x * c.w, y = p.y * c.h;
+  rust = p.real ? 0 : rust + dt;
+  const zelf = Kit.tile || rust > 12;
+  // muisbeweging laat het blok een beetje kantelen
+  vx += ((p.dx * c.w / dt / d || 0) - vx) * Math.min(1, dt * 8); hoek += (klem(vx * 0.00035, -0.22, 0.22) * (Kit.calm ? 0 : 1) * (druk ? 0.2 : 1) - hoek) * Math.min(1, dt * 6);
+  opKussen = binnen(kus, x, y);
+  const neer = p.down || (zelf && demo > 0);
+  if (neer && !druk) druk = { t: 0, x, y, kussen: opKussen };
+  if (druk) { druk.t += dt; if (druk.kussen || opKussen) { niveau = Math.min(1, niveau + dt * 1.6); if (druk.t < dt * 1.5) geluid("zacht"); } }
+  if (!neer && druk) {
+    if (!druk.kussen && binnen(vel, x, y)) { const bewogen = Math.hypot(x - druk.x, y - druk.y) > 3 * d ? [druk.x, druk.y] : null; stempel(x, y, druk.t, bewogen); }
+    druk = null;
+  }
+  z += ((druk ? 0 : 1) - z) * Math.min(1, dt * (druk ? 26 : 9));
+  // vanzelf: een paar afdrukken, af en toe inkt
+  if (zelf && !Kit.calm) { auto -= dt; demo -= dt; if (auto < 0 && !druk) { auto = Kit.tile ? 1.1 : 1.8; if (afdrukken.length > (Kit.tile ? 12 : 22)) nieuwVel(); if (niveau < 0.35) niveau = 1; if (Math.random() < 0.25) { soort = (soort + 1) % SOORT.length; kSoort.textContent = "stempel: " + SOORT[soort]; } demo = 0.15 + Math.random() * 0.45; } }
+
+  g.fillStyle = "#121110"; g.fillRect(0, 0, c.w, c.h);
+  g.save(); g.shadowColor = "rgba(0,0,0,0.7)"; g.shadowBlur = 24 * d; g.shadowOffsetY = 8 * d; g.drawImage(papier, vel.x, vel.y); g.restore();
+  g.save(); g.globalCompositeOperation = "multiply"; g.drawImage(inkt, vel.x, vel.y); g.restore();
+  tekenKussen(t);
+  if (p.real || zelf || Kit.tile) tekenStempel(x, y);
+  stand.textContent = `${SOORT[soort]}${SOORT[soort] === "nummer" ? " · nº " + String(nummer % P.length + 1).padStart(2, "0") : ""} · ${INKT[kleur][0]}\ninkt ${"▮".repeat(Math.round(niveau * 6))}${"▯".repeat(6 - Math.round(niveau * 6))}${niveau < 0.15 ? "  op: veeg over het kussen" : ""}`;
+});
+</script>
+</body>
+</html>

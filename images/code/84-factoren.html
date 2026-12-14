@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>factoren</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+<style>
+  body { color: #e8e6e1; }
+  #balk { position: fixed; z-index: 4; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 1px; background: #000; padding: 0 0 1px; }
+  #balk button { font: inherit; letter-spacing: inherit; color: #9a9a9a; background: #0d0d0d; border: 0; padding: 10px 12px 9px; cursor: pointer; flex: 1 1 auto; text-align: left; white-space: nowrap; }
+  #balk button:hover { color: #fff; background: #1c1c1c; }
+  #balk button[aria-pressed="true"] { color: #000; background: #f2f0eb; }
+  #balk button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  #balk i { font-style: normal; opacity: 0.6; margin-left: 6px; }
+  #raster { position: fixed; left: 0; right: 0; bottom: 0; overflow: hidden; }
+  .t { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-color: #111; cursor: zoom-in;
+    transition: transform 1.1s cubic-bezier(.65, 0, .25, 1); will-change: transform; }
+  .t:hover, .t:focus-visible { outline: 1px solid #fff; outline-offset: -1px; z-index: 2; }
+  #label { position: fixed; z-index: 5; pointer-events: none; background: #000; color: #fff; padding: 3px 7px; white-space: nowrap; font-variant-numeric: tabular-nums; display: none; }
+  #groot { position: fixed; inset: 0; z-index: 8; background: rgba(0, 0, 0, 0.94); display: none; place-items: center; cursor: zoom-out; padding: 24px; box-sizing: border-box; }
+  #groot.open { display: grid; }
+  #groot figure { margin: 0; display: flex; gap: 28px; align-items: end; max-width: 100%; max-height: 100%; }
+  #groot img { max-width: min(62vw, 900px); max-height: calc(100vh - 48px); object-fit: contain; background: #111; display: block; }
+  #groot figcaption { width: 230px; flex: none; }
+  #groot figcaption p { margin: 0 0 14px; color: #8a8a8a; word-break: break-word; }
+  .rij { display: grid; grid-template-columns: 1fr 38px; gap: 2px 8px; align-items: center; margin-bottom: 7px; }
+  .rij span:first-child { grid-column: 1 / -1; color: #bdbdbd; }
+  .rij b { display: block; height: 7px; background: #2a2a2a; position: relative; }
+  .rij b::after { content: ""; position: absolute; inset: 0; background: #f2f0eb; transform-origin: 0 0; transform: scaleX(var(--v)); }
+  .rij em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 700px), (orientation: portrait) {
+    #groot figure { flex-direction: column; align-items: stretch; }
+    #groot img { max-width: 100%; max-height: 52vh; }
+    #groot figcaption { width: auto; }
+    #balk button { padding: 9px 8px 8px; font-size: 10px; }
+  }
+  .hint { top: auto; bottom: 16px; }
+  html.tegel #balk { pointer-events: none; }
+  html.tegel #balk button { display: none; }
+  html.tegel #balk button[aria-pressed="true"] { display: block; flex: 0 0 auto; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<div id="balk" role="toolbar" aria-label="sorteer het archief"></div>
+<div id="raster"></div>
+<div id="label"></div>
+<div id="groot" role="dialog" aria-modal="true" aria-label="beeld"><figure><img alt=""><figcaption></figcaption></figure></div>
+<script>
+// Het hele archief, gesorteerd op factoren die je browser echt uit de pixels meet: hoe grijs, hoe dierlijk, hoe scherm, hoe leeg, hoe glanzend, hoe chaotisch.
+// De percentages kloppen, de namen zijn een grap. Sorteren is altijd allebei: een grap en een oordeel. Wie bovenaan staat wordt groot.
+const A = window.ATLAS || { n: 389, cols: 20, bron: [] }, N = A.n, balk = document.getElementById("balk"), raster = document.getElementById("raster"), label = document.getElementById("label"), groot = document.getElementById("groot");
+const FACTOREN = [
+  ["grijze-massa-factor", "hoeveel er grijs is, zonder kleur"],
+  ["dier-factor", "huid, vacht, vlees: warme bruine en roze tinten"],
+  ["scherm-factor", "koel blauw licht en harde contrasten"],
+  ["leegte-factor", "wit, vlak, niets"],
+  ["glans-factor", "kleine felle lichtjes: glas, metaal, nat"],
+  ["chaos-factor", "hoeveel randen er per vierkante centimeter zijn"]
+];
+const F = FACTOREN.length, waarde = FACTOREN.map(() => new Float32Array(N));
+let klaar = false, actief = 0, omgekeerd = false, tegels = [], cel = 20, gemeten = false, laatst = 0, plek = [];
+
+/* ---------- meten: elk beeld uit de atlas op 32 x 32 pixels ---------- */
+function meet(img) {
+  const Z = 32, S = img.width / A.cols, k = document.createElement("canvas");
+  k.width = k.height = A.cols * Z;
+  const g = k.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0, k.width, k.height);
+  let d;
+  try { d = g.getImageData(0, 0, k.width, k.height).data; } catch { return false; } // direct uit de map geopend: niet te meten
+  const W = k.width, L = new Float32Array(Z * Z);
+  for (let b = 0; b < N; b++) {
+    const ox = (b % A.cols) * Z, oy = Math.floor(b / A.cols) * Z;
+    let grijs = 0, dier = 0, blauw = 0, leeg = 0, glans = 0, rand = 0, som = 0, som2 = 0;
+    for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) {
+      const i = ((oy + y) * W + ox + x) * 4, r = d[i] / 255, gg = d[i + 1] / 255, bl = d[i + 2] / 255;
+      const mx = Math.max(r, gg, bl), mn = Math.min(r, gg, bl), ch = mx - mn, l = 0.299 * r + 0.587 * gg + 0.114 * bl;
+      L[y * Z + x] = l; som += l; som2 += l * l;
+      let h = 0; if (ch > 1e-4) { h = mx === r ? ((gg - bl) / ch + 6) % 6 : mx === gg ? (bl - r) / ch + 2 : (r - gg) / ch + 4; h *= 60; }
+      const s = mx > 0 ? ch / mx : 0;
+      if (ch < 0.09 && l > 0.12 && l < 0.88) grijs++;
+      if ((h < 42 || h > 340) && s > 0.12 && s < 0.75 && l > 0.15 && l < 0.85) dier++;
+      if (h > 175 && h < 255 && s > 0.2 && l > 0.15) blauw++;
+      if (l > 0.9 && ch < 0.08) leeg++;
+    }
+    for (let y = 1; y < Z - 1; y++) for (let x = 1; x < Z - 1; x++) {
+      const l = L[y * Z + x], om = (L[y * Z + x - 1] + L[y * Z + x + 1] + L[(y - 1) * Z + x] + L[(y + 1) * Z + x]) / 4;
+      if (l > 0.82 && l - om > 0.1) glans++;
+      if (Math.hypot(L[y * Z + x + 1] - L[y * Z + x - 1], L[(y + 1) * Z + x] - L[(y - 1) * Z + x]) > 0.16) rand++;
+    }
+    const n = Z * Z, m = som / n, sd = Math.sqrt(Math.max(0, som2 / n - m * m));
+    const ruw = [grijs / n, dier / n, blauw / n * 0.65 + Math.min(1, sd * 2.6) * 0.35 * (blauw > n * 0.05 ? 1 : 0.4), leeg / n, glans / ((Z - 2) * (Z - 2)), rand / ((Z - 2) * (Z - 2))];
+    ruw.forEach((v, f) => (waarde[f][b] = v));
+  }
+  // als percentage: het archief zelf is de maatstaf (het hoogste is honderd, op een paar uitschieters na)
+  waarde.forEach(w => { const s = [...w].sort((a, b) => a - b), top = s[Math.floor(N * 0.985)] || 1; for (let i = 0; i < N; i++) w[i] = Math.min(1, w[i] / top); });
+  return true;
+}
+function nep() { // zonder metingen: dan maar vast (en dat zeggen we niet)
+  waarde.forEach((w, f) => { for (let i = 0; i < N; i++) { const x = Math.sin(i * 12.9898 + f * 78.233) * 43758.5453; w[i] = x - Math.floor(x); } });
+}
+
+/* ---------- tegels ---------- */
+const kol = A.cols, rij = Math.ceil(Math.max(N, 1) / kol), pct = v => Math.round(v * 100) + "%";
+const pad = p => p.split("/").map(encodeURIComponent).join("/");
+for (let i = 0; i < N; i++) {
+  const d = document.createElement("div");
+  d.className = "t";
+  d.tabIndex = Kit.tile ? -1 : 0;
+  d.style.backgroundImage = `url(assets/${Kit.atlasBeeld})`;
+  d.style.backgroundSize = `${kol * 100}% ${kol * 100}%`;
+  d.style.backgroundPosition = `${(i % kol) / (kol - 1) * 100}% ${Math.floor(i / kol) / (kol - 1) * 100}%`;
+  d.dataset.i = i;
+  d.setAttribute("role", "button");
+  raster.appendChild(d);
+  tegels.push(d);
+}
+
+// in volgorde neerleggen, eerst de grote: wie het meest heeft wordt 4 x 4, de volgende 2 x 2, de rest 1 x 1
+function leg(volgorde, direct) {
+  const top = raster.getBoundingClientRect(), W = top.width, H = top.height;
+  const n4 = Math.max(1, Math.round(N * 0.008)), n2 = Math.round(N * 0.045), cellen = n4 * 16 + n2 * 4 + (N - n4 - n2);
+  let K = Math.max(6, Math.round(Math.sqrt(cellen * W / H)));
+  const C = Math.ceil(cellen / K) + 3, bezet = new Uint8Array(K * (C + 8));
+  cel = W / K;
+  const vrij = (x, y, s) => { if (x + s > K) return false; for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (bezet[(y + j) * K + x + i]) return false; return true; };
+  let maxY = 0;
+  volgorde.forEach((b, r) => {
+    const s = r < n4 ? 4 : r < n4 + n2 ? 2 : 1;
+    let x = 0, y = 0;
+    zoek: for (y = 0; y < C + 8 - s; y++) for (x = 0; x <= K - s; x++) if (vrij(x, y, s)) break zoek;
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) bezet[(y + j) * K + x + i] = 1;
+    maxY = Math.max(maxY, y + s);
+    plek[b] = { x, y, s, r };
+  });
+  // past het niet precies, dan rekken we de cellen een beetje in de hoogte (nooit meer dan tien procent)
+  const ch = Math.min(cel * 1.1, H / maxY);
+  volgorde.forEach((b, r) => {
+    const p = plek[b], d = tegels[b];
+    d.style.width = d.style.height = "100px";
+    d.style.transitionDelay = direct || Kit.calm ? "0s" : (r / N * 0.5).toFixed(3) + "s";
+    d.style.transitionDuration = direct || Kit.calm ? "0s" : "";
+    d.style.transform = `translate(${(p.x * cel).toFixed(2)}px, ${(p.y * ch).toFixed(2)}px) scale(${(p.s * cel / 100 + 0.004).toFixed(4)}, ${(p.s * ch / 100 + 0.004).toFixed(4)})`;
+    d.setAttribute("aria-label", `beeld ${b + 1}: ${FACTOREN[actief][0]} ${pct(waarde[actief][b])}`);
+  });
+}
+function sorteer(direct) {
+  const w = waarde[actief], v = [...Array(N).keys()].sort((a, b) => omgekeerd ? w[a] - w[b] : w[b] - w[a]);
+  leg(v, direct);
+  [...balk.children].forEach((k, f) => { k.setAttribute("aria-pressed", f === actief); k.querySelector("i").textContent = f === actief ? (omgekeerd ? "↑ minst" : "↓ meest") : ""; });
+}
+function kies(f) { if (f === actief) omgekeerd = !omgekeerd; else { actief = f; omgekeerd = false; } laatst = performance.now(); sorteer(); }
+
+FACTOREN.forEach(([naam, uitleg], f) => {
+  const k = document.createElement("button");
+  k.innerHTML = "<span></span><i></i>";
+  k.firstChild.textContent = naam;
+  k.title = uitleg;
+  k.onclick = () => kies(f);
+  balk.appendChild(k);
+});
+function maat() { raster.style.top = balk.getBoundingClientRect().height + "px"; }
+maat();
+
+/* ---------- wijzen en openen ---------- */
+let wijs = -1;
+raster.addEventListener("pointerover", e => {
+  const d = e.target.closest(".t"); if (!d || Kit.tile || Kit.touch) return;
+  wijs = +d.dataset.i; label.textContent = `${FACTOREN[actief][0]} ${pct(waarde[actief][wijs])}`; label.style.display = "block";
+});
+raster.addEventListener("pointerout", e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(".t")) label.style.display = "none"; });
+addEventListener("pointermove", e => {
+  if (label.style.display !== "block") return;
+  const w = label.offsetWidth, x = e.clientX + 14 + w > innerWidth ? e.clientX - 10 - w : e.clientX + 14;
+  label.style.transform = `translate(${x}px, ${Math.min(innerHeight - 26, e.clientY + 16)}px)`;
+});
+function open(b) {
+  if (Kit.tile) return;
+  const img = groot.querySelector("img"), cap = groot.querySelector("figcaption"), bron = A.bron && A.bron[b];
+  img.src = bron ? pad(bron) : "";
+  if (!bron) { img.style.backgroundImage = tegels[b].style.backgroundImage; }
+  const naam = bron ? decodeURIComponent(bron.split("/").pop()) : "beeld " + (b + 1), map = bron ? bron.split("/").slice(-2, -1)[0] : "";
+  img.alt = naam;
+  cap.innerHTML = "<p></p>";
+  cap.firstChild.textContent = `${naam}${map ? " — uit " + map : ""}`;
+  FACTOREN.forEach(([f], i) => {
+    const r = document.createElement("div"); r.className = "rij";
+    r.innerHTML = `<span></span><b style="--v:${waarde[i][b].toFixed(3)}"></b><em>${pct(waarde[i][b])}</em>`;
+    r.firstChild.textContent = f; if (i === actief) r.firstChild.style.color = "#fff";
+    cap.appendChild(r);
+  });
+  groot.classList.add("open"); label.style.display = "none";
+}
+raster.addEventListener("click", e => { const d = e.target.closest(".t"); if (d) open(+d.dataset.i); });
+raster.addEventListener("keydown", e => { const d = e.target.closest(".t"); if (d && (e.key === "Enter" || e.key === " ")) { open(+d.dataset.i); e.preventDefault(); } });
+groot.onclick = () => groot.classList.remove("open");
+addEventListener("keydown", e => { if (e.key === "Escape") groot.classList.remove("open"); });
+addEventListener("resize", () => { maat(); sorteer(true); });
+
+/* ---------- begin: eerst in archiefvolgorde, dan het oordeel ---------- */
+if (!Kit.tile) Kit.hint("kies een factor — nog een keer klikken draait hem om — klik een beeld voor zijn profiel");
+leg([...Array(N).keys()], true);
+Kit.image(Kit.atlasBeeld).then(img => {
+  gemeten = img.width > 2 && meet(img);
+  if (!gemeten) nep();
+  setTimeout(() => { sorteer(); klaar = true; laatst = performance.now(); }, Kit.tile ? 300 : 700);
+});
+// als tegel (of als niemand iets doet) oordeelt hij zelf, de ene factor na de andere
+Kit.loop(() => {
+  const nu = performance.now(), wacht = Kit.tile ? 3800 : 14000;
+  if (klaar && !groot.classList.contains("open") && !Kit.calm && nu - laatst > wacht) {
+    laatst = nu; actief = (actief + 1) % F; omgekeerd = false; sorteer();
+  }
+});
+laatst = performance.now();
+</script>
+</body>
+</html>

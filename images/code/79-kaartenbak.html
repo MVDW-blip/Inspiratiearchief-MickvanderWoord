@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kaartenbak</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  body { cursor: grab; } body.sleept { cursor: grabbing; }
+  .scene { position: fixed; inset: 0; perspective: 1150px; overflow: hidden; }
+  .trommel { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; } /* alleen de kaarten zijn aan te raken */
+  .stang, .poot, .voet { pointer-events: none; }
+  .kaart { position: absolute; transform-style: preserve-3d; transform-origin: 50% 100%; will-change: transform; pointer-events: auto; }
+  .kaart > .voor, .kaart > .achter { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 0.35em; }
+  .kaart > .achter { transform: rotateX(180deg); }
+  .voor, .achter { background: #f3efe4; color: #1b1b1b; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+  /* gelinieerd als een echte systeemkaart: blauwe lijnen, één rode onder de kop */
+  .voor::before, .achter::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(transparent calc(var(--kop) - 2px), #e0574f calc(var(--kop) - 2px) var(--kop), transparent var(--kop)),
+      repeating-linear-gradient(transparent 0 calc(var(--r) - 1px), rgba(70, 120, 200, 0.28) calc(var(--r) - 1px) var(--r)) 0 var(--kop) / 100% 100% no-repeat; }
+  .tab { position: absolute; left: var(--tx); width: 19%; height: var(--th); display: flex; align-items: center; justify-content: center;
+    background: var(--tk); border-radius: 0.35em 0.35em 0 0; font: 700 0.62em/1 "Courier New", Courier, monospace; letter-spacing: 0.04em; color: #1b1b1b; white-space: nowrap; }
+  .voor > .tab { top: calc(-1 * var(--th) + 1px); }
+  .achter > .tab { bottom: calc(-1 * var(--th) + 1px); border-radius: 0 0 0.35em 0.35em; transform: scaleY(-1); }
+  .achter > .tab span { transform: scaleY(-1); }
+  /* de gaatjes waar de stang doorheen gaat */
+  .gat { position: absolute; bottom: 4%; width: 7%; height: 9%; border-radius: 1em; background: #111; }
+  .schaduw { position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: var(--sch, 0); pointer-events: none; z-index: 3; }
+  .kort, .lang { position: absolute; inset: 0; padding: calc(var(--kop) * 0.2) 4.5% 0; box-sizing: border-box; transition: opacity 0.25s; }
+  .kort { display: grid; grid-template-columns: 46% 1fr; column-gap: 5%; grid-template-rows: var(--kop) 1fr; }
+  .kort header, .lang header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 0.8em; height: calc(var(--kop) * 0.8); overflow: hidden;
+    font: 400 0.7em/1 "Courier New", Courier, monospace; letter-spacing: 0.06em; text-transform: uppercase; color: #555; padding-top: calc(var(--kop) * 0.32); box-sizing: border-box; }
+  .kort figure { margin: 2% 0 0; height: 72%; transform: rotate(-1.6deg); background: #ddd; box-shadow: 0 0.15em 0.5em rgba(0, 0, 0, 0.25); position: relative; }
+  .kort figure::after { content: ""; position: absolute; left: 32%; top: -0.45em; width: 36%; height: 0.9em; background: rgba(255, 246, 200, 0.75); transform: rotate(2deg); }
+  .kort img, .kort video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .kort .rechts { display: flex; flex-direction: column; min-height: 0; padding-bottom: 14%; }
+  .kort b { font: 800 3.9em/0.9 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.05em; color: #d23a2f; margin-top: 0.05em; }
+  .kort b small { font-size: 0.32em; letter-spacing: 0; margin-left: 0.15em; }
+  .kort p { margin: 0.5em 0 0; font: 400 0.74em/var(--rl) "Courier New", Courier, monospace; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+  .kort .tel { margin-top: auto; font: 400 0.6em/1 "Courier New", Courier, monospace; color: #666; }
+  .lang { opacity: 0; pointer-events: none; display: flex; flex-direction: column; padding-bottom: 14%; } /* onderin zitten de gaatjes voor de stang */
+  .uit .lang { opacity: 1; pointer-events: auto; } .uit .kort { opacity: 0; }
+  .lang header b { font: 800 1.9em/1 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #d23a2f; text-transform: none; letter-spacing: -0.03em; }
+  .lang header a { margin-left: auto; color: #1b1b1b; text-underline-offset: 0.2em; cursor: pointer; }
+  .strook { display: flex; gap: 0.4em; height: 46%; overflow-x: auto; overflow-y: hidden; margin-top: 0.5em; touch-action: pan-x; scrollbar-width: thin; flex: none; }
+  .strook img, .strook video { height: 100%; width: auto; flex: none; display: block; background: #ddd; }
+  .lees { flex: 1; overflow-y: auto; margin-top: 0.6em; font: 400 0.7em/var(--rl) "Courier New", Courier, monospace; touch-action: pan-y; padding-right: 0.5em; }
+  .lees p { margin: 0 0 var(--rl); white-space: pre-line; }
+  .stang { position: absolute; height: 10px; border-radius: 6px; background: linear-gradient(#cfcfcf, #6a6a6a 60%, #2a2a2a); transform: translateY(-5px); }
+  .poot { position: absolute; width: 14px; border-radius: 4px 4px 0 0; background: linear-gradient(90deg, #2a2a2a, #555 50%, #1a1a1a); }
+  .voet { position: absolute; height: 18px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.10), transparent); }
+  .register { position: fixed; left: 16px; right: 16px; bottom: 14px; display: flex; justify-content: space-between; z-index: 6; }
+  .register button { font: 400 10px/1 "Courier New", Courier, monospace; color: #777; background: none; border: 0; padding: 8px 2px; cursor: pointer; min-width: 0; flex: 1; }
+  .register button:hover { color: #fff; } .register button.nu { color: #000; background: #f3efe4; }
+  .register button:focus-visible { outline: 1px solid #fff; }
+  html.tegel .register { display: none; }
+  .knoppen { bottom: 52px; }
+  .alleen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<div class="scene"><div class="trommel"></div></div>
+<nav class="register" aria-label="dagen"></nav>
+<p class="alleen" aria-live="polite"></p>
+<script>
+// Een kaartenbak met de 24 days challenge: elke dag één systeemkaart, met een tabje, een geplakte foto en de vraag van die dag.
+// Duimen door een archief zoals het hoort: de kaarten vallen met een tikje om. Trek er een uit en hij laat alles zien. De kaarten komen live uit data.js.
+const STIL = /\.(jpe?g|png|webp|gif)$/i, FILM = /\.(mp4|webm|mov)$/i, pad = (map, f) => "../../" + (map + "/" + f).split("/").map(encodeURIComponent).join("/");
+const TABKLEUR = ["#f2cf5b", "#9fd3d6", "#f3a59d", "#bfe07f"];
+let dagen = (window.COLLECTIONS || []).filter(c => c.page === "24days" && /^\s*dag\s*\d/i.test(c.title) && (c.images || []).length)
+  .map(c => ({ titel: c.title.replace(/\s+/g, " ").trim(), nr: parseInt(c.title.match(/\d+/)[0], 10), bij: (c.title.match(/t\/m\s*(\d+)/) || [])[1],
+    stil: c.images.filter(f => STIL.test(f)).map(f => pad(c.folder, f)), films: c.images.filter(f => FILM.test(f)).map(f => pad(c.folder, f)),
+    tekst: [c.question, c.text].filter(Boolean).map(s => s.trim()), link: `../../${c.page}.html#${c.slug}` }))
+  .filter(d => d.stil.length || d.films.length).sort((a, b) => a.nr - b.nr);
+if (dagen.length < 4) dagen = Array.from({ length: 12 }, (_, i) => ({ titel: "dag " + (i + 1), nr: i + 1, stil: [], films: [], tekst: [], link: "#" }));
+const N = dagen.length, mod = i => ((i % N) + N) % N, rond = d => d - N * Math.round(d / N);
+
+/* ---------- de kaarten ---------- */
+const trommel = document.querySelector(".trommel"), reg = document.querySelector(".register"), zeg = document.querySelector(".alleen");
+const media = (src, film) => { const e = document.createElement(film ? "video" : "img"); if (film) { e.muted = true; e.loop = true; e.playsInline = true; e.preload = "metadata"; e.src = src + "#t=0.4"; } else { e.alt = ""; e.decoding = "async"; e.src = src; } e.draggable = false; return e; };
+const kaarten = dagen.map((d, i) => {
+  const el = document.createElement("div"), tab = `<div class="tab"><span>${d.titel}</span></div>`;
+  el.className = "kaart";
+  el.style.setProperty("--tx", 3 + (i % 5) * 19 + "%");
+  el.style.setProperty("--tk", TABKLEUR[Math.floor(i / 7) % TABKLEUR.length]);
+  const tel = [d.stil.length && `${d.stil.length} ${d.stil.length === 1 ? "beeld" : "beelden"}`, d.films.length && `${d.films.length} ${d.films.length === 1 ? "film" : "films"}`].filter(Boolean).join(" · ");
+  el.innerHTML = `<div class="voor">${tab}<div class="kort"><header><span>24 days challenge</span><span>nr. ${String(i + 1).padStart(3, "0")}</span></header><figure></figure>
+    <div class="rechts"><b>${d.nr}${d.bij ? `<small>–${d.bij}</small>` : ""}</b><p></p><span class="tel">${tel}</span></div></div>
+    <div class="lang"><header><b>${d.titel}</b><span>${tel}</span><a target="_top">bekijk ↗</a></header><div class="strook"></div><div class="lees"></div></div>
+    <i class="gat" style="left:22%"></i><i class="gat" style="right:22%"></i><i class="schaduw"></i></div>
+    <div class="achter">${tab}<i class="gat" style="left:22%;top:4%;bottom:auto"></i><i class="gat" style="right:22%;top:4%;bottom:auto"></i><i class="schaduw"></i></div>`;
+  const eerste = d.stil[0] || d.films[0];
+  if (eerste) el.querySelector("figure").appendChild(media(eerste, !d.stil.length));
+  el.querySelector(".kort p").textContent = (d.tekst[0] || "").split("\n")[0];
+  const a = el.querySelector(".lang a"); a.href = d.link;
+  const lees = el.querySelector(".lees");
+  (d.tekst.length ? d.tekst : ["Geen tekst bij deze dag: alleen beelden."]).forEach(t => { const p = document.createElement("p"); p.textContent = t; lees.appendChild(p); });
+  trommel.appendChild(el);
+  const b = document.createElement("button"); b.textContent = d.nr + (d.bij ? "+" : ""); b.setAttribute("aria-label", d.titel); b.onclick = () => { wek(); naar(i); }; reg.appendChild(b);
+  return { el, d, i, b, voor: el.querySelector(".voor"), schaduw: [...el.querySelectorAll(".schaduw")], strook: el.querySelector(".strook"), gevuld: false, a: 0 };
+});
+function vul(k) { // de hele dag pas laden als je de kaart eruit trekt
+  if (k.gevuld) return; k.gevuld = true;
+  k.d.stil.forEach(s => k.strook.appendChild(media(s)));
+  k.d.films.forEach(s => k.strook.appendChild(media(s, true)));
+}
+
+/* ---------- maten ---------- */
+let M = {};
+const PERS = 1150;
+const stang = Object.assign(document.createElement("div"), { className: "stang" }), poten = [0, 1].map(() => Object.assign(document.createElement("div"), { className: "poot" })), voet = Object.assign(document.createElement("div"), { className: "voet" });
+trommel.prepend(voet, ...poten, stang);
+function meet() {
+  const W = innerWidth, H = innerHeight, staand = H > W * 1.1;
+  const Hd = Math.min(H * (Kit.tile ? 0.4 : 0.41), W * (staand ? 0.8 : 0.78) * 0.6), Wd = Hd / 0.6; // in de trommel
+  const Wo = Math.min(W * 0.94, H * 0.68 / 0.6, 1000), Ho = Wo * 0.6;                                 // uitgetrokken
+  const rod = H * (Kit.tile ? 0.62 : staand ? 0.5 : 0.52);
+  // uitgetrokken komt hij vóór het pakketje omgevallen kaarten (Z dichterbij); schaal en plek gecorrigeerd voor het perspectief
+  const oy = rod - Hd * 1.25, Z = Hd * 1.2, k = PERS / (PERS - Z), Yt = H * 0.5 + Ho / 2;
+  M = { W, H, Hd, Wd, Wo, Ho, rod, Z, sc: Wd / Wo, uitSc: 1 / k, ty: oy + (Yt - oy) / k - rod };
+  Object.assign(document.querySelector(".scene").style, { perspectiveOrigin: `50% ${oy}px`, perspective: PERS + "px" });
+  kaarten.forEach(k => Object.assign(k.el.style, { width: Wo + "px", height: Ho + "px", left: W / 2 - Wo / 2 + "px", top: rod - Ho + "px", fontSize: Ho / 21 + "px" }));
+  kaarten.forEach(k => { k.el.style.setProperty("--kop", Ho * 0.17 + "px"); k.el.style.setProperty("--r", Ho * 0.083 + "px"); k.el.style.setProperty("--rl", Ho * 0.083 + "px"); k.el.style.setProperty("--th", Ho * 0.11 + "px"); });
+  Object.assign(stang.style, { left: W / 2 - Wd * 0.62 + "px", width: Wd * 1.24 + "px", top: rod + "px" });
+  poten.forEach((p, j) => Object.assign(p.style, { left: W / 2 + (j ? 1 : -1) * Wd * 0.6 - 7 + "px", top: rod + "px", height: Hd * 0.42 + "px" }));
+  Object.assign(voet.style, { left: W / 2 - Wd * 0.8 + "px", width: Wd * 1.6 + "px", top: rod + Hd * 0.42 - 9 + "px" });
+}
+addEventListener("resize", () => { meet(); Kit.kick(); });
+meet();
+
+/* ---------- de hoek van elke kaart ---------- */
+// achter de open kaart leunen de anderen dicht op elkaar naar achteren (de tabjes steken erboven uit), ervoor zijn ze omgevallen
+const glad = x => (x = Math.max(0, Math.min(1, x)), x * x * (3 - 2 * x)), HALF = N / 2 - 1;
+function hoek(d) {
+  if (d >= 0) return d < 1 ? 3 + 9 * glad(d) : 12 + 168 * Math.pow((d - 1) / HALF, 1.55);
+  d = -d; return d < 1 ? 3 - 79 * glad(d) : -76 - 30 * Math.pow((d - 1) / HALF, 0.8); // voor: een dicht pakketje omgevallen kaarten
+}
+
+/* ---------- geluid: een tikje per kaart (pas na je eerste klik of toets) ---------- */
+let au = null, laatsteTik = 0;
+function wek() { try { if (!au) au = new (window.AudioContext || window.webkitAudioContext)(); if (au.state === "suspended") au.resume(); } catch { au = null; } }
+function tik(sterk) {
+  const nu = performance.now(); if (!au || au.state !== "running" || nu - laatsteTik < 28) return; laatsteTik = nu;
+  const n = Math.floor(au.sampleRate * 0.035), buf = au.createBuffer(1, n, au.sampleRate), x = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 7);
+  const bron = au.createBufferSource(), f = au.createBiquadFilter(), g = au.createGain();
+  bron.buffer = buf; f.type = "bandpass"; f.frequency.value = 1500 + Math.random() * 1100; f.Q.value = 1.4; g.gain.value = 0.32 * Math.min(1, sterk);
+  bron.connect(f).connect(g).connect(au.destination); bron.start();
+}
+
+/* ---------- bladeren ---------- */
+let s = 0, v = 0, doel = null, sleep = null, rust = 0, uit = -1, p = 0, laatste = 0, wachtTab = 0;
+const actief = () => mod(Math.round(s));
+function naar(i) { if (uit >= 0) terug(); doel = s + rond(i - s); rust = 0; Kit.kick(); }
+function trek(i) { if (uit >= 0 && uit !== i) return; uit = i; vul(kaarten[i]); kaarten[i].el.classList.add("uit"); kaarten[i].strook.querySelectorAll("video").forEach(e => e.play().catch(() => {})); zeg.textContent = kaarten[i].d.titel + " uitgetrokken"; tik(1); Kit.kick(); }
+function terug() { if (uit < 0) return; const k = kaarten[uit]; k.el.classList.remove("uit"); k.strook.querySelectorAll("video").forEach(e => e.pause()); uit = -1; tik(0.7); Kit.kick(); }
+
+if (!Kit.tile) {
+  addEventListener("wheel", e => { if (uit >= 0 && e.target.closest(".uit")) return; e.preventDefault(); if (uit >= 0) terug(); doel = null; v += Math.max(-60, Math.min(60, e.deltaY + e.deltaX)) * 0.045; rust = 0; Kit.kick(); }, { passive: false });
+  addEventListener("pointerdown", e => {
+    wek(); if (e.target.closest(".knoppen, .register, a, .uit .strook, .uit .lees")) return;
+    sleep = { y: e.clientY, x: e.clientX, l: e.clientY, t: performance.now(), weg: 0, k: e.target.closest(".kaart"), tab: e.target.closest(".tab") }; rust = 0;
+  });
+  addEventListener("pointermove", e => {
+    if (sleep && e.buttons) {
+      const dy = e.clientY - sleep.l; sleep.l = e.clientY; sleep.weg += Math.abs(dy) + Math.abs(e.movementX || 0);
+      if (sleep.weg > 7 && uit < 0) { document.body.classList.add("sleept"); doel = null; const ds = dy / (M.Hd * 0.42); s += ds; v = v * 0.5 + ds / Math.max(0.008, 1 / 60) * 0.5; }
+      rust = 0; return;
+    }
+    // met de muis over de tabjes gaan = met je duim langs de kaarten
+    if (!Kit.touch && uit < 0) { const t = e.target.closest && e.target.closest(".tab"); if (t && performance.now() > wachtTab) { const k = kaarten.find(k => k.el.contains(t)); if (k && k.i !== actief()) { naar(k.i); wachtTab = performance.now() + 110; } } }
+  });
+  addEventListener("pointerup", e => {
+    document.body.classList.remove("sleept");
+    if (!sleep) return; const was = sleep; sleep = null;
+    if (was.weg > 7) return;
+    if (uit >= 0) { terug(); return; }
+    const k = was.k && kaarten.find(k => k.el === was.k);
+    if (!k) return;
+    if (k.i === actief() && !was.tab) trek(k.i); else naar(k.i);
+  });
+  addEventListener("pointercancel", () => { sleep = null; document.body.classList.remove("sleept"); });
+  addEventListener("keydown", e => {
+    if (e.target.closest && e.target.closest(".register")) return; wek(); rust = 0;
+    if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) { naar(mod(Math.round(doel ?? s) + 1)); e.preventDefault(); }
+    if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) { naar(mod(Math.round(doel ?? s) - 1)); e.preventDefault(); }
+    if (e.key === "Enter" || e.key === " ") { uit >= 0 ? terug() : trek(actief()); e.preventDefault(); }
+    if (e.key === "Escape") terug();
+  });
+  Kit.hint("sleep of scroll om te bladeren — ga over de tabjes — klik de voorste kaart om hem eruit te trekken");
+}
+
+Kit.loop((t, dt) => {
+  rust += dt;
+  // niemand doet iets: de kaartenbak bladert zelf, rustig, kaart voor kaart
+  if (!Kit.calm && !sleep && uit < 0 && rust > (Kit.tile ? 1.6 : 6)) { naar(mod(actief() + 1)); rust = Kit.tile ? 0 : 3.6; }
+  if (!sleep) {
+    const wil = doel ?? Math.round(s + v * 0.22);
+    const k = 70, c = 13; let st = dt; while (st > 0) { const h = Math.min(st, 1 / 120); v += ((wil - s) * k - v * c) * h; s += v * h; st -= h; }
+    if (doel !== null && Math.abs(doel - s) < 0.002 && Math.abs(v) < 0.01) { s = doel; v = 0; doel = null; }
+  }
+  const nu = Math.round(s);
+  if (nu !== laatste) { tik(0.5 + Math.min(1, Math.abs(v) * 0.08)); laatste = nu; kaarten.forEach(k => k.b.classList.toggle("nu", k.i === mod(nu))); zeg.textContent = dagen[mod(nu)].titel; }
+  p += ((uit >= 0 ? 1 : 0) - p) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 7));
+  for (const k of kaarten) {
+    const d = rond(k.i - s), a = hoek(d), q = k.i === uit || (uit < 0 && p > 0.002 && k.i === kaarten.lastPulled) ? p : 0;
+    if (k.i === uit) kaarten.lastPulled = k.i;
+    const e = glad(q), rx = a * (1 - e), sc = M.sc + (M.uitSc - M.sc) * e, ty = M.ty * e, tz = Math.sin(Math.PI * Math.min(1, q)) * M.Hd * 0.4 + e * M.Z;
+    const zicht = q > 0 || a < 100;
+    k.el.style.visibility = zicht ? "visible" : "hidden";
+    if (!zicht) continue;
+    k.el.style.transform = `translate3d(0,${ty.toFixed(2)}px,${tz.toFixed(2)}px) rotateX(${rx.toFixed(3)}deg) scale(${sc.toFixed(4)})`;
+    const donker = q > 0 ? 0 : (a > 0 ? Math.min(0.8, Math.max(0, (a - 7) / 90)) : Math.min(0.55, 0.12 + (-a - 76) / 60) * glad(-a / 40)) + (uit >= 0 ? 0.35 : 0);
+    k.schaduw.forEach(x => (x.style.opacity = donker.toFixed(3)));
+    k.el.style.zIndex = q > 0 ? 5 : "";
+  }
+});
+kaarten[0].b.classList.add("nu");
+</script>
+</body>
+</html>

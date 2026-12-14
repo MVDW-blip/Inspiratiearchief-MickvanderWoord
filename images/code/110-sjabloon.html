@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>sjabloon</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: none; }
+  .kast { position: fixed; inset: 0; z-index: 2; perspective: 1500px; pointer-events: none; overflow: hidden; }
+  .kast canvas { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; }
+  .lucht { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+  .stand { position: fixed; right: 16px; bottom: 16px; z-index: 5; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em; color: #b8b8b8;
+    background: rgba(0, 0, 0, 0.72); padding: 6px 9px; pointer-events: none; white-space: pre; text-align: right; }
+  html.tegel .stand { display: none; }
+</style>
+</head>
+<body>
+<div class="kast"><canvas aria-hidden="true"></canvas></div>
+<canvas class="lucht" aria-hidden="true"></canvas>
+<div class="stand" aria-live="polite"></div>
+<script>
+// Een opening: een kartonnen sjabloon met je naam erin gesneden, op een betonnen muur. Houd ingedrukt om te spuiten; til hem op en kijk wat er staat.
+// Een naam die met de hand wordt herhaald, op een plek van iedereen. Waar het karton niet plat lag, is de rand zacht; waar je te lang bleef staan, loopt de verf.
+const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d"), kast = document.querySelector(".kast"), sjEl = kast.querySelector("canvas"), sjq = sjEl.getContext("2d");
+const lucht = document.querySelector(".lucht"), lq = lucht.getContext("2d"), stand = document.querySelector(".stand");
+const TITELS = [WERK.naam || "naam", ...(WERK.projecten || []).map(p => p.titel)].map(s => s.toUpperCase());
+const KLEUR = [["rood", "#e3261f"], ["zwart", "#151515"], ["wit", "#f2efe6"], ["geel", "#ffd21a"], ["blauw", "#1e4fd6"], ["roze", "#ff4f9e"], ["groen", "#13a866"]];
+const F = '"Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif';
+const klem = (x, a, b) => Math.max(a, Math.min(b, x)), doek = (w, h) => { const e = document.createElement("canvas"); e.width = Math.max(1, Math.ceil(w)); e.height = Math.max(1, Math.ceil(h)); return e; };
+
+/* ---------- ruis ---------- */
+const NS = 512;
+function veld(lagen) {
+  const a = new Float32Array(NS * NS);
+  lagen.forEach(([n, w]) => {
+    if (n >= NS) { for (let i = 0; i < a.length; i++) a[i] += w * Math.random(); return; }
+    const r = new Float32Array((n + 1) * (n + 1)); for (let i = 0; i < r.length; i++) r[i] = Math.random();
+    for (let k = 0; k <= n; k++) { r[k * (n + 1) + n] = r[k * (n + 1)]; r[n * (n + 1) + k] = r[k]; }
+    for (let y = 0; y < NS; y++) { const fy = y / NS * n, iy = fy | 0, ty = fy - iy, sy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < NS; x++) { const fx = x / NS * n, ix = fx | 0, tx = fx - ix, sx = tx * tx * (3 - 2 * tx), i = iy * (n + 1) + ix;
+        a[y * NS + x] += w * ((r[i] * (1 - sx) + r[i + 1] * sx) * (1 - sy) + (r[i + n + 1] * (1 - sx) + r[i + n + 2] * sx) * sy); } }
+  });
+  return a;
+}
+const BETON = veld([[4, 0.25], [16, 0.25], [64, 0.2], [256, 0.15], [512, 0.15]]), VLAK = veld([[3, 0.6], [6, 0.4]]);
+const ruis = (A, x, y) => A[((y | 0) & 511) * NS + ((x | 0) & 511)];
+
+/* ---------- de muur ---------- */
+let muur = null, verf = null, korrel = null, CEL = 6, GW = 0, GH = 0, nat = null, gedekt = null;
+function muurMaken() {
+  const W = c.w, H = c.h, d = c.dpr, e = doek(W, H), q = e.getContext("2d"), im = q.createImageData(W, H), o = im.data, s = 1 / Math.max(1, d * 0.75);
+  const plank = H / (H > W ? 5 : 4), gat = plank * 0.5;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, n = ruis(BETON, x * s, y * s), v = ruis(VLAK, x * s * 0.3, y * s * 0.3);
+    let b = 126 + (n - 0.5) * 46 - (v - 0.5) * 38;
+    const py = y % plank; if (py < 2 * d) b -= 26 * (1 - py / (2 * d)); else if (py < 5 * d) b += 6;          // naden van de bekisting
+    if (ruis(BETON, x * 3.1 + 77, y * 3.1) > 0.83 && ruis(BETON, x * 0.7, y * 0.7 + 9) > 0.6) b -= 34;     // gaatjes
+    const gx = (x + gat * 0.5) % gat - gat * 0.5, gy = (y + plank * 0.5) % plank - plank * 0.5, rr = Math.hypot(gx, gy);
+    if (rr < 5 * d) b = 60 + rr * 4 / d; else if (rr < 7 * d) b += 10;                                         // ankergaten
+    o[i] = b * 1.0; o[i + 1] = b * 0.985; o[i + 2] = b * 0.95; o[i + 3] = 255;
+  }
+  q.putImageData(im, 0, 0);
+  muur = e;
+  // de korrel van de muur, die ook door de verf heen te zien is
+  korrel = doek(W, H); const kq = korrel.getContext("2d"), ki = kq.createImageData(W, H), ko = ki.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, n = 128 + (ruis(BETON, x * s, y * s) - 0.5) * 120 + (ruis(BETON, x * 2.3 * s + 50, y * 2.3 * s) > 0.82 ? -70 : 0); ko[i] = ko[i + 1] = ko[i + 2] = klem(n, 0, 255); ko[i + 3] = 255; }
+  kq.putImageData(ki, 0, 0);
+  const oud = verf; verf = doek(W, H); if (oud) verf.getContext("2d").drawImage(oud, 0, 0, W, H);
+  CEL = Math.max(4, Math.round(6 * d)); GW = Math.ceil(W / CEL); GH = Math.ceil(H / CEL); nat = new Float32Array(GW * GH); gedekt = new Float32Array(GW * GH); druppels = [];
+}
+
+/* ---------- het sjabloon: letters uitsnijden, eilanden met bruggetjes vasthouden ---------- */
+let S = null, nr = 0, kleur = 0;
+function regels(t, n) {
+  const w = t.split(/\s+/); if (n === 1 || w.length < n) return [t];
+  const doel = t.length / n, uit = []; let r = "";
+  w.forEach(x => { if (r && (r + " " + x).length > doel * 1.15 && uit.length < n - 1) { uit.push(r); r = x; } else r = r ? r + " " + x : x; }); uit.push(r); return uit;
+}
+function bruggen(gat, W, H, bw) {
+  const st = new Int32Array(W * H);
+  for (let ronde = 0; ronde < 4; ronde++) {
+    const buiten = new Uint8Array(W * H); let sp = 0;
+    const duw = i => { if (!buiten[i] && !gat[i]) { buiten[i] = 1; st[sp++] = i; } };
+    for (let x = 0; x < W; x++) { duw(x); duw((H - 1) * W + x); } for (let y = 0; y < H; y++) { duw(y * W); duw(y * W + W - 1); }
+    while (sp) { const i = st[--sp], x = i % W; if (x > 0) duw(i - 1); if (x < W - 1) duw(i + 1); if (i >= W) duw(i - W); if (i < W * (H - 1)) duw(i + W); }
+    const lab = new Int32Array(W * H), eil = []; let n = 0;
+    for (let i = 0; i < W * H; i++) if (!gat[i] && !buiten[i] && !lab[i]) {
+      n++; let minx = W, maxx = 0, tel = 0; sp = 0; st[sp++] = i; lab[i] = n;
+      while (sp) { const j = st[--sp], x = j % W; tel++; if (x < minx) minx = x; if (x > maxx) maxx = x;
+        const buren = [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j >= W ? j - W : -1, j < W * (H - 1) ? j + W : -1];
+        for (const k of buren) if (k >= 0 && !gat[k] && !buiten[k] && !lab[k]) { lab[k] = n; st[sp++] = k; } }
+      eil.push({ n, minx, maxx, tel });
+    }
+    if (!eil.length) return;
+    const klein = new Set(eil.filter(e => e.tel < bw * bw).map(e => e.n));
+    if (klein.size) for (let i = 0; i < W * H; i++) if (klein.has(lab[i])) gat[i] = 1;                            // kruimels vallen er gewoon uit
+    eil.filter(e => !klein.has(e.n)).forEach(e => {
+      const mx = (e.minx + e.maxx) >> 1, b0 = Math.max(0, mx - (bw >> 1)), b1 = Math.min(W - 1, b0 + bw);
+      for (let x = b0; x <= b1; x++) {
+        let boven = -1, onder = -1; for (let y = 0; y < H; y++) if (lab[y * W + x] === e.n) { if (boven < 0) boven = y; onder = y; }
+        if (boven < 0) continue;
+        for (let y = boven - 1; y >= 0 && gat[y * W + x]; y--) gat[y * W + x] = 0;
+        for (let y = onder + 1; y < H && gat[y * W + x]; y++) gat[y * W + x] = 0;
+      }
+    });
+  }
+}
+function sjabloonMaken(i, plek) {
+  const W = c.w, H = c.h, d = c.dpr, tekst = TITELS[i % TITELS.length], q0 = doek(4, 4).getContext("2d"), maxW = W * (H > W ? 0.88 : 0.8), maxH = H * (H > W ? 0.42 : 0.52);
+  let best = null;
+  for (let n = 1; n <= 3; n++) {
+    const r = regels(tekst, n); q0.font = `900 100px ${F}`; const br = Math.max(...r.map(s => q0.measureText(s).width)) / 100;
+    const fs = Math.min(maxW / (br + 0.64), maxH / (r.length * 1.02 + 0.64));
+    if (!best || fs > best.fs * 1.04) best = { r, fs, br };
+  }
+  const { r, fs, br } = best, pad = fs * 0.32, SW = Math.ceil(br * fs + 2 * pad), SH = Math.ceil(r.length * fs * 1.02 + 2 * pad);
+  // de letters, zwart-wit
+  const m = doek(SW, SH), mq = m.getContext("2d"); mq.fillStyle = "#fff"; mq.textAlign = "center"; mq.textBaseline = "middle"; mq.font = `900 ${fs}px ${F}`;
+  r.forEach((s, k) => mq.fillText(s, SW / 2, pad + fs * 1.02 * (k + 0.5) + fs * 0.04));
+  const md = mq.getImageData(0, 0, SW, SH).data, gat = new Uint8Array(SW * SH);
+  for (let k = 0; k < SW * SH; k++) gat[k] = md[k * 4 + 3] > 120 ? 1 : 0;
+  bruggen(gat, SW, SH, Math.max(2, Math.round(fs * 0.075)));
+  // waar het karton niet plat ligt, kruipt de verf eronder: een zachte rand
+  const scherp = doek(SW, SH), sq = scherp.getContext("2d"), si = sq.createImageData(SW, SH);
+  for (let k = 0; k < SW * SH; k++) { si.data[k * 4 + 3] = gat[k] * 255; }
+  sq.putImageData(si, 0, 0);
+  const zacht = doek(SW, SH), zq = zacht.getContext("2d"); zq.filter = `blur(${Math.max(2, fs * 0.05)}px)`; zq.drawImage(scherp, 0, 0); zq.drawImage(scherp, 0, 0);
+  const zd = zq.getImageData(0, 0, SW, SH).data, T = new Uint8Array(SW * SH), ox = Math.random() * 512, oy = Math.random() * 512;
+  for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
+    const k = y * SW + x, hol = klem(ruis(VLAK, ox + x / SW * 300, oy + y / SH * 120) * 1.9 - 0.85, 0, 1);
+    T[k] = Math.max(gat[k] * 255, zd[k * 4 + 3] * hol * 0.85);
+  }
+  // wat de verf tegenhoudt
+  const blok = doek(SW, SH), bq = blok.getContext("2d"), bi = bq.createImageData(SW, SH);
+  for (let k = 0; k < SW * SH; k++) bi.data[k * 4 + 3] = 255 - T[k];
+  bq.putImageData(bi, 0, 0);
+  // het karton: bruin, golfjes, oude verf van eerdere keren, plakband in de hoeken
+  const kar = doek(SW, SH), kq = kar.getContext("2d");
+  kq.beginPath(); const tand = (a, b, n2, f) => { for (let k = 0; k <= n2; k++) { const t = k / n2; f(a + (b - a) * t, (Math.random() - 0.5) * 2.2 * d); } };
+  tand(0, SW, 40, (x, j) => kq.lineTo(x, j + 2 * d)); tand(0, SH, 14, (y, j) => kq.lineTo(SW - 2 * d + j, y)); tand(SW, 0, 40, (x, j) => kq.lineTo(x, SH - 2 * d + j)); tand(SH, 0, 14, (y, j) => kq.lineTo(2 * d + j, y)); kq.closePath();
+  const kg = kq.createLinearGradient(0, 0, SW, SH); kg.addColorStop(0, "#b8935f"); kg.addColorStop(1, "#a07c4b"); kq.fillStyle = kg; kq.fill();
+  kq.save(); kq.clip();
+  kq.globalAlpha = 0.07; kq.fillStyle = "#3a2810"; for (let y = 0; y < SH; y += 5 * d) kq.fillRect(0, y, SW, 1.6 * d);
+  kq.globalAlpha = 1;
+  for (let k = 0; k < 16; k++) { const x = Math.random() * SW, y = Math.random() * SH, rr = (20 + Math.random() * 90) * d, kl = KLEUR[Math.random() * KLEUR.length | 0][1], gr = kq.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, kl + "55"); gr.addColorStop(1, kl + "00"); kq.fillStyle = gr; kq.fillRect(x - rr, y - rr, 2 * rr, 2 * rr); }
+  const ki = kq.getImageData(0, 0, SW, SH), ko = ki.data; for (let k = 0; k < SW * SH; k++) { const n = (ruis(BETON, (k % SW) * 1.7, (k / SW | 0) * 1.7) - 0.5) * 30; ko[k * 4] += n; ko[k * 4 + 1] += n; ko[k * 4 + 2] += n * 0.8; } kq.putImageData(ki, 0, 0);
+  kq.restore();
+  kq.globalCompositeOperation = "destination-out"; kq.drawImage(scherp, 0, 0); kq.globalCompositeOperation = "source-over";
+  [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([a, b]) => { kq.save(); kq.translate(a * SW, b * SH); kq.rotate((a === b ? -1 : 1) * 0.75 + (Math.random() - 0.5) * 0.2); kq.fillStyle = "rgba(226, 214, 178, 0.88)"; kq.fillRect(-fs * 0.45, -fs * 0.12, fs * 0.9, fs * 0.24); kq.restore(); });
+  const schaduw = doek(SW + 40 * d, SH + 40 * d), hq = schaduw.getContext("2d"); hq.filter = `blur(${6 * d}px)`; hq.drawImage(kar, 20 * d, 20 * d); hq.filter = "none"; hq.globalCompositeOperation = "source-in"; hq.fillStyle = "#000"; hq.fillRect(0, 0, schaduw.width, schaduw.height);
+  const p = plek || { x: 0.5 + (Math.random() - 0.5) * 0.08, y: 0.46 + (Math.random() - 0.5) * 0.12, a: (Math.random() - 0.5) * 0.08 };
+  S = { i, tekst, SW, SH, T, blok, kar, schaduw, verf: doek(SW, SH), plek: p, fs, gaten: [] };
+  zet(); teken(); gatCellen();
+  sjEl.width = SW; sjEl.height = SH; sjEl.style.width = SW / d + "px"; sjEl.style.height = SH / d + "px";
+  teken();
+}
+function zet() { const p = S.plek; S.cx = p.x * c.w; S.cy = p.y * c.h; S.a = p.a; S.cos = Math.cos(p.a); S.sin = Math.sin(p.a); }
+// van muur naar karton en terug
+const lokaal = (x, y) => { const dx = x - S.cx, dy = y - S.cy; return [S.cos * dx + S.sin * dy + S.SW / 2, -S.sin * dx + S.cos * dy + S.SH / 2]; };
+function doorlaat(x, y) { if (!S || til > 0.05) return 1; const [u, v] = lokaal(x, y); if (u < 0 || v < 0 || u >= S.SW || v >= S.SH) return 1; return S.T[(v | 0) * S.SW + (u | 0)] / 255; }
+function gatCellen() { S.gaten = []; for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const [u, v] = lokaal((x + 0.5) * CEL, (y + 0.5) * CEL); if (u > 0 && v > 0 && u < S.SW && v < S.SH && S.T[(v | 0) * S.SW + (u | 0)] > 200) S.gaten.push(y * GW + x); } }
+function teken() { sjq.clearRect(0, 0, S.SW, S.SH); sjq.drawImage(S.kar, 0, 0); sjq.globalCompositeOperation = "source-atop"; sjq.drawImage(S.verf, 0, 0); sjq.globalCompositeOperation = "source-over"; }
+
+/* ---------- spuiten ---------- */
+const tmp = doek(8, 8), tq = tmp.getContext("2d"), tmp2 = doek(8, 8), tq2 = tmp2.getContext("2d");
+let druppels = [], vuil = false;
+function spuit(x, y, dt) {
+  const d = c.dpr, R = 48 * d * (Kit.tile ? 0.75 : 1), kl = KLEUR[kleur][1], neer = S && til < 0.05, s = Math.ceil(R * 2.4);
+  if (tmp.width !== s) { tmp.width = tmp.height = tmp2.width = tmp2.height = s; }
+  const ox = x - s / 2, oy = y - s / 2, a0 = 1 - Math.exp(-dt * 3.6);
+  tq.setTransform(1, 0, 0, 1, 0, 0); tq.globalCompositeOperation = "copy";
+  const gr = tq.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, R * 1.15); gr.addColorStop(0, kl); gr.addColorStop(0.45, kl); gr.addColorStop(1, kl + "00");
+  tq.globalAlpha = a0; tq.fillStyle = gr; tq.fillRect(0, 0, s, s); tq.globalAlpha = 1;
+  const vq = verf.getContext("2d");
+  if (neer) {
+    tq2.setTransform(1, 0, 0, 1, 0, 0); tq2.globalCompositeOperation = "copy"; tq2.drawImage(tmp, 0, 0);
+    const T = [S.cos, S.sin, -S.sin, S.cos, S.cx - ox, S.cy - oy];
+    tq2.globalCompositeOperation = "destination-in"; tq2.setTransform(...T); tq2.drawImage(S.blok, -S.SW / 2, -S.SH / 2);
+    tq.globalCompositeOperation = "destination-out"; tq.setTransform(...T); tq.drawImage(S.blok, -S.SW / 2, -S.SH / 2);
+    const kv = S.verf.getContext("2d"); kv.setTransform(S.cos, -S.sin, S.sin, S.cos, -(S.cos * S.cx + S.sin * S.cy) + S.SW / 2, -(-S.sin * S.cx + S.cos * S.cy) + S.SH / 2); kv.drawImage(tmp2, ox, oy); kv.setTransform(1, 0, 0, 1, 0, 0);
+    vuil = true;
+  }
+  vq.drawImage(tmp, ox, oy);
+  // losse spatjes, ook op het karton
+  const n = Math.round(46 * dt * 60 * (Kit.tile ? 0.5 : 1)), kv = neer && S.verf.getContext("2d");
+  vq.fillStyle = kl; if (kv) kv.fillStyle = kl; vq.beginPath(); kv && kv.beginPath();
+  for (let k = 0; k < n; k++) {
+    const r = R * (0.4 + Math.abs(Math.random() + Math.random() + Math.random() - 1.5) * 1.1), h = Math.random() * 6.283, px = x + Math.cos(h) * r, py = y + Math.sin(h) * r, z = (0.4 + Math.random() * 1.4) * d;
+    if (neer && Math.random() > doorlaat(px, py)) { const [u, v] = lokaal(px, py); if (u >= 0 && v >= 0 && u < S.SW && v < S.SH) { kv.moveTo(u + z, v); kv.arc(u, v, z, 0, 6.283); continue; } }
+    vq.moveTo(px + z, py); vq.arc(px, py, z, 0, 6.283);
+  }
+  vq.fill(); kv && kv.fill();
+  // te veel op één plek: het gaat lopen
+  const sig = R * 0.5, x0 = Math.max(0, ((x - R) / CEL) | 0), x1 = Math.min(GW - 1, ((x + R) / CEL) | 0), y0 = Math.max(0, ((y - R) / CEL) | 0), y1 = Math.min(GH - 1, ((y + R) / CEL) | 0);
+  for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+    const cx = (gx + 0.5) * CEL, cy = (gy + 0.5) * CEL, w = Math.exp(-((cx - x) ** 2 + (cy - y) ** 2) / (2 * sig * sig)), k = gy * GW + gx, door = doorlaat(cx, cy);
+    if (w < 0.02 || door < 0.05) continue;
+    nat[k] += dt * 1.55 * w * door; gedekt[k] += dt * 3.2 * w * door;
+    if (nat[k] > 1 && druppels.length < 90 && Math.random() < dt * 9 && !Kit.calm) { nat[k] = 0.62; druppels.push({ x: cx + (Math.random() - 0.5) * CEL, y: cy, v: (14 + Math.random() * 20) * d, rest: (24 + Math.random() * 110) * d, w: (1.6 + Math.random() * 2.6) * d, kl }); }
+  }
+}
+function lopen(dt) {
+  const vq = verf.getContext("2d"), d = c.dpr; vq.lineCap = "round";
+  druppels = druppels.filter(p => {
+    const v = p.v * Math.min(1, p.rest / (22 * d) + 0.15), dy = Math.min(p.rest, v * dt), nx = p.x + (Math.random() - 0.5) * 0.25 * d;
+    vq.strokeStyle = p.kl; vq.lineWidth = p.w * (0.75 + 0.25 * Math.min(1, p.rest / (40 * d))); vq.beginPath(); vq.moveTo(p.x, p.y); vq.lineTo(nx, p.y + dy); vq.stroke();
+    p.x = nx; p.y += dy; p.rest -= dy; p.v += 30 * d * dt;
+    if (p.rest <= 0.5) { vq.fillStyle = p.kl; vq.beginPath(); vq.arc(p.x, p.y, p.w * 0.85, 0, 6.283); vq.fill(); return false; }
+    return true;
+  });
+  for (let k = 0; k < nat.length; k++) if (nat[k] > 0) nat[k] *= Math.exp(-dt * 0.25);
+}
+
+/* ---------- optillen ---------- */
+let til = 0, fase = "neer", ft = 0, zicht = 1;
+function optillen() { if (fase !== "neer") return; fase = "op"; ft = 0; geluid.rits(); }
+function plaats() {
+  const { cx, cy, SW, SH, a } = S, d = c.dpr;
+  sjEl.style.left = (cx - SW / 2) / d + "px"; sjEl.style.top = (cy - SH / 2) / d + "px"; sjEl.style.opacity = zicht;
+  sjEl.style.transform = `rotate(${a}rad) translateY(${-SH / 2 / d}px) rotateX(${til * 74}deg) translateZ(${til * 40}px) translateY(${SH / 2 / d}px)`;
+}
+
+/* ---------- geluid: sissen en het belletje in de bus, pas na een klik ---------- */
+const geluid = (() => {
+  let ac = null, sis = null;
+  addEventListener("pointerdown", () => { if (ac) return; try { ac = new (window.AudioContext || window.webkitAudioContext)(); const n = ac.sampleRate, b = ac.createBuffer(1, n, n), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = Math.random() * 2 - 1;
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; s.loop = true; f.type = "bandpass"; f.frequency.value = 5200; f.Q.value = 0.7; v.gain.value = 0; s.connect(f).connect(v).connect(ac.destination); s.start(); sis = v; } catch {} }, { passive: true });
+  const tik = (t, h = 1) => { const o = ac.createOscillator(), v = ac.createGain(); o.type = "triangle"; o.frequency.value = 2600 + Math.random() * 900; v.gain.setValueAtTime(0.09 * h, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.05); o.connect(v).connect(ac.destination); o.start(t); o.stop(t + 0.06); };
+  return {
+    sis(aan) { if (sis) sis.gain.setTargetAtTime(aan ? 0.07 : 0, ac.currentTime, aan ? 0.02 : 0.06); },
+    schud() { if (!ac) return; for (let k = 0; k < 7; k++) tik(ac.currentTime + k * 0.085 + Math.random() * 0.02, 1 - k * 0.08); },
+    rits() { if (!ac) return; const n = ac.sampleRate * 0.35, b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.exp(-i / n * 4) * (0.5 + 0.5 * Math.sin(i / 90)); const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; f.type = "lowpass"; f.frequency.value = 1800; v.gain.value = 0.25; s.connect(f).connect(v).connect(ac.destination); s.start(); }
+  };
+})();
+
+/* ---------- bediening ---------- */
+Kit.hint("houd ingedrukt om te spuiten — blijf niet te lang op één plek, dan loopt het — til het sjabloon op om te zien wat er staat");
+Kit.knop("optillen", optillen);
+const kKleur = Kit.knop("kleur: rood", b => { kleur = (kleur + 1) % KLEUR.length; b.textContent = "kleur: " + KLEUR[kleur][0]; geluid.schud(); });
+Kit.knop("muur schoon", () => { verf = doek(c.w, c.h); nat.fill(0); gedekt.fill(0); druppels = []; });
+addEventListener("keydown", e => { if (e.target.closest?.("button")) return; if (e.key === " " || e.key === "Enter") { e.preventDefault(); optillen(); Kit.kick(); } });
+function maak() {
+  const plek = S && S.plek; muurMaken(); sjabloonMaken(nr, plek);
+  lucht.width = Math.round(innerWidth * Math.min(devicePixelRatio || 1, 1.5)); lucht.height = Math.round(innerHeight * Math.min(devicePixelRatio || 1, 1.5));
+}
+c.onresize = maak;
+maak();
+
+/* ---------- elke beeldje ---------- */
+let wolk = [], rust = 0, dek = 0, tDek = 0, wasSpuit = false, zelfT = 0;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, d = c.dpr, x = p.x * c.w, y = p.y * c.h;
+  rust = p.real ? 0 : rust + dt;
+  const zelf = Kit.tile || rust > 12;
+  // spuiten: met de hand, of vanzelf over het sjabloon heen
+  let spuitNu = p.down && fase === "neer";
+  if (zelf && fase === "neer" && !Kit.calm) { const [u, v] = lokaal(x, y); spuitNu = u > -20 * d && v > -20 * d && u < S.SW + 20 * d && v < S.SH + 20 * d; }
+  if (spuitNu) { if (!wasSpuit) geluid.schud(); spuit(x, y, dt); }
+  geluid.sis(spuitNu); wasSpuit = spuitNu;
+  if (Kit.calm && zelf && fase === "neer" && dek < 0.9) { for (const k of S.gaten) gedekt[k] = 1; const vq = verf.getContext("2d"); vq.save(); vq.translate(S.cx, S.cy); vq.rotate(S.a); vq.globalCompositeOperation = "source-over"; const e = doek(S.SW, S.SH), eq = e.getContext("2d"); eq.fillStyle = KLEUR[kleur][1]; eq.fillRect(0, 0, S.SW, S.SH); eq.globalCompositeOperation = "destination-out"; eq.drawImage(S.blok, 0, 0); vq.drawImage(e, -S.SW / 2, -S.SH / 2); vq.restore(); }
+  lopen(dt);
+  // hoeveel van de letters is al dicht?
+  if ((tDek -= dt) < 0) { tDek = 0.25; let n = 0; for (const k of S.gaten) if (gedekt[k] > 0.6) n++; dek = S.gaten.length ? n / S.gaten.length : 0; }
+  if (zelf && fase === "neer" && dek > (Kit.calm ? 0.5 : 0.86)) { zelfT += dt; if (zelfT > 0.6) { zelfT = 0; optillen(); } }
+  // optillen, even kijken, en het volgende sjabloon komt
+  ft += dt;
+  if (fase === "op") { til = Kit.calm ? 1 : Math.min(1, ft / 0.9); til = til * til * (3 - 2 * til); if (ft > 0.9) { fase = "kijk"; ft = 0; } }
+  else if (fase === "kijk") { zicht = Math.max(0, 1 - ft / 0.5); if (ft > (Kit.tile ? 1.4 : 2.2)) { fase = "komt"; ft = 0; nr++; kleur = (kleur + 1) % KLEUR.length; kKleur.textContent = "kleur: " + KLEUR[kleur][0]; sjabloonMaken(nr); til = 1; zicht = 0; geluid.schud(); } }
+  else if (fase === "komt") { const f = Kit.calm ? 1 : Math.min(1, ft / 0.8); zicht = Math.min(1, ft / 0.25); til = 1 - f * f * (3 - 2 * f); if (f >= 1) { fase = "neer"; til = 0; zicht = 1; } }
+  if (vuil) { teken(); vuil = false; }
+  plaats();
+
+  g.drawImage(muur, 0, 0);
+  g.drawImage(verf, 0, 0);
+  g.save(); g.globalCompositeOperation = "soft-light"; g.globalAlpha = 0.55; g.drawImage(korrel, 0, 0); g.restore();
+  // de schaduw van het karton op de muur
+  if (zicht > 0) { const o = (2 + til * 26) * d; g.save(); g.globalAlpha = (0.55 - til * 0.3) * zicht; g.translate(S.cx + o * 0.4, S.cy + o); g.rotate(S.a); g.scale(1 + til * 0.04, 1 - til * 0.12); g.drawImage(S.schaduw, -S.schaduw.width / 2, -S.schaduw.height / 2); g.restore(); }
+
+  // de bus en de nevel
+  const ls = lucht.width / innerWidth, lx = p.x * lucht.width, ly = p.y * lucht.height, R = 48 * ls * (Kit.tile ? 0.75 : 1);
+  lq.clearRect(0, 0, lucht.width, lucht.height);
+  if (spuitNu && !Kit.calm) for (let k = 0; k < 2; k++) wolk.push({ x: lx + (Math.random() - 0.5) * R, y: ly + (Math.random() - 0.5) * R, r: R * 0.5, a: 0.07, v: (Math.random() - 0.5) * 20 * ls });
+  wolk = wolk.filter(w => { w.r += dt * R * 1.1; w.a -= dt * 0.08; w.x += w.v * dt; w.y -= dt * 8 * ls; if (w.a <= 0) return false; const gr = lq.createRadialGradient(w.x, w.y, 0, w.x, w.y, w.r); gr.addColorStop(0, KLEUR[kleur][1] + Math.round(w.a * 255).toString(16).padStart(2, "0")); gr.addColorStop(1, KLEUR[kleur][1] + "00"); lq.fillStyle = gr; lq.fillRect(w.x - w.r, w.y - w.r, 2 * w.r, 2 * w.r); return true; });
+  if (p.real || zelf) {
+    if (!spuitNu) { lq.strokeStyle = "rgba(255,255,255,0.45)"; lq.lineWidth = 1 * ls; lq.setLineDash([3 * ls, 4 * ls]); lq.beginPath(); lq.arc(lx, ly, R * 0.8, 0, 6.283); lq.stroke(); lq.setLineDash([]); }
+    // een spuitbus rechtsonder, met de kop naar het doel
+    const bs = 1 * ls * (Kit.tile ? 0.7 : 1); lq.save(); lq.translate(lx + 58 * bs, ly + 92 * bs); lq.rotate(-0.42 + (spuitNu ? Math.sin(t * 40) * 0.01 : 0));
+    const bw = 34 * bs, bh = 104 * bs, bg = lq.createLinearGradient(-bw / 2, 0, bw / 2, 0); bg.addColorStop(0, "#2a2a2a"); bg.addColorStop(0.35, "#d8d8d8"); bg.addColorStop(0.55, "#9a9a9a"); bg.addColorStop(1, "#1e1e1e");
+    lq.fillStyle = bg; lq.beginPath(); lq.roundRect(-bw / 2, -bh / 2, bw, bh, 5 * bs); lq.fill();
+    lq.fillStyle = KLEUR[kleur][1]; lq.fillRect(-bw / 2, -bh * 0.22, bw, bh * 0.52);
+    const lg = lq.createLinearGradient(-bw / 2, 0, bw / 2, 0); lg.addColorStop(0, "rgba(0,0,0,0.45)"); lg.addColorStop(0.35, "rgba(255,255,255,0.35)"); lg.addColorStop(1, "rgba(0,0,0,0.55)"); lq.fillStyle = lg; lq.fillRect(-bw / 2, -bh * 0.22, bw, bh * 0.52);
+    lq.fillStyle = "rgba(255,255,255,0.85)"; lq.font = `900 ${9 * bs}px ${F}`; lq.textAlign = "center"; lq.save(); lq.translate(0, bh * 0.04); lq.rotate(-Math.PI / 2); lq.fillText("VERF", 0, 3 * bs); lq.restore();
+    lq.fillStyle = bg; lq.beginPath(); lq.moveTo(-bw / 2, -bh / 2 + 2 * bs); lq.quadraticCurveTo(0, -bh / 2 - 16 * bs, bw / 2, -bh / 2 + 2 * bs); lq.fill();
+    lq.fillStyle = "#111"; lq.fillRect(-6 * bs, -bh / 2 - 22 * bs, 12 * bs, 12 * bs); lq.fillStyle = "#444"; lq.fillRect(-8 * bs, -bh / 2 - 24 * bs, 16 * bs, 4 * bs);
+    lq.restore();
+  }
+  stand.textContent = `sjabloon ${String(S.i % TITELS.length + 1).padStart(2, "0")}/${String(TITELS.length).padStart(2, "0")} · ${S.tekst.length > 18 ? S.tekst.slice(0, 17) + "…" : S.tekst} · ${KLEUR[kleur][0]}\ndicht ${Math.round(dek * 100)}%${druppels.length ? " · het loopt" : ""}`;
+});
+</script>
+</body>
+</html>

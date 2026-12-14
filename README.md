@@ -15,7 +15,7 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
 - `alles.html` — alle beelden van de hele site op één pagina.
-- `code.html` — code tests: zesenzeventig effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
+- `code.html` — code tests: honderddertien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
@@ -50,16 +50,27 @@ ze in de Archief Editor verslepen of weghalen. Er zitten geen bibliotheken in.
   *rits* (overgang tussen projecten), *kortom* (over mij), *bel* (contact), *kookwekker* (rondleiding),
   *vacuüm* (opening met 3D-modellen), *lichtbak* (overzicht), *bon* (overzicht of slot), *stekker* (menu),
   *schaduw* (opening en overzicht), *vertrek* (menu en overzicht), *werktekening* (projectpagina voor 3D-werk), *rolgordijn* (overgang),
-  *uitklap* (projectpagina), *vlek* (overzicht), *beslagen* (contact), *afdruk* (over mij), *verdwaald* (404), *lont* (laadscherm), *duimboek* (projectpagina), *lint* (opening), *domino* (overgang), *knikkers* (overzicht), *filament* (laadscherm), *kraslot* (contact), *spijkerbord* (menu), *koelkast* (over mij) en *nabeeld* (projectpagina). In *opstelling* zet je ze samen als één site.
+  *uitklap* (projectpagina), *vlek* (overzicht), *beslagen* (contact), *afdruk* (over mij), *verdwaald* (404), *lont* (laadscherm), *duimboek* (projectpagina), *lint* (opening), *domino* (overgang), *knikkers* (overzicht), *filament* (laadscherm), *kraslot* (contact), *spijkerbord* (menu), *koelkast* (over mij), *nabeeld* (projectpagina), *toestel* (overzicht als televisie), *koraal* (opening: je naam groeit; het adres onthoudt het patroon),
+  *kaartenbak* (de 24 days als kaartenbak, live uit `data.js`), *maatvoering* (over mij: de pagina meet zichzelf), *chroom* (opening die het archief weerspiegelt),
+  *uitsparing* (menu), *ontwikkelbak* (laadscherm in de doka), *factoren* (het hele archief, gesorteerd op wat de pixels zeggen),
+  *drukproef* (projectpagina als risodruk), *zandloper* (laadscherm), *weefgetouw* (overgang), *draaiknop* (menu), *scherptediepte* (over mij),
+  *rasterwissel* (overgang), *wildplak* (opening: scheur de affiches eraf) en *handtekening* (contact in neon). In *opstelling* zet je ze samen als één site.
   Ze lezen allemaal `werk.js`: je naam, per project een titel, beeld, zin en link, de tekst over jezelf en je contactgegevens (nu nog voorbeelden). Pas dat ene bestand aan (beelden in `assets/werk/`)
   en alle stukken veranderen mee. Nodig: het `.html`-bestand, `kit.js`, `werk.js` en `assets/werk/`.
 - **Als blok in een andere pagina:** `<iframe src="04-glasblazer.html"></iframe>`. Met `#tegel` achter het adres
   verdwijnen de tekst en de knoppen.
-- **Andere beelden:** vervang de foto's in `images/code/assets/` (zelfde naam), of pas bovenin de test de lijst `beelden` aan.
-- `assets/atlas.jpg` is een momentopname van het archief (196 beelden, 8 december 2026), voor *oneindig archief*,
-  *vrije val*, *vastgelopen* en *lawine*. *Wenteltrap*, *leesbril* en *kaart* lezen `data.js` en zijn dus altijd actueel.
-- `assets/modellen/` zijn de 3D-modellen uit dit archief in een klein formaat, voor *röntgen*, *pudding*, *stof*, *printfout*, *rgb* en *maquette*
+- **Beelden:** de beeldtests (*glasblazer*, *natte verf*, *scheur*, *glas in lood*, *slijmzwam*, *leesbril*, *smelt*, *pareidolie*, *snaren*, *anamorfose*,
+  *databreuk*, *droste*, *kaarsen*, *tegels* …) kiezen bij elk bezoek uit alle beelden van het hele archief (`Kit.archief()` leest `data.js`), dus wat je
+  toevoegt komt vanzelf mee. Los meegenomen zonder `data.js` gebruiken ze het lijstje uit `images/code/assets/` dat bovenin de test staat.
+- `assets/atlas.jpg` is een momentopname van het hele archief (389 beelden, 9 december 2026), voor *oneindig archief*,
+  *vrije val*, *vastgelopen*, *lawine*, *duizendpoot*, *kaart*, *rondweg* en *akkoord*. Is het archief gegroeid? Draai
+  `python3 images/code/assets/bouw-atlas.py .` in de map van de repository (eenmalig `pip install pillow numpy`). *Wenteltrap*, *leesbril* en *kaart* lezen `data.js` en zijn dus altijd actueel.
+- `assets/modellen/` zijn de 3D-modellen uit dit archief in een klein formaat, voor *röntgen*, *pudding*, *stof*, *printfout*, *rgb*, *maquette*,
+  *scan* (mri-plakken), *lidar*, *echtheid* (hologram), *penning*, *oscilloscoop* (met geluid: de vorm is het geluid), *stereogram*, *brandpunt* (glas en caustics),
+  *fotogrammetrie*, *gietvorm*, *plotter* (met een echte SVG om te downloaden), *sneeuwbol*, *zoetroop*, *spleet* (slit-scan) en *spiegelkabinet*. *Smeltpunt* is een opening: je naam van was.
+  Ambachten: *stempel* (contact), *sjabloon* (spuitbus), *kopieerapparaat* (elke kopie van de vorige), *luchtfoto* (het archief als landschap) en *letterpers*
   (`…-print.bin` is het pad dat een 3D-printer zou afleggen).
+- *Lithofaan* maakt van beelden uit het archief een geprinte plaat: pas als de lamp erachter staat zie je de foto.
 - De webcam in *tijdlaag* en *onbewaarbaar* en de microfoon in *kaarsen* gaan pas aan als je op de knop drukt; beeld en geluid blijven in de browser.
 
 ## Archief Editor (bewerken op je Mac)

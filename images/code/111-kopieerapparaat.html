@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kopieerapparaat</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .lcd { position: fixed; z-index: 4; font: 10px/1.45 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.08em; color: #a6ffbb; background: #08170c;
+    border: 1px solid #1d3a25; padding: 5px 8px; white-space: pre; pointer-events: none; text-shadow: 0 0 6px rgba(120, 255, 150, 0.55); }
+  .bij { position: fixed; z-index: 4; font: 10px/1.4 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em; color: #8d8f92; pointer-events: none; white-space: nowrap; }
+  html.tegel .lcd, html.tegel .bij { display: none; }
+</style>
+</head>
+<body>
+<div class="lcd" aria-live="polite"></div>
+<div class="bij"></div>
+<script>
+// Een kopieerapparaat, en elke kopie wordt gemaakt van de vorige. Het licht schuift onder het glas door, het stof op het glas gaat elke keer mee,
+// de toner kruipt dicht en het vel ligt nooit precies recht. Zo werkt een archief ook: alles wat bewaard blijft is een kopie van een kopie, en elke kopie vergeet een beetje.
+const { gl, c, program, use, draw, texture } = Kit.webgl({ max: 2 });
+const lcd = document.querySelector(".lcd"), bij = document.querySelector(".bij");
+const KLEIN = Kit.tile || Kit.touch, TW = KLEIN ? 420 : 640, TH = Math.round(TW * Math.SQRT2), BEWAAR = 16, NIVO = 4;
+const bronnen = Kit.archief(["gezicht.jpg", "lamp.jpg", "raam.jpg", "masker.jpg", "koplamp.jpg"]);
+const doek = (w, h) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+const naamVan = p => { try { return decodeURIComponent(String(p).split("/").pop()).replace(/\.[a-z0-9]+$/i, ""); } catch { return String(p); } };
+
+/* ---------- programma's ---------- */
+// een vel papier op de tafel (of de schaduw ervan); alles in schermpixels, y omhoog
+const VS = `uniform vec2 doek, mid, helft; uniform float hoek, rand; out vec2 l, w;
+  void main() { vec2 hk[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+    l = hk[gl_VertexID] * (1.0 + rand); vec2 p = l * helft; float s = sin(hoek), co = cos(hoek);
+    p = vec2(co * p.x - s * p.y, s * p.x + co * p.y) + mid; w = p; gl_Position = vec4(p / doek * 2.0 - 1.0, 0.0, 1.0); }`;
+const vel = program(`in vec2 l, w; out vec4 uit; uniform sampler2D s; uniform vec2 helft; uniform float soort, scanY, band, toon, zacht;
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  void main() {
+    vec2 e = (abs(l) - 1.0) * helft; float buiten = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0);
+    if (soort > 0.5) { float a = 0.42 * (1.0 - smoothstep(-zacht, zacht, buiten)); uit = vec4(0.0, 0.0, 0.0, a); return; }
+    float a = clamp(0.5 - buiten, 0.0, 1.0);
+    vec2 q = l * 0.5 + 0.5;
+    vec3 k = toon > 0.0 ? vec3(toon) * vec3(1.0, 0.994, 0.972) : texture(s, q).rgb;
+    k *= 0.976 + 0.024 * hash(floor(w * 0.5));                 // papiervezel
+    k *= 0.93 + 0.07 * (q.y * 0.6 + (1.0 - q.x) * 0.4);          // licht van linksboven
+    k *= 1.0 - 0.08 * smoothstep(-5.0, 0.0, buiten);             // de snijrand
+    if (band > 0.0) { float b = exp(-pow((w.y - scanY) / band, 2.0)); float lum = dot(k, vec3(0.333)); k += vec3(0.5, 1.0, 0.68) * b * (0.12 + 0.55 * lum); }
+    uit = vec4(k * a, a);
+  }`, VS);
+// het apparaat: romp, glasplaat met liniaal, het licht dat langs de klep lekt, de uitvoergleuf
+const bak = program(`uniform vec2 doek; uniform vec4 glas, romp, gleuf; uniform float scanY, gloed, dpr;
+  float kast(vec2 p, vec4 r, float rad) { vec2 d = abs(p - r.xy) - r.zw + rad; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rad; }
+  void main() {
+    vec2 p = uv * doek;
+    vec3 k = vec3(0.05, 0.05, 0.056) * (1.0 - 0.45 * length(uv - 0.5));
+    k *= 0.96 + 0.04 * ruis(p * 0.02);
+    k *= 1.0 - 0.55 * smoothstep(60.0 * dpr, 0.0, kast(p + vec2(-10.0, 18.0) * dpr, romp, 18.0 * dpr));
+    float dr = kast(p, romp, 16.0 * dpr);
+    if (dr < 0.0) {
+      float h = (p.y - (romp.y - romp.w)) / (2.0 * romp.w);
+      k = mix(vec3(0.115, 0.118, 0.124), vec3(0.19, 0.194, 0.2), h) * (0.97 + 0.03 * ruis(p * 0.35));
+      k += 0.06 * smoothstep(-5.0 * dpr, 0.0, dr) * step(romp.y, p.y);
+      k -= 0.05 * smoothstep(-5.0 * dpr, 0.0, dr) * step(p.y, romp.y);
+    }
+    // de gleuf waar de kopie uitkomt
+    float dg2 = kast(p, gleuf, 2.0 * dpr);
+    k = mix(k, vec3(0.012), smoothstep(1.0, -1.0, dg2));
+    float dg = kast(p, glas, 3.0 * dpr);
+    if (dg < 0.0) {
+      vec2 g = (p - glas.xy) / glas.zw;
+      k = vec3(0.028, 0.045, 0.044) + 0.035 * smoothstep(0.25, 0.0, abs(g.x * 0.6 + g.y * 0.8 - 0.35)) + 0.012 * ruis(p * 0.08);
+    }
+    // de liniaal langs de glasplaat (A4, A3, millimeters)
+    float boven = p.y - (glas.y + glas.w), links = (glas.x - glas.z) - p.x;
+    if (boven > 2.0 * dpr && boven < 14.0 * dpr && abs(p.x - glas.x) < glas.z) {
+      float mm = (p.x - (glas.x - glas.z)) / (2.0 * glas.z) * 210.0, f = fract(mm / 5.0) * 5.0;
+      float lang = fract(mm / 50.0) < 0.1 / 50.0 * 5.0 ? 1.0 : 0.0;
+      k = mix(k, vec3(0.55), step(f, 0.35) * step(boven, (fract(mm / 10.0) < 0.07 ? 12.0 : 7.0) * dpr) * 0.7);
+    }
+    if (links > 2.0 * dpr && links < 14.0 * dpr && abs(p.y - glas.y) < glas.w) {
+      float mm = (glas.y + glas.w - p.y) / (2.0 * glas.w) * 297.0, f = fract(mm / 5.0) * 5.0;
+      k = mix(k, vec3(0.55), step(f, 0.35) * step(links, (fract(mm / 10.0) < 0.07 ? 12.0 : 7.0) * dpr) * 0.7);
+    }
+    k = mix(k, vec3(0.32, 0.33, 0.34), (1.0 - smoothstep(0.0, 1.6 * dpr, abs(dg))) * 0.55);
+    // het licht van de lamp: op het glas fel, en het lekt langs de randen van de klep
+    if (scanY > -1.0) {
+      float b = exp(-pow((p.y - scanY) / (glas.w * 0.028), 2.0));
+      if (dg < 0.0) k += vec3(0.62, 1.0, 0.76) * b * 1.5;
+      float buiten = max(dg, 0.0);
+      k += vec3(0.32, 0.95, 0.52) * exp(-pow((p.y - scanY) / (glas.w * 0.14), 2.0)) * exp(-buiten / (glas.z * 0.22)) * 0.55;
+    }
+    k += vec3(0.4, 0.95, 0.62) * gloed * 0.1 * exp(-max(dg, 0.0) / (glas.z * 0.8));
+    uit = vec4(k, 1.0);
+  }`);
+// een kopie van de vorige kopie
+const kopieer = program(`uniform sampler2D oud; uniform float gen, zaad, laag, eerste, schaal; uniform vec3 fout; uniform vec2 maat;
+  float stof(vec2 q) {
+    float s = 0.0;
+    for (int i = 0; i < 18; i++) {
+      vec2 m = hash2(vec2(float(i), 3.7));
+      float r = (0.7 + 2.6 * hash(vec2(float(i), 9.1))) / maat.x;
+      vec2 d = (q - m) * vec2(1.0, maat.y / maat.x);
+      float v = length(d) / r + 0.45 * (ruis(d * maat.x * 0.8 + float(i) * 7.0) - 0.5);
+      s = max(s, smoothstep(1.05, 0.7, v));
+    }
+    // één haar op het glas
+    vec2 h = (q - vec2(0.71, 0.23)) * vec2(1.0, maat.y / maat.x);
+    float y = h.y - 0.05 * sin(h.x * 40.0) - 0.4 * h.x * h.x;
+    s = max(s, smoothstep(0.9, 0.3, abs(y) * maat.x) * step(abs(h.x), 0.06));
+    return s;
+  }
+  void main() {
+    float r = maat.y / maat.x;
+    vec2 p = uv - 0.5; p.y *= r;
+    float a = fout.z, ca = cos(a), sa = sin(a);
+    p = mat2(ca, sa, -sa, ca) * p; p = p / schaal + fout.xy; p.y /= r;
+    vec2 q = p + 0.5, px = 1.0 / maat;
+    vec3 k = texture(oud, q).rgb * 0.36 + (texture(oud, q + vec2(px.x, 0.0)).rgb + texture(oud, q - vec2(px.x, 0.0)).rgb + texture(oud, q + vec2(0.0, px.y)).rgb + texture(oud, q - vec2(0.0, px.y)).rgb) * 0.16;
+    float l = dot(k, vec3(0.299, 0.587, 0.114));
+    float rand = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y));
+    if (rand < 0.0) l = 0.08 + 0.1 * ruis(gl_FragCoord.xy * 0.03 + zaad);       // naast het vel: de zwarte onderkant van de klep
+    else l *= mix(0.4, 1.0, smoothstep(0.0, 2.5 * px.x, rand));                  // de rand van het vel werpt een schaduwlijn
+    l *= 1.0 - 0.08 * pow(length(uv - 0.5) * 1.35, 3.0);                          // de hoeken krijgen minder licht
+    // het raster staat bij elke kopie een tikje anders: zo ontstaat moiré
+    float h = 0.4 + gen * 0.73; vec2 rr = mat2(cos(h), sin(h), -sin(h), cos(h)) * gl_FragCoord.xy;
+    float raster = sin(rr.x * 1.3) * sin(rr.y * 1.3);
+    float korrel = hash(gl_FragCoord.xy + zaad * 17.0) - 0.5;
+    float w = eerste > 0.5 ? 0.44 : 0.34;
+    float t = smoothstep(0.5 - w, 0.5 + w, l + 0.03 + korrel * 0.07 + raster * 0.045);   // zwart groeit, grijs verdwijnt
+    // strepen van de trommel: altijd op dezelfde plek, dus ze worden elke keer dikker
+    for (int i = 0; i < 3; i++) {
+      float x = hash(vec2(float(i), 11.0)), b = (0.7 + 1.8 * hash(vec2(float(i), 5.0))) * px.x, s = 0.1 + 0.22 * hash(vec2(float(i), 2.0));
+      t *= 1.0 - s * exp(-pow((uv.x - x) / b, 2.0)) * (0.5 + 0.5 * ruis(vec2(uv.x * 40.0, uv.y * 9.0 + float(i))));
+    }
+    vec2 cel = floor(gl_FragCoord.xy / 1.5);
+    if (hash(cel + zaad * 3.1) > 0.9988) t *= 0.15;                               // tonerspikkels
+    t *= 1.0 - 0.92 * stof(uv);
+    for (int i = 0; i < 3; i++) {                                                  // nieuw stof van deze keer
+      vec2 m = hash2(vec2(gen * 3.0 + float(i), zaad));
+      float d = length((uv - m) * maat) + 1.5 * ruis(uv * maat * 0.6 + float(i));
+      t *= 1.0 - 0.85 * smoothstep(2.4, 1.2, d);
+    }
+    t = mix(t, 1.0, laag * (0.3 + 0.45 * ruis(vec2(uv.x * 7.0, gen * 1.7))));    // toner bijna op: verbleekt, in banen
+    uit = vec4(mix(vec3(0.07, 0.07, 0.08), vec3(0.965, 0.958, 0.935), t), 1.0);
+  }`);
+const naar = program(`uniform sampler2D s; void main() { uit = vec4(texture(s, uv).rgb, 1.0); }`);
+
+/* ---------- vellen ---------- */
+function vel8() {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, NIVO, gl.RGBA8, TW, TH);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
+    .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb, w: TW, h: TH, free() { gl.deleteTexture(tex); gl.deleteFramebuffer(fb); } };
+}
+const mip = t => { gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.generateMipmap(gl.TEXTURE_2D); };
+// een vel uit de GPU terug naar een gewoon canvas (voor de zine)
+function lees(t) {
+  const b = new Uint8Array(t.w * t.h * 4), k = doek(t.w, t.h), g = k.getContext("2d"), d = g.createImageData(t.w, t.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+  gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (let y = 0; y < t.h; y++) d.data.set(b.subarray((t.h - 1 - y) * t.w * 4, (t.h - y) * t.w * 4), y * t.w * 4);
+  g.putImageData(d, 0, 0);
+  return k;
+}
+const vandaag = new Date().toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
+// het origineel: een beeld uit het archief op een vel A4, met een getypt onderschrift (dat gaat ook langzaam verloren)
+function origineelVan(im, pad) {
+  const k = doek(TW, TH), g = k.getContext("2d"), m = TW * 0.08, bw = TW - 2 * m, bh = TH * 0.7;
+  g.fillStyle = "#f6f4ee"; g.fillRect(0, 0, TW, TH);
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.min(bw / iw, bh / ih), w = iw * s, h = ih * s;
+  g.drawImage(im, m + (bw - w) / 2, m + (bh - h) / 2, w, h);
+  g.fillStyle = "#151515";
+  g.font = `600 ${TW * 0.05}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  g.fillText(WERK.naam, m, TH - m - TW * 0.1);
+  g.font = `${TW * 0.025}px "Courier New", Courier, monospace`;
+  g.fillText(naamVan(pad).slice(0, 44), m, TH - m - TW * 0.045);
+  g.fillText("origineel · " + vandaag, m, TH - m);
+  return k;
+}
+
+/* ---------- de zine: knippen, plakken, en dan weer op het glas ---------- */
+function losgeknipt(g, tekst, x, y, maat, breed) {
+  const letters = ['900 {s}px "Arial Black", Impact, sans-serif', 'italic 700 {s}px Georgia, serif', '700 {s}px "Courier New", monospace',
+    '400 {s}px "Times New Roman", Times, serif', '800 {s}px "Helvetica Neue", Helvetica, sans-serif', '700 {s}px Impact, "Arial Black", sans-serif'];
+  const papier = [["#ffffff", "#111"], ["#111111", "#f4f1ea"], ["#d9d2c3", "#111"], ["#f2e14c", "#111"], ["#e8473c", "#fff"], ["#bcd3e6", "#111"]];
+  let cx = x, cy = y;
+  tekst.split(" ").forEach(woord => {
+    g.font = letters[0].replace("{s}", maat);
+    const wb = [...woord].reduce((a, ch) => a + g.measureText(ch).width * 1.08 + maat * 0.12, 0);
+    if (cx > x && cx + wb > x + breed) { cx = x; cy += maat * 1.25; }
+    [...woord].forEach(ch => {
+      const s = maat * (0.82 + Math.random() * 0.4), [bg, fg] = papier[Math.floor(Math.random() * papier.length)];
+      g.font = letters[Math.floor(Math.random() * letters.length)].replace("{s}", s.toFixed(1));
+      const w = g.measureText(ch).width + s * 0.22, h = s * 1.12;
+      g.save(); g.translate(cx + w / 2, cy); g.rotate((Math.random() - 0.5) * 0.24);
+      g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(-w / 2 + 2, -h * 0.78 + 2, w, h);
+      g.fillStyle = bg; g.beginPath();
+      g.moveTo(-w / 2 + Math.random() * 2, -h * 0.78); g.lineTo(w / 2 - Math.random() * 2, -h * 0.78 + Math.random() * 2);
+      g.lineTo(w / 2, h * 0.3 - Math.random() * 2); g.lineTo(-w / 2 + Math.random() * 3, h * 0.32); g.closePath(); g.fill();
+      g.fillStyle = fg; g.textAlign = "center"; g.fillText(ch, 0, 0); g.restore();
+      cx += w + maat * 0.04;
+    });
+    cx += maat * 0.4;
+  });
+  return cy;
+}
+function zineVan(bronVellen, gen) {
+  const k = doek(TW, TH), g = k.getContext("2d"), m = TW * 0.05, pw = (TW - 2 * m) / 2, ph = (TH - 2 * m) / 4;
+  g.fillStyle = "#f6f4ee"; g.fillRect(0, 0, TW, TH);
+  const regels = ["kopie van een kopie", "elke kopie vergeet iets", "stof van het glas", "100% · A4 · 1 ex.", "alles wat bewaard wordt is een kopie", `generatie ${gen}`, "nr. 1 · oplage: zoveel je wilt", WERK.naam.toLowerCase()];
+  for (let i = 0; i < 8; i++) {
+    const kol = i % 2, rij = Math.floor(i / 2), x = m + kol * pw, y = m + rij * ph;
+    g.save(); g.translate(x + pw / 2, y + ph / 2);
+    if (kol === 0) g.rotate(Math.PI);   // zo staat het na het vouwen goed
+    g.beginPath(); g.rect(-pw / 2, -ph / 2, pw, ph); g.clip();
+    if (i === 1) {
+      g.fillStyle = "#151515"; g.fillRect(-pw / 2, -ph / 2, pw, ph);
+      losgeknipt(g, WERK.naam.toUpperCase(), -pw / 2 + pw * 0.08, -ph / 2 + ph * 0.36, Math.min(pw, ph) * 0.17, pw * 0.84);
+      g.fillStyle = "#f4f1ea"; g.font = `${pw * 0.055}px "Courier New", monospace`; g.fillText("kopie · zine nr. 1", -pw / 2 + pw * 0.08, ph / 2 - ph * 0.08);
+    } else {
+      const b = bronVellen[(i * 3) % bronVellen.length], z = 1.3 + Math.random() * 1.4;
+      const sw = b.width / z, sh = sw * ph / pw * (0.7 + Math.random() * 0.25), sx = Math.random() * (b.width - sw), sy = b.height * 0.04 + Math.random() * Math.max(1, b.height * 0.66 - sh);
+      g.rotate((Math.random() - 0.5) * 0.09);
+      const dw = pw * (0.72 + Math.random() * 0.16), dh = dw * sh / sw;
+      g.fillStyle = "rgba(0,0,0,.2)"; g.fillRect(-dw / 2 + 3, -dh / 2 - ph * 0.06 + 3, dw, dh);
+      g.drawImage(b, sx, sy, sw, sh, -dw / 2, -dh / 2 - ph * 0.06, dw, dh);
+      g.fillStyle = "rgba(238,226,186,.6)";   // plakband
+      [[-dw / 2, -dh / 2 - ph * 0.06], [dw / 2, -dh / 2 - ph * 0.06]].forEach(([tx, ty], j) => { g.save(); g.translate(tx, ty); g.rotate(j ? 0.6 : -0.6); g.fillRect(-pw * 0.07, -ph * 0.025, pw * 0.14, ph * 0.05); g.restore(); });
+      g.rotate((Math.random() - 0.5) * 0.06);
+      if (i === 4) losgeknipt(g, "KOPIE", -pw * 0.38, ph * 0.38, Math.min(pw, ph) * 0.13, pw * 0.8);
+      else {
+        const tekst = regels[i % regels.length], fs = pw * 0.052;
+        g.font = `${fs}px "Courier New", monospace`; const tw = g.measureText(tekst).width + fs;
+        g.fillStyle = "#fff"; g.fillRect(-pw * 0.4, ph * 0.33 - fs, Math.min(tw, pw * 0.82), fs * 1.45);
+        g.fillStyle = "#111"; g.fillText(tekst, -pw * 0.4 + fs * 0.5, ph * 0.33, pw * 0.78);
+      }
+    }
+    g.restore();
+  }
+  // vouwlijnen en de snede in het midden
+  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1; g.setLineDash([6, 5]);
+  for (let r = 1; r < 4; r++) { g.beginPath(); g.moveTo(m, m + r * ph); g.lineTo(TW - m, m + r * ph); g.stroke(); }
+  g.beginPath(); g.moveTo(TW / 2, m); g.lineTo(TW / 2, TH - m); g.stroke();
+  g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = "#111";
+  g.beginPath(); g.moveTo(TW / 2, m + ph); g.lineTo(TW / 2, m + ph * 3); g.stroke();
+  g.fillStyle = "#111"; g.font = `${TW * 0.022}px "Courier New", monospace`; g.fillText("✂ hier knippen", TW / 2 + 6, m + ph + TW * 0.03);
+  return k;
+}
+
+/* ---------- toestand ---------- */
+let stapel = [], origineel = null, glasVel = null, glasGen = 0, glasNaam = "", fout = [0, 0, 0], fase = "laden", ft = 0, wacht = 0, laag = 0, nieuw = null;
+let bron = 0, rust = 0, scanY = -2, gloed = 0, zine = false, L = null;
+const nieuweFout = () => [(Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.012, (Math.random() - 0.5) * 0.014];
+const jit = i => { const h = n => { const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); }; return [h(1) - 0.5, h(2) - 0.5, h(3) - 0.5]; };
+function zetOrigineel(k, naam) {
+  stapel.forEach(s => s.doel && s.doel !== origineel && s.doel.free());
+  if (origineel) origineel.free();
+  stapel = [];
+  const t = texture(k, { mip: false }), o = vel8();
+  draw(naar, { s: t }, o); mip(o); gl.deleteTexture(t.tex);
+  origineel = glasVel = o; glasGen = 0; glasNaam = naam; fout = nieuweFout(); fase = "rust"; ft = 0; wacht = 0;
+  Kit.kick();
+}
+async function volgendOrigineel() {
+  if (fase === "scan" || fase === "uit") return;
+  fase = "laden"; zine = false;
+  const pad = bronnen[bron++ % bronnen.length], im = await Kit.image(pad);
+  zetOrigineel(origineelVan(im, pad), naamVan(pad));
+}
+function kopie() {
+  if (!glasVel || fase === "laden") return;
+  if (fase !== "rust") { wacht = Math.min(3, wacht + 1); return; }
+  const t = vel8();
+  draw(kopieer, { oud: glasVel, gen: glasGen + 1, zaad: Math.random() * 100, laag, eerste: glasGen === 0 ? 1 : 0, fout, schaal: 1.0035, maat: [TW, TH] }, t);
+  mip(t);
+  nieuw = { gen: glasGen + 1, doel: t, j: jit(glasGen + 1), t: 0 };
+  fase = "scan"; ft = 0; rust = 0;
+  Kit.kick();
+}
+function maakZine() {
+  if (fase !== "rust" || !stapel.length) { if (fase === "rust" && !stapel.length) { kopie(); wacht = 2; } return; }
+  const gekozen = [origineel, ...stapel.filter((s, i) => s.doel && (s.gen === 1 || i === stapel.length - 1 || i === Math.floor(stapel.length / 2))).map(s => s.doel)];
+  const vellen = gekozen.map(lees);
+  zetOrigineel(zineVan(vellen, stapel[stapel.length - 1].gen), "zine");
+  zine = true;
+}
+
+/* ---------- maten ---------- */
+function meet() {
+  const W = c.w, H = c.h, d = c.dpr, liggend = W > H * 1.05;
+  let gh, gx, gy, px, py, sch;
+  if (liggend) { gh = Math.min(H * 0.64, W * 0.36 * Math.SQRT2); gx = W * 0.3; gy = H * 0.54; sch = 0.8; px = W * 0.71; py = H * 0.47; }
+  else { gh = Math.min(H * 0.32, W * 0.56 * Math.SQRT2); gx = W * 0.5; gy = H * 0.69; sch = 0.78; px = W * 0.48; py = H * 0.25; }
+  if (Kit.tile) { gh = Math.min(gh, H * 0.58); }
+  const gw = gh / Math.SQRT2, rand = gh * 0.07, strook = gh * 0.17;
+  const glas = [gx, gy, gw / 2 + rand * 0.45, gh / 2 + rand * 0.45];
+  const romp = [gx, gy - strook / 2, glas[2] + rand * 1.4, glas[3] + rand * 1.0 + strook / 2];
+  const gleuf = liggend ? [romp[0] + romp[2] - 2 * d, gy - gh * 0.05, 4 * d, gh * 0.36] : [gx + gw * 0.05, romp[1] - romp[3] + 2 * d, gw * 0.36, 4 * d];
+  L = { W, H, d, liggend, gw, gh, gx, gy, pw: gw * sch, ph: gh * sch, px, py, glas, romp, gleuf };
+  // het schermpje en het bijschrift in de strook onder het glas
+  const css = (x, y) => [x / d, (H - y) / d], strookY = romp[1] - romp[3] + strook * 0.55;
+  const [lx, ly] = css(romp[0] + romp[2] - rand * 0.9, strookY), [bx, by] = css(romp[0] - romp[2] + rand * 0.9, strookY);
+  lcd.style.left = `${lx - lcd.offsetWidth}px`; lcd.style.top = `${ly - lcd.offsetHeight / 2}px`;
+  bij.style.left = `${bx}px`; bij.style.top = `${by - 7}px`;
+}
+c.onresize = () => { meet(); Kit.kick(); };
+meet();
+
+/* ---------- tekenen ---------- */
+function teken(v, x, y, hw, hh, hoek, extra = {}) {
+  const z = 9 * L.d;
+  use(vel, { doek: [L.W, L.H], mid: [x + 4 * L.d, y - 7 * L.d], helft: [hw, hh], hoek, rand: z * 2.6 / Math.min(hw, hh), soort: 1, zacht: z, s: v || origineel, toon: 0, scanY: 0, band: 0 });
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  use(vel, { doek: [L.W, L.H], mid: [x, y], helft: [hw, hh], hoek, rand: 0.01, soort: 0, zacht: z, s: v || origineel, toon: v ? -1 : 0.9, scanY: extra.scanY || 0, band: extra.band || 0 });
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+}
+// waar een vel in de waaier ligt (k = 0 is de bovenste)
+function waaier(k, j) {
+  const s = k < 10 ? k : 10 + (k - 10) * 0.12, R = L.ph * 1.3, hoek = 0.16 - s * 0.07 + j[2] * 0.025;
+  return [L.px - Math.sin(hoek) * R + j[0] * L.pw * 0.03, L.py - R + Math.cos(hoek) * R + j[1] * L.ph * 0.02, hoek];
+}
+function schermpje() {
+  const g = glasGen, balk = laag ? "▮▯▯▯▯" : "▮▮▮▮▯";
+  lcd.textContent = `${fase === "scan" ? "KOPIËREN ..." : "GENERATIE " + String(stapel.length ? stapel[stapel.length - 1].gen : 0).padStart(2, "0")}\n100% · A4 · 1 EX\nTONER ${balk}`;
+  bij.textContent = `op het glas: ${g === 0 ? (zine ? "de zine" : "het origineel") : "generatie " + g}`;
+}
+const SCAN = Kit.calm ? 0.05 : 1.5, UIT = Kit.calm ? 0.05 : 0.95;
+let tLcd = 0;
+Kit.loop((t, dt) => {
+  if (!L) meet();
+  rust += dt;
+  // vanzelf: als tegel steeds door, en op een stille pagina na een tijdje
+  if (fase === "rust" && (Kit.tile ? rust > 1.3 : rust > 9)) { if (glasGen >= (Kit.tile ? 11 : 18)) volgendOrigineel(); else kopie(); }
+  if (fase === "scan") {
+    ft += dt / SCAN;
+    scanY = L.glas[1] + L.glas[3] - Math.min(1, ft) * 2 * L.glas[3];
+    gloed = Math.sin(Math.min(1, ft) * Math.PI);
+    if (ft >= 1) { fase = "uit"; ft = 0; scanY = -2; stapel.push(nieuw);
+      // oude vellen gaan weg (alleen hun plaatje): onderop de stapel zie je er toch weinig van
+      const weg = stapel.length - BEWAAR; stapel.forEach((s, i) => { if (i < weg && s.doel && s.gen !== 1) { s.doel.free(); s.doel = null; } }); }
+  } else if (fase === "uit") {
+    ft += dt / UIT; gloed *= Math.exp(-dt * 6);
+    if (ft >= 1) { fase = "rust"; ft = 0; glasVel = nieuw.doel; glasGen = nieuw.gen; fout = nieuweFout(); nieuw = null; if (wacht > 0) { wacht--; kopie(); } }
+  } else gloed *= Math.exp(-dt * 6);
+  if ((tLcd -= dt) < 0) { tLcd = 0.12; schermpje(); }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, L.W, L.H);
+  draw(bak, { doek: [L.W, L.H], glas: L.glas, romp: L.romp, gleuf: L.gleuf, scanY, gloed, dpr: L.d });
+  if (!origineel) return;
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  // het vel op het glas ligt nooit helemaal recht: precies zo scheef als de volgende kopie wordt
+  teken(glasVel, L.gx - fout[0] * L.gw, L.gy - fout[1] * L.gw, L.gw / 2, L.gh / 2, -fout[2], { scanY, band: fase === "scan" ? L.gh * 0.035 : 0 });
+  // de stapel kopieën als waaier, de oudste onderop
+  const n = stapel.length, komt = fase === "uit" ? 1 : 0;
+  for (let i = 0; i < n - komt; i++) { const [x, y, h] = waaier(n - 1 - i, stapel[i].j); teken(stapel[i].doel, x, y, L.pw / 2, L.ph / 2, h); }
+  if (komt) {
+    // de nieuwe kopie komt uit de gleuf en glijdt op de stapel
+    const s = stapel[n - 1], e = 1 - Math.pow(1 - Math.min(1, ft), 3), [x1, y1, h1] = waaier(0, s.j);
+    const x0 = L.liggend ? L.romp[0] + L.romp[2] - L.pw * 0.45 : L.gleuf[0], y0 = L.liggend ? L.gleuf[1] : L.romp[1] - L.romp[3] + L.ph * 0.45;
+    gl.enable(gl.SCISSOR_TEST);
+    if (L.liggend) gl.scissor(Math.round(L.romp[0] + L.romp[2]), 0, L.W, L.H); else gl.scissor(0, 0, L.W, Math.round(L.romp[1] - L.romp[3]));
+    teken(s.doel, x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, L.pw / 2, L.ph / 2, h1 * e);
+    gl.disable(gl.SCISSOR_TEST);
+  }
+  gl.disable(gl.BLEND);
+});
+
+/* ---------- bediening ---------- */
+const prik = () => { rust = 0; };
+["pointerdown", "keydown", "wheel"].forEach(n => addEventListener(n, prik, { passive: true }));
+Kit.hint("klik voor een kopie — elke kopie wordt gemaakt van de vorige — zine knipt en plakt de stapel tot een nieuw origineel");
+if (!Kit.tile) {
+  Kit.onTap(kopie);
+  addEventListener("keydown", e => { if (e.target.closest?.("button")) return; if (e.key === " " || e.key === "Enter") { kopie(); e.preventDefault(); } });
+}
+Kit.knop("kopie", kopie);
+Kit.knop("toner bijna op", b => { laag = 1 - laag; b.textContent = laag ? "nieuwe toner" : "toner bijna op"; });
+Kit.knop("zine", maakZine);
+Kit.knop("ander origineel", volgendOrigineel);
+volgendOrigineel();
+</script>
+</body>
+</html>

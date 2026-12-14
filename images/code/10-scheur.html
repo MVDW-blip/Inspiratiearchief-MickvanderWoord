@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>scheur</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -130,7 +131,7 @@ function natuur(t) {
   }
 }
 
-const beelden = ["lamp.jpg", "koplamp.jpg", "gezicht.jpg", "raam.jpg", "masker.jpg"], klaar = {};
+const beelden = Kit.archief(["lamp.jpg", "koplamp.jpg", "gezicht.jpg", "raam.jpg", "masker.jpg"]), klaar = {};
 let nr = 0, weg = 0, boven = null, onder = null, valt = 0;
 const laad = async i => (klaar[i % beelden.length] = klaar[i % beelden.length] || texture(await Kit.image(beelden[i % beelden.length])));
 async function klaarzetten() { boven = await laad(nr); onder = await laad(nr + 1); Kit.kick(); }

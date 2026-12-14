@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>scherptediepte</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: ns-resize; }
+  .ring { position: fixed; z-index: 4; left: 50%; bottom: 6px; width: min(560px, 92vw); height: 44px; transform: translateX(-50%); overflow: hidden; pointer-events: none;
+    background: linear-gradient(90deg, rgba(0,0,0,0), rgba(12,12,12,.94) 16%, rgba(12,12,12,.94) 84%, rgba(0,0,0,0)); color: #9a9a9a;
+    font: 10px/1 Menlo, Monaco, "Courier New", monospace; letter-spacing: .04em; }
+  .ring .schaal { position: absolute; inset: 0; }
+  .ring .m { position: absolute; top: 6px; transform: translateX(-50%); white-space: nowrap; }
+  .ring .m::after { content: ""; position: absolute; left: 50%; top: 13px; width: 1px; height: 6px; background: currentColor; }
+  .ring .zone { position: absolute; top: 25px; height: 3px; background: #ff7a3c; }
+  .ring .index { position: absolute; left: 50%; top: 0; height: 30px; width: 1px; background: #fff; }
+  .ring .lees { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; color: #eee; }
+  html.tegel .ring { display: none; }
+</style>
+</head>
+<body>
+<script>
+// Een pagina met echte scherptediepte: achterin je naam en een muur met lichtjes, in het midden het werk, vooraan een paar woorden.
+// Je kunt niet alles tegelijk scherp zien. Hoe hoger je muis, hoe verder je scherpstelt; het diafragma bepaalt hoeveel er meedoet. Kies.
+const { gl, c, program, use, into, draw, target, texture } = Kit.webgl({ max: Kit.tile ? 1 : 1.25 });
+const P = WERK.projecten, R = Kit.tile ? 3 : Kit.touch ? 4 : 5, STOPS = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16];
+const BRAND = 0.05, SENSOR = 0.024, VLOER = -1.2, HEL = 0.12, F0 = 1 / Math.tan(0.436), MUUR = 15, DIEP = 40;
+const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+
+/* ---------- programma's ---------- */
+// een vlak in de ruimte: kleur (met lichtjes boven wit) of alleen hoe ver weg het is
+const kaart = program(`
+  in vec2 t; in float d; uniform sampler2D s; uniform float glans, modus; out vec4 uit;
+  void main() { vec4 k = texture(s, t); if (k.a < (modus > 0.5 ? 0.5 : 0.004)) discard;
+    if (modus > 0.5) { uit = vec4(d / ${DIEP}.0, 0.0, 0.0, 1.0); return; }
+    vec3 c = k.rgb; float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c *= 1.0 + glans * pow(max(l - 0.72, 0.0) / 0.28, 3.0);
+    c *= exp(-d * 0.03);
+    uit = vec4(c * k.a, k.a); }`, `
+  uniform vec3 mid; uniform vec2 maat; uniform float vloer, F, asp, hel, adem; out vec2 t; out float d;
+  void main() { int i = gl_VertexID; vec2 q = vec2(i == 1 || i == 2 || i == 4 ? 1.0 : -1.0, i == 2 || i == 4 || i == 5 ? 1.0 : -1.0);
+    t = q * 0.5 + 0.5;
+    vec3 w = vloer > 0.5 ? vec3(mid.x + q.x * maat.x, mid.y, mid.z + q.y * maat.y) : mid + vec3(q.x * maat.x, q.y * maat.y, 0.0);
+    float ch = cos(hel), sh = sin(hel); vec3 p = vec3(w.x, w.y * ch + w.z * sh, -w.y * sh + w.z * ch);
+    d = p.z; gl_Position = vec4(p.x * F * adem / asp, p.y * F * adem, 0.0, p.z); }`);
+// de lens: elk punt wordt een zeshoekje zo groot als zijn verwarringscirkel. Wat achter iets scherps ligt, mag daar niet overheen lekken.
+const dof = program(`
+  uniform sampler2D s, dz; uniform vec2 px; uniform float S, A, schaal, maxR, bokeh, t; uniform int R;
+  float coc(float d) { return min(maxR, A * ${BRAND} * abs(d - S) / (max(d, 0.02) * max(S - ${BRAND}, 0.001)) * schaal); }
+  vec2 hoek(int i) { float a = float(i) * 1.0471976 + 0.2; return vec2(cos(a), sin(a)); }
+  void main() {
+    float d0 = texture(dz, uv).r * ${DIEP}.0, c0 = coc(d0), stap = maxR / float(R);
+    vec3 som = texture(s, uv).rgb; float w = 1.0;
+    vec2 jit = (hash2(gl_FragCoord.xy + fract(t * 7.0) * 61.0) - 0.5) * 0.95;   // elk punt een beetje anders: geen trapjes, maar korrel
+    for (int k = 1; k <= 6; k++) { if (k > R) break;
+      for (int z = 0; z < 6; z++) { vec2 a = hoek(z), b = hoek(z + 1);
+        for (int j = 0; j < 6; j++) { if (j >= k) break;
+          vec2 o = (mix(a, b, float(j) / float(k)) * float(k) + jit) * stap; float r = length(o);
+          vec2 su = uv + o * px;
+          float ds = texture(dz, su).r * ${DIEP}.0, cs = coc(ds);
+          if (ds > d0) cs = min(cs, c0);
+          float wt = clamp((cs - r) / stap + 0.5, 0.0, 1.0);
+          vec3 k3 = texture(s, su).rgb;
+          wt *= 1.0 + bokeh * smoothstep(1.2, 5.0, dot(k3, vec3(0.3, 0.5, 0.2)));
+          som += k3 * wt; w += wt; } } }
+    uit = vec4(som / w, 0.5 + 0.5 * sign(d0 - S) * c0 / maxR);
+  }`);
+// afdruk: kleurranden in de onscherpte (vóór de focus paars, erachter groen), een randje vignet en korrel
+const af = program(`
+  uniform sampler2D s; uniform float t, korrel;
+  void main() { vec4 m = texture(s, uv); float c = m.a * 2.0 - 1.0; vec2 dir = (uv - 0.5) * abs(c) * 0.008;
+    vec3 k = vec3(texture(s, uv + dir).r, m.g, texture(s, uv - dir).b);
+    k *= c < 0.0 ? mix(vec3(1.0), vec3(1.07, 0.94, 1.09), -c) : mix(vec3(1.0), vec3(0.94, 1.05, 0.95), c);
+    k = k * 1.2 / (1.0 + 0.2 * k);
+    vec2 q = uv - 0.5; k *= 1.0 - dot(q, q) * 0.55;
+    k += (hash(gl_FragCoord.xy + fract(t) * 97.0) - 0.5) * korrel;
+    uit = vec4(k, 1.0); }`);
+
+/* ---------- de dingen in de ruimte ---------- */
+const doek = (w, h) => { const e = document.createElement("canvas"); e.width = w; e.height = h; return [e, e.getContext("2d")]; };
+const regels = (g, tekst, breed) => { const r = []; let l = ""; tekst.split(" ").forEach(w => { if (l && g.measureText(l + " " + w).width > breed) { r.push(l); l = w; } else l = l ? l + " " + w : w; }); if (l) r.push(l); return r; };
+function lichtjes() {
+  const [e, g] = doek(2048, 900), l = g.createLinearGradient(0, 0, 0, 900);
+  l.addColorStop(0, "#020203"); l.addColorStop(1, "#0c0b0a"); g.fillStyle = l; g.fillRect(0, 0, 2048, 900);
+  for (let s = 0; s < 6; s++) {
+    const y0 = 90 + s * 125 + Math.random() * 30, zak = 50 + Math.random() * 90, n = 22 + (s % 3) * 4;
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5 + (Math.random() - 0.5) * 0.4) / n, x = u * 2048, y = y0 + zak * 4 * u * (1 - u), r = 6 + Math.random() * 4, warm = Math.random() < 0.8;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r * 2);
+      gr.addColorStop(0, "#fff"); gr.addColorStop(0.45, warm ? "#ffd29a" : "#a8ccff"); gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr; g.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+    }
+  }
+  return e;
+}
+function vloer() {
+  const [e, g] = doek(1024, 2048), zv = z => 2048 - (z - 0.3) / (MUUR - 0.3) * 2048;
+  g.fillStyle = "#0e0e0f"; g.fillRect(0, 0, 1024, 2048);
+  g.fillStyle = "#262626"; g.fillRect(510, 0, 4, 2048);
+  for (let i = 2; i < MUUR * 4; i++) {
+    const z = i / 4, heel = i % 4 === 0;
+    g.fillStyle = heel ? "#404040" : "#1d1d1d"; g.fillRect(0, zv(z) - (heel ? 2 : 1), 1024, heel ? 4 : 2);
+    if (heel) { g.fillStyle = "#7a7a7a"; g.font = "bold 30px Menlo, monospace"; g.fillText(z + " m", 530, zv(z) - 10); }
+  }
+  return e;
+}
+function naamDoek(twee) {
+  const w = WERK.naam.split(" "), r = twee && w.length > 1 ? [w.slice(0, Math.ceil(w.length / 2)).join(" "), w.slice(Math.ceil(w.length / 2)).join(" ")] : [WERK.naam];
+  const [e, g] = doek(2048, r.length > 1 ? 1000 : 480);
+  let px = 400; g.font = `700 ${px}px ${FONT}`; const br = Math.max(...r.map(x => g.measureText(x).width)); px = Math.min(px, px * 1960 / br);
+  g.font = `700 ${px}px ${FONT}`; g.fillStyle = "#f3f1ec"; g.textAlign = "center"; g.textBaseline = "middle";
+  r.forEach((x, i) => g.fillText(x, 1024, e.height / 2 + (i - (r.length - 1) / 2) * px * 1.02));
+  return e;
+}
+function ingelijst(im) {
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.min(1, 900 / Math.max(iw, ih)), w = Math.round(iw * s), h = Math.round(ih * s), b = Math.round(Math.max(w, h) * 0.05);
+  const [e, g] = doek(w + 2 * b, h + 2 * b);
+  g.fillStyle = "#efede7"; g.fillRect(0, 0, e.width, e.height); g.drawImage(im, b, b, w, h);
+  g.strokeStyle = "rgba(0,0,0,.3)"; g.strokeRect(b - 0.5, b - 0.5, w + 1, h + 1);
+  return e;
+}
+function bordje(w) {
+  const [e, g] = doek(800, 420);
+  g.fillStyle = "#e9e6df"; g.fillRect(0, 0, 800, 420); g.fillStyle = "#111";
+  g.font = `700 78px ${FONT}`; g.fillText(w.titel, 40, 112);
+  g.font = `400 34px ${FONT}`; regels(g, w.zin, 720).slice(0, 5).forEach((l, i) => g.fillText(l, 40, 180 + i * 44));
+  return e;
+}
+const lang = s => { let r = s || ""; for (let i = 0; i < 12; i++) r = r.replace(/\[([^\[\]|]*)\|([^\[\]]*)\]/g, "$2"); return r.replace(/\{[^}]*\}/g, "").replace(/\s+/g, " ").replace(/\s+([,.?!])/g, "$1").trim(); };
+function over() {
+  const [m, mg] = doek(1000, 10); mg.font = `400 40px ${FONT}`; const r = regels(mg, lang(WERK.over), 900);
+  const [e, g] = doek(1000, 150 + r.length * 54);
+  g.fillStyle = "#151515"; g.fillRect(0, 0, e.width, e.height);
+  g.fillStyle = "#8a8a8a"; g.font = `400 28px Menlo, monospace`; g.fillText("over", 50, 70);
+  g.fillStyle = "#ebe8e1"; g.font = `400 40px ${FONT}`; r.forEach((l, i) => g.fillText(l, 50, 130 + i * 54));
+  return e;
+}
+function zin() {
+  const [e, g] = doek(1024, 300); g.fillStyle = "#f3f1ec"; g.font = `500 66px ${FONT}`;
+  regels(g, "je kunt niet alles tegelijk scherp zien. kies.", 980).forEach((l, i) => g.fillText(l, 10, 90 + i * 84));
+  return e;
+}
+function slinger() {
+  const [e, g] = doek(1024, 256);
+  for (let i = 0; i < 11; i++) {
+    const u = (i + 0.5) / 11, x = u * 1024, y = 40 + 150 * 4 * u * (1 - u), r = 11;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r * 2); gr.addColorStop(0, "#fff"); gr.addColorStop(0.45, "#ffd6a0"); gr.addColorStop(1, "rgba(255,200,140,0)");
+    g.fillStyle = gr; g.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+  }
+  return e;
+}
+const lijst = [], voeg = o => (lijst.push(o), o), maat = (e, hw) => [hw, hw * e.height / e.width];
+const muur = lichtjes(); voeg({ tex: texture(muur), mid: [0, 1.4, MUUR], maat: [13, 13 * 900 / 2048], glans: 7, vast: true, k: MUUR });
+voeg({ tex: texture(vloer()), mid: [0, VLOER, (0.3 + MUUR) / 2], maat: [7, (MUUR - 0.3) / 2], vloer: true, vast: true, k: MUUR - 0.05 });
+[false, true].forEach(twee => { const e = naamDoek(twee); voeg({ tex: texture(e), mid: [0, twee ? 1.5 : 1.15, 11], maat: maat(e, twee ? 2.6 : 4.6), vast: true, naam: twee ? "staand" : "liggend", k: 11 }); });
+const PLEK = [[-0.95, 1.9], [0.9, 2.5], [-1.45, 3.2], [1.4, 4.1], [-2.1, 5.1], [2.0, 6.3], [-2.7, 7.7], [2.6, 9.2]];
+P.slice(0, PLEK.length).forEach((w, i) => {
+  const [x, z] = PLEK[i], H = 0.62 + (i % 3) * 0.16, kant = Math.sign(x);
+  const beeld = voeg({ tex: null, bx: x, mid: [x, VLOER + 0.32 + H / 2, z], maat: [H * 0.4, H / 2], glans: 1.2, k: z });
+  const b = bordje(w), kaartje = voeg({ tex: texture(b), bx: x + kant * (H * 0.4 + 0.33), mid: [0, VLOER + 0.42, z - 0.02], maat: [0.25, 0.25 * 420 / 800], k: z - 0.02 });
+  Kit.image("werk/" + w.beeld).then(im => { const e = ingelijst(im); beeld.tex = texture(e); beeld.maat = [H / 2 * e.width / e.height, H / 2]; kaartje.bx = x + kant * (beeld.maat[0] + 0.33); Kit.kick(); });
+});
+const o = over(); voeg({ tex: texture(o), bx: 0.25, mid: [0, -0.25, 3.6], maat: maat(o, 0.62), k: 3.6 });
+const z1 = zin(); voeg({ tex: texture(z1), bx: -0.05, mid: [0, 0, 0.56], schermY: -0.72, maat: maat(z1, 0.13), k: 0.56, vast: true });   // staat precies zo laag als de muis moet om hem scherp te krijgen
+const s1 = slinger(); voeg({ tex: texture(s1), bx: 0.12, mid: [0, 0.27, 0.8], maat: maat(s1, 0.5), glans: 6, k: 0.8, vast: true });
+lijst.sort((a, b) => b.k - a.k);
+
+/* ---------- de ring om de lens ---------- */
+const ring = document.createElement("div");
+ring.className = "ring"; ring.setAttribute("aria-hidden", "true");
+ring.innerHTML = `<div class="schaal"></div><div class="index"></div><div class="lees"></div>`;
+document.body.appendChild(ring);
+const schaal = ring.firstChild, lees = ring.querySelector(".lees"), zone = document.createElement("div");
+zone.className = "zone"; schaal.appendChild(zone);
+const MERK = [0.3, 0.4, 0.5, 0.7, 1, 1.5, 2, 3, 5, 10, Infinity].map(d => { const s = document.createElement("span"); s.className = "m"; s.textContent = isFinite(d) ? String(d).replace(".", ",") : "∞"; schaal.appendChild(s); return { d: isFinite(d) ? Math.sqrt(1 / d) : 0, s }; });
+const meter = d => !isFinite(d) || d > 60 ? "∞" : (d < 1 ? d.toFixed(2) : d.toFixed(1)).replace(".", ",") + " m";
+let ringW = 0, laatsteLees = "";
+function ringZet(dio, N) {
+  ringW = ring.clientWidth || ringW; const sc = ringW * 0.55, x = d => ringW / 2 + (d - Math.sqrt(dio)) * sc;   // de schaal loopt met de wortel: verre afstanden staan niet op elkaar
+  MERK.forEach(m => { m.s.style.left = x(m.d).toFixed(1) + "px"; });
+  const f = BRAND, H = f * f / (N * 0.00003) + f, S = dio < 1e-3 ? 1e4 : 1 / dio;
+  const dichtbij = S * (H - f) / (H + S - 2 * f), ver = S < H ? S * (H - f) / (H - S) : Infinity;
+  const a = isFinite(ver) ? Math.sqrt(1 / ver) : 0, b = Math.sqrt(1 / dichtbij);
+  zone.style.left = x(a).toFixed(1) + "px"; zone.style.width = Math.max(1, (b - a) * sc).toFixed(1) + "px";
+  const tekst = `f/${String(N).replace(".", ",")} · scherp op ${meter(S)} · ${meter(dichtbij)} tot ${meter(ver)}`;
+  if (tekst !== laatsteLees) { lees.textContent = tekst; laatsteLees = tekst; }
+}
+
+/* ---------- scherpstellen ---------- */
+let stop = Kit.tile ? 0 : 1, dio = 0.5, doel = 0.5, toets = -1e9;
+// hoe hoger op het scherm, hoe verder: je wijst naar de plek op de vloer. Het onderste stukje is voor wat vlak voor de lens staat.
+function dioVan(py) {
+  const Fe = F0 * Math.min(1, (c.w / c.h) * 1.1), Y = 1 - 2 * py, s = Math.sin(HEL), co = Math.cos(HEL), h = -VLOER, Y0 = -0.45;
+  const opVloer = Y => { const n = Fe * s - Y * co; if (n <= 1e-4) return 0; const z = h * (Fe * co + Y * s) / n; return 1 / (h * s + z * co); };
+  if (Y >= Y0) return opVloer(Y);
+  const d0 = opVloer(Y0); return d0 + (1 / 0.3 - d0) * Math.min(1, (Y0 - Y) / (Y0 + 1));
+}
+Kit.hint("beweeg op en neer om scherp te stellen: boven is ver, onder is dichtbij — scroll voor het diafragma");
+const schuif = Kit.schuif("diafragma", 0, STOPS.length - 1, stop, v => { stop = Math.round(v); }).querySelector("input");
+addEventListener("wheel", e => { stop = Math.max(0, Math.min(STOPS.length - 1, stop + Math.sign(e.deltaY))); schuif.value = stop; Kit.kick(); }, { passive: true });
+addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  if (e.target.closest && e.target.closest("input")) return;
+  doel = Math.max(0, Math.min(1 / 0.3, (performance.now() - toets < 5000 ? doel : dio) + (e.key === "ArrowUp" ? -0.12 : 0.12)));
+  toets = performance.now(); e.preventDefault(); Kit.kick();
+});
+addEventListener("pointermove", () => { toets = -1e9; });
+
+let scene = null, dz = null, wazig = null;
+function maak() { [scene, dz, wazig].forEach(x => x && x.free()); scene = target(c.w, c.h); dz = target(c.w, c.h); wazig = target(c.w, c.h); }
+c.onresize = maak;
+maak();
+
+Kit.loop((t, dt) => {
+  const asp = c.w / c.h, Fe = F0 * Math.min(1, asp * 1.1), xs = Math.min(1, Math.max(0.42, asp / 1.5)), staand = asp < 0.9;
+  if (performance.now() - toets > 5000) doel = dioVan(Kit.pointer.y);
+  dio += (doel - dio) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 6));
+  const N = STOPS[stop], S = dio < 1e-3 ? 1e4 : 1 / dio, adem = 1 + 0.035 * Math.min(dio, 3.4) / 3.4;
+  const teken = modus => lijst.forEach(o => {
+    if (!o.tex || (o.naam && o.naam !== (staand ? "staand" : "liggend"))) return;
+    use(kaart, { s: o.tex, glans: o.glans || 0, modus, mid: [o.bx !== undefined ? o.bx * (o.vast ? 1 : xs) : o.mid[0], o.schermY !== undefined ? (o.schermY * o.mid[2] / (Fe * adem) - o.mid[2] * Math.sin(HEL)) / Math.cos(HEL) : o.mid[1], o.mid[2]], maat: o.maat, vloer: o.vloer ? 1 : 0, F: Fe, asp, hel: HEL, adem });
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  });
+  into(scene);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  teken(0);
+  gl.disable(gl.BLEND);
+  into(dz);
+  gl.clearBufferfv(gl.COLOR, 0, [1, 0, 0, 1]);
+  teken(1);
+  const m = Math.min(c.w, c.h);
+  draw(dof, { s: scene, dz, px: [1 / c.w, 1 / c.h], S, A: BRAND / N, schaal: m / SENSOR, maxR: m * (Kit.tile ? 0.04 : 0.05), bokeh: 1.5, R, t }, wazig);
+  draw(af, { s: wazig, t, korrel: 0.035 });
+  if (!Kit.tile) ringZet(dio, N);
+});
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>slijmzwam</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -66,7 +67,7 @@ const kijk = program(`
     uit = vec4(k * licht, 1.0);
   }`);
 
-const beelden = ["gezicht.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg", "masker.jpg"], klaar = {};
+const beelden = Kit.archief(["gezicht.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg", "masker.jpg"]), klaar = {};
 let nr = 0, foto = null, opnieuw = 1, kleur = 1, doel = 1;
 async function toon(i) {
   nr = i % beelden.length;

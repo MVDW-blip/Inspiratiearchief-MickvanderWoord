@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>spleet</title>
+<script src="kit.js"></script>
+<style>
+  .doek { cursor: ew-resize; }
+  .oog { position: fixed; z-index: 4; right: 16px; pointer-events: none; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.06em;
+    color: #ff5a44; text-align: right; white-space: pre; background: rgba(0, 0, 0, 0.6); padding: 4px 7px; }
+  html.tegel .oog { display: none; }
+</style>
+</head>
+<body>
+<div class="oog" aria-live="polite"></div>
+<script>
+// Spleetfoto (slit-scan) van de 3D-modellen uit dit archief: van elk beeldje van de camera blijft maar één smal streepje over, en die streepjes schuiven naast elkaar.
+// Zo wordt de tijd een richting op het scherm. Een fotofinish toont geen moment maar een duur: wat stilstaat wordt een streep, wat draait wordt een vorm die nooit heeft bestaan.
+const { gl, c, program, use, draw, target, mesh } = Kit.webgl({ max: 1.5 });
+const klein = Kit.tile || Kit.touch, LS = klein ? 320 : 512, T = klein ? 720 : 1440, R = 0.3;
+const oogTekst = document.querySelector(".oog");
+
+/* ---------- de camera: een eigen doek met diepte ---------- */
+function oogje() {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, LS, LS);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
+    .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, LS, LS);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb, w: LS, h: LS };
+}
+let nu = oogje(), vorig = oogje(), laatst = nu;
+// het geheugen: één kolom per tijdstip, één rij per plek op de spleet (een ring die steeds wordt overschreven)
+const geheugen = target(T, LS, { wrap: gl.REPEAT });
+
+/* ---------- programma's ---------- */
+// hard licht van linksboven, twee gekleurde randlichten: zo lezen de vegen als vorm
+const vorm = program(`
+  in vec3 n; uniform vec3 kleur; out vec4 uit;
+  void main() {
+    vec3 N = normalize(n); if (N.z < 0.0) N = -N;
+    vec3 L = normalize(vec3(-0.62, 0.6, 0.5));
+    float d = dot(N, L), sleutel = smoothstep(0.0, 0.05, d) * (0.6 + 0.4 * d);
+    float rand = pow(clamp(1.0 - N.z, 0.0, 1.0), 2.2);
+    vec3 k = kleur * sleutel;
+    k += vec3(1.0, 0.27, 0.08) * rand * smoothstep(-0.15, 0.5, N.x) * 1.35;
+    k += vec3(0.16, 0.5, 1.0) * rand * smoothstep(-0.15, 0.5, -N.x) * 1.15;
+    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+    k += vec3(1.0) * pow(max(dot(N, H), 0.0), 80.0) * step(0.0, d) * 0.9;
+    k += kleur * 0.03;
+    uit = vec4(k, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, r, stand; uniform vec3 mid; out vec3 n;
+  void main() { vec4 q = stand * vec4(a - mid, 1.0); n = mat3(r) * mat3(stand) * b; gl_Position = m * q; }`);
+// een paar kolommen erbij: van het vorige naar het nieuwe beeldje, zodat snelle zwiepers niet trappen
+const schrijf = program(`
+  uniform sampler2D a, b; uniform float h0, n, T, modus, R, breed;
+  vec2 spleet(float s) { if (modus < 0.5) return vec2(0.5, s); if (modus < 1.5) return vec2(s, 0.5); float h = s * 6.2831853; return 0.5 + R * vec2(cos(h), sin(h)); }
+  vec2 dwars(float s) { if (modus < 0.5) return vec2(1.0, 0.0); if (modus < 1.5) return vec2(0.0, 1.0); float h = s * 6.2831853; return vec2(cos(h), sin(h)); }
+  void main() {
+    float f = (mod(gl_FragCoord.x - h0 + T, T)) / max(n, 1.0);
+    vec2 q = spleet(uv.y), d = dwars(uv.y) * breed;
+    vec3 x = (texture(a, q - d).rgb + texture(a, q).rgb * 2.0 + texture(a, q + d).rgb) * 0.25;
+    vec3 y = (texture(b, q - d).rgb + texture(b, q).rgb * 2.0 + texture(b, q + d).rgb) * 0.25;
+    uit = vec4(mix(x, y, clamp(f, 0.0, 1.0)), 1.0);
+  }`);
+// het scherm: de tijd als richting (staand: van rechts naar links, liggend: van boven naar onder, rond: van binnen naar buiten)
+const toon = program(`
+  uniform sampler2D h; uniform float kop, T, modus, asp, snel, t, tegel;
+  void main() {
+    vec2 p = uv; float oud, s;
+    if (modus < 0.5) { oud = 1.0 - p.x; s = p.y; }
+    else if (modus < 1.5) { oud = 1.0 - p.y; s = p.x; }
+    else { vec2 d = (p - 0.5) * vec2(asp, 1.0); oud = length(d) / (0.5 * length(vec2(asp, 1.0))); s = fract(atan(d.y, d.x) / 6.2831853 + 1.0); }
+    float u = (kop - 0.5 - oud * (T - 1.0)) / T;
+    vec3 k = texture(h, vec2(u, s)).rgb;
+    float sec = oud * T / snel, w = fwidth(sec);   // om de seconde een dun lijntje, zoals op een fotofinish
+    k += vec3(0.55, 0.57, 0.6) * 0.08 * (1.0 - smoothstep(0.0, w * 1.5, abs(fract(sec + 0.5) - 0.5))) * (1.0 - tegel);
+    k = mix(k, vec3(1.0, 0.16, 0.1), (1.0 - smoothstep(0.0, fwidth(oud) * 2.5, oud)) * 0.9);   // nu
+    k *= 1.0 - 0.3 * pow(length(uv - 0.5) * 1.3, 2.5);
+    k += (hash(gl_FragCoord.xy + fract(t) * 71.0) - 0.5) * 0.03;
+    uit = vec4(k, 1.0);
+  }`);
+// de camera zelf, klein in de hoek, met de spleet als rode lijn
+const inzet = program(`
+  uniform sampler2D s; uniform float modus, R, px;
+  void main() {
+    vec3 k = texture(s, uv).rgb * 0.92;
+    float d = modus < 0.5 ? abs(uv.x - 0.5) : modus < 1.5 ? abs(uv.y - 0.5) : abs(length(uv - 0.5) - R);
+    k = mix(k, vec3(1.0, 0.15, 0.08), 1.0 - smoothstep(px * 0.7, px * 2.0, d));
+    vec2 e = min(uv, 1.0 - uv); k = mix(k, vec3(0.45), step(min(e.x, e.y), px * 1.3));
+    uit = vec4(k, 1.0);
+  }`);
+
+/* ---------- de modellen ---------- */
+const NAMEN = ["kasteel", "verbinding", "dagen", "code", "lijst", "pak", "container"];
+const MAAT = { kasteel: 0.9, verbinding: 0.95, dagen: 0.92, code: 0.85, lijst: 0.95, pak: 0.8, container: 1.0 };
+const modellen = {};
+let model = null, wie = 0;
+function haal(i) {
+  const naam = NAMEN[i % NAMEN.length];
+  return modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+    const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let k = 0; k < p.length; k += 4) for (let a = 0; a < 3; a++) { const v = p[k + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+    const mid = lo.map((v, a) => (v + hi[a]) / 2);
+    let rad = 0.01; for (let k = 0; k < p.length; k += 4) rad = Math.max(rad, Math.hypot(p[k] / 32767 - mid[0], p[k + 1] / 32767 - mid[1], p[k + 2] / 32767 - mid[2]));
+    return { m: mesh(ruw), mid, rad, naam };
+  });
+}
+function stand(x, y, z, [a, b, d], s) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cd = Math.cos(d), sd = Math.sin(d);
+  return [cb * cd * s, cb * sd * s, -sb * s, 0, (sa * sb * cd - ca * sd) * s, (sa * sb * sd + ca * cd) * s, sa * cb * s, 0, (ca * sb * cd + sa * sd) * s, (ca * sb * sd - sa * cd) * s, ca * cb * s, 0, x, y, z, 1];
+}
+
+/* ---------- beweging ---------- */
+const st = { om: 0, vom: 0.8, x: 0, y: 0, kan: 0 };
+function stap(dt, t, p) {
+  const k = 1 - Math.exp(-dt * 2.4);
+  st.vom += ((Kit.calm ? 0.25 : 0.8) - st.vom) * (1 - Math.exp(-dt * 0.5));
+  if (p.real) st.vom += Math.max(-6, Math.min(6, p.dx * 10));   // een zwieper met de muis
+  st.om += st.vom * dt;
+  st.x += ((p.x - 0.5) * 1.5 - st.x) * k;
+  st.y += ((0.5 - p.y) * 1.2 - st.y) * k;
+  st.kan = 0.35 * Math.sin(t * 0.37) + 0.22 * Math.sin(t * 0.91 + 1);
+}
+const cam = Kit.camera({ om: 0, op: 0.1, ver: 3.1, asp: 1, hoek: 0.74 });
+function filmen(o) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, o.fb);
+  gl.viewport(0, 0, LS, LS);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!model) return;
+  gl.enable(gl.DEPTH_TEST);
+  use(vorm, { m: cam.m, r: cam.r, mid: model.mid, kleur: [1, 0.95, 0.88], stand: stand(st.x, st.y, 0, [st.kan, st.om, 0.18 * Math.sin(st.om * 0.5)], MAAT[model.naam] / model.rad) });
+  model.m.draw();
+  gl.disable(gl.DEPTH_TEST);
+}
+let kop = 0, acc = 0, modus = 0, snel = Kit.tile ? 260 : 300;
+function schrijven(n) {
+  const h0 = kop, deel = (x, w) => { gl.scissor(x, 0, w, LS); draw(schrijf, { a: vorig, b: nu, h0, n, T, modus, R, breed: 1 / LS }, geheugen); };
+  gl.enable(gl.SCISSOR_TEST);
+  if (h0 + n <= T) deel(h0, n); else { deel(h0, T - h0); deel(0, h0 + n - T); }
+  gl.disable(gl.SCISSOR_TEST);
+  kop = (h0 + n) % T;
+}
+const wissel = () => { [nu, vorig] = [vorig, nu]; laatst = vorig; };
+// bij het begin: alvast een scherm vol geschiedenis, alsof hij al even draaide
+function voorvullen(t0) {
+  const stapje = 6, nep = { x: 0.5, y: 0.5, dx: 0, real: false };
+  for (let k = 0; k * stapje < T; k++) {
+    const tt = t0 - (T - k * stapje) / snel;
+    nep.x = 0.5 + 0.28 * Math.sin(tt * 0.9) * Math.cos(tt * 0.23); nep.y = 0.5 + 0.22 * Math.sin(tt * 1.27 + 1);
+    stap(stapje / snel, tt, nep); filmen(nu); schrijven(stapje); wissel();
+  }
+}
+let begonnen = false;
+function volgende(i = wie + 1) {
+  wie = i;
+  haal(wie).then(m => { if (NAMEN[wie % NAMEN.length] !== m.naam) return; model = m; zeg(); if (!begonnen) { begonnen = true; voorvullen(0); } Kit.kick(); });
+}
+volgende(0);
+
+/* ---------- knoppen ---------- */
+const MODI = ["staand", "liggend", "rond"], RICHTING = ["de tijd loopt van rechts naar links", "de tijd loopt van boven naar onder", "de tijd loopt van binnen naar buiten"];
+function zeg() { oogTekst.textContent = `NU · SPLEET ${MODI[modus].toUpperCase()}\n${(T / snel).toFixed(1)} s op het scherm\n${model ? model.naam : "…"}`; }
+Kit.hint("beweeg om het model langs de spleet te duwen — elk streepje is een moment — klik voor een zwieper");
+const kModus = Kit.knop("spleet: staand", b => { modus = (modus + 1) % 3; b.textContent = "spleet: " + MODI[modus]; b.title = RICHTING[modus]; zeg(); });
+Kit.schuif("snelheid", 60, 720, snel, v => { snel = v; zeg(); });
+Kit.knop("ander model", () => volgende());
+Kit.onTap(() => { st.vom += (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 3); });
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("button, input")) return;
+  if (e.key === " ") { kModus.click(); e.preventDefault(); }
+  if (e.key === "Enter" || e.key === "ArrowRight") volgende();
+});
+
+/* ---------- elke tik ---------- */
+let wacht = 10;
+function hoek() {   // waar de camera in de hoek staat (in css-pixels)
+  const s = Math.round(Math.max(Kit.tile ? 56 : 84, Math.min(Kit.tile ? 120 : 200, Math.min(innerWidth, innerHeight) * (Kit.tile ? 0.26 : 0.24))));
+  return { s, x: innerWidth - s - 16, y: 16 };
+}
+function plaats() { const h = hoek(); oogTekst.style.top = h.y + h.s + 6 + "px"; }
+addEventListener("resize", plaats);
+plaats();
+Kit.loop((t, dt) => {
+  if (Kit.tile && !Kit.calm && (wacht -= dt) < 0) { wacht = 9; kModus.click(); if (modus === 0) volgende(); }
+  stap(dt, t, Kit.pointer);
+  filmen(nu);
+  laatst = nu;
+  acc += snel * dt * (Kit.calm ? 0.4 : 1);
+  const n = Math.min(Math.floor(acc), 96);
+  acc -= Math.floor(acc);
+  if (n > 0 && model) { schrijven(n); wissel(); }
+  draw(toon, { h: geheugen, kop, T, modus, asp: c.w / c.h, snel: snel * (Kit.calm ? 0.4 : 1), t, tegel: Kit.tile ? 1 : 0 });
+  const h = hoek(), d = c.dpr;
+  gl.viewport(Math.round(h.x * d), Math.round((innerHeight - h.y - h.s) * d), Math.round(h.s * d), Math.round(h.s * d));
+  use(inzet, { s: laatst, modus, R, px: 1 / (h.s * d) });
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+});
+</script>
+</body>
+</html>

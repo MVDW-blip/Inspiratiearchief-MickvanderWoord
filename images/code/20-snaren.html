@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>snaren</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
 // Een foto als muziekinstrument. Elke lijn is een echte snaar: lichte plekken duwen hem omhoog, je muis laat hem trillen.
 // Het geluid gaat pas aan als je op de knop drukt; elke toon wordt ter plekke uitgerekend (Karplus-Strong).
 const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
-const beelden = ["koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg", "gezicht.jpg"], P = Kit.tile ? 110 : 220, L = Kit.tile ? 54 : 84, KL = 40;
+const beelden = Kit.archief(["koplamp.jpg", "achterlicht.jpg", "raam.jpg", "asbak.jpg", "gezicht.jpg"]), P = Kit.tile ? 110 : 220, L = Kit.tile ? 54 : 84, KL = 40;
 const rust = new Float32Array(L * P), doel = new Float32Array(L * P), u = new Float32Array(L * P), v = new Float32Array(L * P);
 const kl = Array.from({ length: L }, () => Array.from({ length: KL }, () => [0, 0, 0])), klDoel = kl.map(x => x.map(y => [...y]));
 let img = null, nr = 0, hoogte = 1;

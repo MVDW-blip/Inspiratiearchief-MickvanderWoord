@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>sneeuwbol</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: grab; }
+  .doek:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<script>
+// Een souvenir van iets wat je zelf gemaakt hebt: een 3D-model uit dit archief in een sneeuwbol, met je naam op het bordje.
+// Het water is een lens (je ziet het ding vergroot en de wereld erachter op zijn kop); de sneeuw zakt echt, blijft liggen op het model en waait op als je schudt.
+const { gl, c, program, use, into, draw, pair, texture, mesh } = Kit.webgl({ max: 1.5, depth: true });
+const NAAM = (window.WERK && WERK.naam) || "souvenir";
+const SW = Kit.tile ? 64 : Kit.touch ? 96 : 128, SH = Kit.tile ? 48 : Kit.touch ? 64 : 96, VLOER = -0.58;
+
+/* ---------- gedeelde stukjes glsl ---------- */
+const OMGEVING = `
+  uniform vec3 G; uniform float tafel;
+  vec3 lamp(vec3 d, vec3 L, vec2 maat) {                   // een rechthoekige softbox in richting L
+    float s = dot(d, L); if (s <= 0.0) return vec3(0.0);
+    vec3 a1 = normalize(cross(L, vec3(0.0, 1.0, 0.0))), a2 = cross(a1, L);
+    vec2 q = vec2(dot(d, a1), dot(d, a2)) / s;
+    return vec3(smoothstep(maat.x, maat.x * 0.86, abs(q.x)) * smoothstep(maat.y, maat.y * 0.86, abs(q.y)));
+  }
+  vec3 achtergrond(vec3 o, vec3 d, float lampen) {
+    vec3 k = mix(vec3(0.028, 0.026, 0.03), vec3(0.12, 0.112, 0.12), smoothstep(-0.25, 0.75, d.y));
+    k += lamp(d, normalize(vec3(-0.55, 0.75, 0.65)), vec2(0.42, 0.3)) * vec3(1.0, 0.96, 0.9) * 2.6 * lampen;      // de grote softbox
+    k += lamp(d, normalize(vec3(0.88, 0.12, 0.45)), vec2(0.06, 0.7)) * vec3(0.75, 0.85, 1.0) * 1.6 * lampen;       // een strip rechts
+    k += lamp(d, normalize(vec3(0.15, 0.35, -0.92)), vec2(0.5, 0.2)) * vec3(1.0, 0.7, 0.45) * 0.5 * lampen;        // warm tegenlicht
+    if (d.y < -0.001) {
+      float t = (tafel - o.y) / d.y;
+      if (t > 0.0) {
+        vec3 h = o + d * t; float r = length(h.xz - G.xz);
+        vec3 tk = vec3(0.12, 0.095, 0.08) * (0.55 + 0.45 * smoothstep(7.0, 0.0, length(h.xz)));
+        tk *= 0.9 + 0.1 * sin(h.x * 23.0 + sin(h.z * 0.9 + h.x * 0.6) * 2.5) * (0.6 + 0.4 * sin(h.x * 3.1 + h.z * 0.4));                                         // een beetje nerf
+        float hoog = clamp((G.y - 0.0) * 1.6, 0.0, 1.0), sch = smoothstep(1.55 + hoog, 0.75, r) * (1.0 - 0.7 * hoog);
+        tk *= 1.0 - sch * 0.85;
+        float cr = length(h.xz - (G.xz + vec2(0.62, 1.05)));                                                // licht door het water: een brandpunt
+        tk += vec3(1.0, 0.88, 0.66) * (smoothstep(0.5, 0.0, cr) * 0.22 + smoothstep(0.06, 0.0, abs(cr - 0.26)) * 0.16) * (1.0 - hoog);
+        k = mix(tk, k, smoothstep(5.0, 13.0, t));
+      }
+    }
+    return k;
+  }`;
+const STRAAL = `
+  uniform vec3 oog, X, Y, Z; uniform float f, asp;
+  vec3 straal(vec2 u) { vec2 n = u * 2.0 - 1.0; return normalize(X * (n.x * asp / f) + Y * (n.y / f) - Z); }`;
+
+/* ---------- programma's ---------- */
+const achter = program(OMGEVING + STRAAL + `
+  void main() { uit = vec4(achtergrond(oog, straal(uv), 0.0), 1.0); }   // de lampen staan buiten beeld: je ziet ze alleen in het glas`);
+
+const glas = program(OMGEVING + STRAAL + `
+  uniform sampler2D binnen; uniform mat4 m; uniform float t;
+  void main() {
+    vec3 d = straal(uv), o = oog - G;
+    float b = dot(o, d), h = b * b - dot(o, o) + 1.0;
+    if (h < 0.0) discard;
+    vec3 p = o + d * (-b - sqrt(h)), n = p;
+    if (p.y < -0.8) discard;                                             // daar zit hij in de voet
+    float cosi = max(dot(-d, n), 0.0), fr = 0.035 + 0.965 * pow(1.0 - cosi, 5.0);
+    vec3 r = refract(d, n, 1.0 / 1.33);
+    // wat je door het water ziet: de straal tot het vlak door het midden, en dan terug naar het scherm
+    vec3 vooruit = -Z; float k = dot(-p, vooruit) / dot(r, vooruit);
+    vec4 cl = m * vec4(p + r * k + G, 1.0);
+    vec4 sc = texture(binnen, clamp(cl.xy / cl.w * 0.5 + 0.5, 0.001, 0.999));
+    // en waar het niets raakt: de kamer erachter, op zijn kop
+    float b2 = dot(p, r); vec3 e = p + r * (-b2 + sqrt(max(b2 * b2 - dot(p, p) + 1.0, 0.0)));
+    vec3 r2 = refract(r, -e, 1.33); if (dot(r2, r2) < 0.01) r2 = reflect(r, -e);
+    vec3 kl = achtergrond(e + G, r2, 0.0) * 0.92 * (1.0 - sc.a) + sc.rgb;
+    kl *= vec3(0.9, 0.96, 1.0);                                          // water
+    vec3 sp = achtergrond(p + G, reflect(d, n), 1.0);
+    kl = mix(kl, sp, fr) + max(sp - 0.4, 0.0) * 0.12;                    // spiegeling in het glas, en de softbox als glans
+    float rand = 1.0 - cosi;
+    kl *= 1.0 - 0.3 * pow(rand, 3.0);
+    kl += vec3(0.55, 0.6, 0.65) * smoothstep(0.955, 1.0, rand) * 0.25;   // de dikte van het glas
+    kl += (hash(gl_FragCoord.xy + t) - 0.5) * 0.012;
+    uit = vec4(kl, 1.0);
+    gl_FragDepth = cl.w > 0.0 ? (m * vec4(p + G, 1.0)).z / (m * vec4(p + G, 1.0)).w * 0.5 + 0.5 : 1.0;
+  }`);
+
+// het model, geschilderd als een souvenir; bovenop blijft sneeuw liggen
+const ding = program(`
+  in vec3 n, w; uniform vec3 kleur, oog, G; uniform float sneeuw; out vec4 uit;
+  void main() {
+    vec3 N = normalize(n), L = normalize(vec3(-0.5, 0.9, 0.6)), V = normalize(oog - w - G), H = normalize(L + V);
+    float d = max(dot(N, L), 0.0), s = pow(max(dot(N, H), 0.0), 50.0);
+    vec3 k = kleur * (0.2 + 0.85 * d) + kleur * vec3(0.25, 0.3, 0.4) * max(-N.y, 0.0) * 0.3 + s * 0.55;
+    float kap = smoothstep(0.5, 0.85, N.y) * sneeuw * (0.75 + 0.25 * fract(sin(dot(floor(w * 90.0), vec3(12.9, 78.2, 37.7))) * 43758.5));
+    k = mix(k, vec3(0.93, 0.96, 1.0) * (0.55 + 0.5 * d), kap);
+    uit = vec4(k, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; uniform mat4 m, stand; uniform vec3 G; out vec3 n, w;
+  void main() { vec4 q = stand * vec4(a, 1.0); w = q.xyz; n = mat3(stand) * b; gl_Position = m * vec4(q.xyz + G, 1.0); }`);
+
+// de voet, het bordje en de sneeuwvloer in de bol: draaivormen
+const vast = program(`
+  in vec3 n, w; in vec2 t2; uniform vec3 oog, G; uniform float soort; uniform sampler2D bord; out vec4 uit;
+  void main() {
+    vec3 N = normalize(n), L = normalize(vec3(-0.5, 0.9, 0.6)), V = normalize(oog - w - G), H = normalize(L + V);
+    float d = max(dot(N, L), 0.0), s = pow(max(dot(N, H), 0.0), 40.0), y = w.y;
+    vec3 k;
+    if (soort < 0.5) {                                                    // gelakt hout, met een gouden rand
+      float nerf = 0.5 + 0.5 * sin(atan(w.z, w.x) * 3.0 + y * 46.0 + sin(y * 13.0 + atan(w.z, w.x) * 7.0) * 2.0);
+      vec3 hout = mix(vec3(0.16, 0.07, 0.035), vec3(0.34, 0.16, 0.07), nerf * 0.7);
+      vec3 goud = vec3(0.85, 0.62, 0.28);
+      float isGoud = step(-0.875, y) * step(N.y, 0.92) + step(-1.268, -y) * step(-1.3, y) * 0.0;
+      k = mix(hout * (0.25 + 0.9 * d) + s * 0.5, goud * (0.25 + 0.9 * d) + goud * s * 1.6, isGoud);
+      if (N.y > 0.9 && y > -0.83) { float r = length(w.xz); k += vec3(1.0, 0.88, 0.66) * smoothstep(0.2, 0.0, abs(r - 0.68)) * 0.18; } // licht door het water
+    } else if (soort < 1.5) {                                             // het bordje: messing met gegraveerde letters
+      vec4 b = texture(bord, t2);
+      k = b.rgb * (0.35 + 0.8 * d) + vec3(1.0, 0.85, 0.55) * s * 0.9 * b.a;
+    } else {                                                              // sneeuw op de bodem
+      float korrel = fract(sin(dot(floor(w.xz * 220.0), vec2(12.9, 78.2))) * 43758.5);
+      k = vec3(0.86, 0.9, 0.97) * (0.45 + 0.6 * d) + step(0.985, korrel) * 0.5 * d;
+    }
+    uit = vec4(k, 1.0);
+  }`, `
+  layout(location = 0) in vec3 a; layout(location = 1) in vec3 b; layout(location = 2) in vec2 c2; uniform mat4 m; uniform vec3 G; out vec3 n, w; out vec2 t2;
+  void main() { w = a; n = b; t2 = c2; gl_Position = m * vec4(a + G, 1.0); }`);
+
+// de sneeuw: plek en snelheid van elke vlok in twee doeken
+const VERDER = `
+  uniform sampler2D pos, vel, top; uniform vec3 stroom, asv; uniform float draai, onrust, dt, t, zw;
+  float hoogte(vec2 xz) { float m = texture(top, xz / 0.95 * 0.5 + 0.5).r * 2.0 - 1.0; return max(${VLOER.toFixed(2)} + 0.04 * (1.0 - dot(xz, xz) / 0.66), m); }
+  vec3 krul(vec3 p) { return vec3(sin(p.y * 3.1 + t * 0.7) + sin(p.z * 2.3 - t * 0.5), sin(p.z * 2.7 + t * 0.6) + sin(p.x * 3.3 + t * 0.4), sin(p.x * 2.9 - t * 0.8) + sin(p.y * 2.1 + t * 0.3)) * 0.5; }`;
+const snelheid = program(VERDER + `
+  void main() {
+    ivec2 ij = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(pos, ij, 0), V = texelFetch(vel, ij, 0);
+    vec3 p = P.xyz, v = V.xyz; float s = V.w;
+    vec3 w = stroom + draai * cross(asv, p) + onrust * krul(p * 2.2 + s * 6.0);
+    if (P.w > 0.5) {                                                      // ligt hij? alleen een flinke stroom tilt hem op
+      float los = smoothstep(0.1 + 0.25 * s, 0.25 + 0.25 * s, length(w));
+      if (los < 0.01) { uit = vec4(0.0, 0.0, 0.0, s); return; }
+      v = (w + vec3(0.0, 0.25, 0.0)) * los;
+    }
+    v += (w - v) * (1.0 - exp(-dt * (1.4 + 2.2 * s)));
+    v.y -= zw * (0.55 + 0.9 * s) * dt;                                    // zwaarder dan water, maar net
+    uit = vec4(v, s);
+  }`);
+const plek = program(VERDER + `
+  void main() {
+    ivec2 ij = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(pos, ij, 0); vec3 v = texelFetch(vel, ij, 0).xyz, p = P.xyz + v * dt;
+    float R = length(p); if (R > 0.93) p *= 0.93 / R;
+    float h = hoogte(p.xz), ligt = 0.0;
+    if (p.y <= h + 0.003) { p.y = max(p.y, h); if (P.w > 0.5 || length(v) < 0.4) ligt = 1.0; }
+    if (P.w > 0.5 && dot(v, v) > 1e-6) { ligt = 0.0; p.y = max(p.y, h + 0.006); }
+    uit = vec4(p, ligt);
+  }`);
+const vlok = program(`
+  in float hel; out vec4 uit;
+  void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; uit = vec4(vec3(0.95, 0.97, 1.0) * hel, 1.0) * (1.0 - r * r); }`, `
+  uniform sampler2D pos; uniform mat4 m; uniform vec3 G; uniform float pxs, t; uniform int W; out float hel;
+  void main() {
+    vec4 P = texelFetch(pos, ivec2(gl_VertexID % W, gl_VertexID / W), 0); vec4 c = m * vec4(P.xyz + G, 1.0); gl_Position = c;
+    float s = fract(sin(float(gl_VertexID) * 12.9898) * 43758.5453);
+    gl_PointSize = clamp(pxs * (0.009 + 0.013 * s) / c.w, 1.0, 10.0);
+    hel = P.w > 0.5 ? 0.8 : 0.6 + 0.4 * sin(t * (1.0 + s * 3.0) + s * 40.0);   // dwarrelende vlokken flonkeren
+  }`);
+// hoe hoog het model is, van bovenaf: daar blijft de sneeuw op liggen
+const boven = program(`
+  in float y; out vec4 uit; void main() { uit = vec4(y * 0.5 + 0.5, 0.0, 0.0, 1.0); }`, `
+  layout(location = 0) in vec3 a; uniform mat4 stand; out float y;
+  void main() { vec3 q = (stand * vec4(a, 1.0)).xyz; y = q.y; gl_Position = vec4(q.x / 0.95, q.z / 0.95, -q.y, 1.0); }`);
+
+/* ---------- doeken ---------- */
+function doek(w, h, lin = true) {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer(), rb = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  [[gl.TEXTURE_MIN_FILTER, lin ? gl.LINEAR : gl.NEAREST], [gl.TEXTURE_MAG_FILTER, lin ? gl.LINEAR : gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb, w, h, free() { gl.deleteTexture(tex); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); } };
+}
+let binnen = doek(c.w, c.h);
+c.onresize = () => { binnen.free(); binnen = doek(c.w, c.h); };
+const dak = doek(96, 96);
+const P = pair(SW, SH, { precise: true, filter: gl.NEAREST }), V = pair(SW, SH, { precise: true, filter: gl.NEAREST });
+function strooi(ligt) {                                                  // alle vlokken ergens in het water (of al op de bodem)
+  const p = new Float32Array(SW * SH * 4), v = new Float32Array(SW * SH * 4);
+  for (let i = 0; i < SW * SH; i++) {
+    let x, y, z; do { x = Math.random() * 2 - 1; y = Math.random() * 2 - 1; z = Math.random() * 2 - 1; } while (x * x + y * y + z * z > 0.8 || y < VLOER + 0.05);
+    if (ligt) y = VLOER + 0.05;
+    p.set([x, y, z, 0], i * 4); v.set([0, 0, 0, Math.random()], i * 4);
+  }
+  [[P, p], [V, v]].forEach(([d, a]) => { gl.bindTexture(gl.TEXTURE_2D, d.read.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SW, SH, gl.RGBA, gl.FLOAT, a); });
+}
+strooi(false);
+
+/* ---------- vormen ---------- */
+function vorm(pos, nor, uvs) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  [[pos, 3], [nor, 3], [uvs || pos.map(() => 0).slice(0, pos.length / 3 * 2), 2]].forEach(([d, k], i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, gl.FLOAT, false, 0, 0); });
+  gl.bindVertexArray(null);
+  const n = pos.length / 3;
+  return { draw() { gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, n); gl.bindVertexArray(null); } };
+}
+// een profiel [[straal, hoogte], …] rondgedraaid
+function draaivorm(pr, N = 72) {
+  const p = [], n = [];
+  for (let i = 0; i < pr.length - 1; i++) {
+    const [r0, y0] = pr[i], [r1, y1] = pr[i + 1], dr = r1 - r0, dy = y1 - y0, l = Math.hypot(dr, dy) || 1, nr = -dy / l, ny = dr / l;
+    for (let j = 0; j < N; j++) {
+      const a = j / N * Math.PI * 2, b = (j + 1) / N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const A = [r0 * ca, y0, r0 * sa], B = [r0 * cb, y0, r0 * sb], C = [r1 * cb, y1, r1 * sb], D = [r1 * ca, y1, r1 * sa];
+      const nA = [nr * ca, ny, nr * sa], nB = [nr * cb, ny, nr * sb];
+      [[A, nA], [B, nB], [C, nB], [A, nA], [C, nB], [D, nA]].forEach(([q, m]) => { p.push(...q); n.push(...m); });
+    }
+  }
+  return vorm(p, n);
+}
+const voet = draaivorm([[0, -0.8], [0.6, -0.8], [0.78, -0.815], [0.8, -0.85], [0.86, -0.95], [0.9, -1.22], [0.95, -1.255], [0.95, -1.3], [0, -1.3]]);
+const bodem = draaivorm([[0, VLOER + 0.04], [0.3, VLOER + 0.035], [0.55, VLOER + 0.02], [0.75, VLOER - 0.0], [0.83, VLOER - 0.03]], 48);
+// het bordje volgt de bolle voet
+const BORD = (() => {
+  const p = [], n = [], t = [], A = 0.34, y0 = -1.175, y1 = -0.985, M = 24, r = y => 0.86 + (-0.95 - y) / 0.27 * 0.04 + 0.006;
+  for (let i = 0; i < M; i++) {
+    const a = -A + 2 * A * i / M, b = -A + 2 * A * (i + 1) / M, ua = i / M, ub = (i + 1) / M;
+    const q = (f, y) => [r(y) * Math.sin(f), y, r(y) * Math.cos(f)], m = f => [Math.sin(f), 0.15, Math.cos(f)];
+    [[a, y0, ua, 0], [b, y0, ub, 0], [b, y1, ub, 1], [a, y0, ua, 0], [b, y1, ub, 1], [a, y1, ua, 1]].forEach(([f, y, u, v]) => { p.push(...q(f, y)); n.push(...m(f)); t.push(u, v); });
+  }
+  return vorm(p, n, t);
+})();
+const bordDoek = document.createElement("canvas");
+bordDoek.width = 1024; bordDoek.height = 300;
+let bordTex = null;
+function graveer(naam) {
+  const g = bordDoek.getContext("2d"), W = bordDoek.width, H = bordDoek.height, l = g.createLinearGradient(0, 0, 0, H);
+  [[0, "#e9c784"], [0.45, "#b8873c"], [0.55, "#a87430"], [1, "#d7ad62"]].forEach(([a, k]) => l.addColorStop(a, k));
+  g.fillStyle = l; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,240,200,${Math.random() * 0.06})`; g.fillRect(0, Math.random() * H, W, 1); }   // geborsteld
+  g.strokeStyle = "rgba(70,40,10,.75)"; g.lineWidth = 5; g.strokeRect(22, 22, W - 44, H - 44);
+  const zet = (tekst, y, px, w) => {
+    g.font = `${w} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    let s = px; while (g.measureText(tekst).width > W - 120 && s > 20) { s -= 2; g.font = `${w} ${s}px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
+    g.fillStyle = "rgba(255,236,190,.55)"; g.fillText(tekst, W / 2 + 1.5, y + 2);   // de rand van de groef vangt licht
+    g.fillStyle = "#3a2208"; g.fillText(tekst, W / 2, y);
+  };
+  g.letterSpacing = "6px";
+  zet(NAAM.toUpperCase(), H * 0.42, 74, 700);
+  g.letterSpacing = "3px";
+  zet(`souvenir · ${naam}`, H * 0.72, 44, 400);
+  bordTex = texture(bordDoek, bordTex ? { tex: bordTex.tex } : {});
+}
+
+/* ---------- de modellen ---------- */
+const KLEUR = { kasteel: [0.86, 0.42, 0.34], verbinding: [0.92, 0.74, 0.3], dagen: [0.35, 0.6, 0.88], pak: [0.95, 0.86, 0.72], code: [0.55, 0.85, 0.6], lijst: [0.9, 0.68, 0.32], container: [0.85, 0.3, 0.24] };
+const NAMEN = Object.keys(KLEUR), modellen = {};
+function zet(Pp, a, b, s, mid) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  const R = [cb, sb * sa, sb * ca, 0, ca, -sa, -sb, cb * sa, cb * ca], o = new Float32Array(16);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o[k * 4 + r] = R[r * 3 + k] * s;
+  for (let r = 0; r < 3; r++) o[12 + r] = Pp[r] - s * (R[r * 3] * mid[0] + R[r * 3 + 1] * mid[1] + R[r * 3 + 2] * mid[2]);
+  o[15] = 1;
+  return o;
+}
+const haal = naam => (modellen[naam] = modellen[naam] || Kit.model(naam).then(ruw => {
+  const p = ruw.pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < p.length; i += 4) for (let a = 0; a < 3; a++) { const v = p[i + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+  const mid = lo.map((v, a) => (v + hi[a]) / 2), half = lo.map((v, a) => (hi[a] - v) / 2);
+  const s = Math.min(0.52 / Math.hypot(half[0], half[2]), 0.62 / half[1] / 2, 0.55 / Math.max(...half));
+  const stand = zet([0, VLOER + 0.03 + half[1] * s, 0], 0, 0.55, s, mid);
+  return { m: mesh(ruw), stand, naam };
+}));
+let nu = null, wie = 0, sneeuw = 0;
+function kies(i) {
+  wie = (i + NAMEN.length) % NAMEN.length;
+  const naam = NAMEN[wie];
+  haal(naam).then(d => {
+    if (NAMEN[wie] !== naam) return;
+    nu = d; graveer(naam); sneeuw = 0;
+    // de bovenkant van het model, voor de sneeuw
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dak.fb); gl.viewport(0, 0, dak.w, dak.h);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+    use(boven, { stand: d.stand }); d.m.draw();
+    gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (Kit.calm && !kies.rust) { kies.rust = true; for (let k = 0; k < 500; k++) stap(1 / 30, k / 30); }
+    Kit.kick();
+  });
+  haal(NAMEN[(wie + 1) % NAMEN.length]);
+}
+
+/* ---------- schudden en het water ---------- */
+const off = [0, 0, 0], offV = [0, 0, 0], stroom = [0, 0, 0], as = [0, 1, 0];
+let draai = 0, onrust = 0.6, sleep = null, rust = 0, auto = 3;
+const stoot = k => { offV[0] += (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 2) * k; offV[1] += (1 + Math.random() * 2) * k; draai += (Math.random() - 0.5) * 3 * k; onrust = Math.max(onrust, 0.5 * k); };
+function stap(dt, t) {
+  const u = { stroom, asv: as, draai, onrust, dt, t, zw: 0.28, top: dak };
+  V.pass(snelheid, { ...u, pos: P.read, vel: V.read });
+  P.pass(plek, { ...u, pos: P.read, vel: V.read });
+}
+Kit.onTap(() => { kies(wie + 1); stoot(1); });
+Kit.hint("sleep om te schudden — klik voor een ander souvenir");
+Kit.knop("schud", () => stoot(1.6));
+Kit.knop("ander souvenir", () => { kies(wie + 1); stoot(1); });
+addEventListener("keydown", e => { if (e.key === " ") { stoot(1.6); e.preventDefault(); } if (e.key === "Enter" || e.key === "ArrowRight") { kies(wie + 1); stoot(1); } if (e.key === "ArrowLeft") { kies(wie - 1); stoot(1); } });
+kies(0);
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer;
+  // slepen: de bol gaat mee met je hand, met een veer; loslaten en hij zwiept terug
+  if (p.down && p.real) { if (!sleep) sleep = { x: p.x, y: p.y, ox: off[0], oy: off[1] }; }
+  else sleep = null;
+  const doel = sleep ? [Math.max(-0.9, Math.min(0.9, sleep.ox + (p.x - sleep.x) * 3.2)), Math.max(-0.2, Math.min(0.9, sleep.oy - (p.y - sleep.y) * 2.6)), 0] : [0, 0, 0];
+  if (Kit.tile && !Kit.calm && (auto -= dt) < 0) { auto = 8 + Math.random() * 3; stoot(1.3); }
+  if (Kit.tile && (kies.klok = (kies.klok || 0) + dt) > 24) { kies.klok = 0; kies(wie + 1); }
+  const K = sleep ? 160 : 55, D = sleep ? 18 : 5.5, acc = [0, 0, 0];
+  for (let a = 0; a < 2; a++) { acc[a] = (doel[a] - off[a]) * K - offV[a] * D; offV[a] += acc[a] * dt; off[a] += offV[a] * dt; }
+  // het water blijft achter en gaat draaien
+  for (let a = 0; a < 3; a++) { stroom[a] = (stroom[a] - acc[a] * dt * 0.05) * Math.exp(-dt * 0.55); stroom[a] = Math.max(-1.2, Math.min(1.2, stroom[a])); }
+  draai = (draai + acc[0] * dt * 0.03) * Math.exp(-dt * 0.35);
+  const al = Math.hypot(...acc) + 1e-6; as[0] = -acc[1] / al * 0.4; as[1] = 1; as[2] = acc[0] / al * 0.4;
+  const l = Math.hypot(...as); for (let a = 0; a < 3; a++) as[a] /= l;
+  onrust = Math.min(1.1, onrust * Math.exp(-dt * 0.4) + al * dt * 0.012) ;
+  const woeling = Math.hypot(...stroom) + Math.abs(draai) * 0.5 + onrust * 0.3;
+  sneeuw = Math.max(0, Math.min(1, sneeuw + (woeling < 0.12 ? dt / 35 : -dt * 0.9)));
+  stap(dt, t);
+
+  const asp = c.w / c.h, cam = Kit.camera({ om: (p.x - 0.5) * 0.7 + Math.sin(t * 0.15) * 0.12, op: 0.2 + (0.5 - p.y) * 0.18, ver: asp < 1 ? 4.4 : 4.5, asp, hoek: 0.72, hoogte: -0.2 });
+  const [x, y, z] = [cam.x, cam.y, cam.z], oog = [0, 1, 2].map(i => -(x[i] * x[3] + y[i] * y[3] + z[i] * z[3]));
+  const G = [off[0], off[1], 0];
+  const S = { oog, X: x.slice(0, 3), Y: y.slice(0, 3), Z: z.slice(0, 3), f: cam.f, asp, G, tafel: -1.3, m: cam.m, t };
+
+  // binnen in de bol
+  gl.bindFramebuffer(gl.FRAMEBUFFER, binnen.fb); gl.viewport(0, 0, binnen.w, binnen.h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+  use(vast, { ...S, soort: 2, bord: bordTex || { tex: null } }); bodem.draw();
+  if (nu) { use(ding, { ...S, stand: nu.stand, kleur: KLEUR[nu.naam], sneeuw }); nu.m.draw(); }
+  gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  use(vlok, { ...S, pos: P.read, pxs: cam.f * binnen.h * 0.5, W: SW });
+  gl.drawArrays(gl.POINTS, 0, SW * SH);
+  gl.disable(gl.BLEND); gl.depthMask(true);
+
+  // de kamer, de bol en de voet
+  into(null);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);
+  draw(achter, S);
+  gl.enable(gl.DEPTH_TEST);
+  draw(glas, { ...S, binnen });
+  use(vast, { ...S, soort: 0, bord: bordTex || { tex: null } }); voet.draw();
+  if (bordTex) { use(vast, { ...S, soort: 1, bord: bordTex }); BORD.draw(); }
+  gl.disable(gl.DEPTH_TEST);
+});
+</script>
+</body>
+</html>

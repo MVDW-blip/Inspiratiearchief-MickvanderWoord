@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>luchtfoto</title>
+<script src="kit.js"></script>
+<script src="assets/atlas.js"></script>
+<style>
+  .doek { cursor: crosshair; }
+  .hud { position: fixed; inset: 0; pointer-events: none; z-index: 4; font: 10px/1.5 Menlo, Monaco, "Courier New", monospace; letter-spacing: 0.08em; color: #f4efe6; text-shadow: 0 0 6px rgba(0, 0, 0, 0.6); }
+  .vignet { position: fixed; inset: 0; pointer-events: none; z-index: 3; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+  .hoek { position: absolute; width: 26px; height: 26px; border: 1.5px solid rgba(255, 255, 255, 0.75); }
+  .hoek.lb { left: 4%; top: 7%; border-right: 0; border-bottom: 0; } .hoek.rb { right: 4%; top: 7%; border-left: 0; border-bottom: 0; }
+  .hoek.lo { left: 4%; bottom: 7%; border-right: 0; border-top: 0; } .hoek.ro { right: 4%; bottom: 7%; border-left: 0; border-top: 0; }
+  .rec { position: absolute; right: calc(4% + 36px); top: calc(7% + 4px); display: flex; gap: 7px; align-items: center; }
+  .rec i { width: 8px; height: 8px; border-radius: 50%; background: #ff3b2f; box-shadow: 0 0 8px #ff3b2f; }
+  .rec.uit i { opacity: 0.15; box-shadow: none; }
+  .kruis { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+  .kruis::before, .kruis::after { content: ""; position: absolute; background: rgba(255, 255, 255, 0.8); }
+  .kruis::before { left: 16px; top: 0; width: 1.5px; height: 34px; } .kruis::after { top: 16px; left: 0; height: 1.5px; width: 34px; }
+  .horizon { position: absolute; left: 50%; top: 50%; width: 42vw; height: 0; border-top: 1.5px solid rgba(255, 255, 255, 0.55); }
+  .horizon::before, .horizon::after { content: ""; position: absolute; top: -6px; width: 1.5px; height: 11px; background: rgba(255, 255, 255, 0.55); }
+  .horizon::before { left: 0; } .horizon::after { right: 0; }
+  .data { position: absolute; left: calc(4% + 36px); bottom: calc(7% + 4px); white-space: pre; }
+  .koers { position: absolute; left: 50%; top: calc(7% + 2px); transform: translateX(-50%); }
+  .label { position: absolute; left: 0; top: 0; padding: 5px 8px; background: rgba(0, 0, 0, 0.72); color: #ffd98a; white-space: nowrap; opacity: 0; transition: opacity 0.25s; }
+  .label.aan { opacity: 1; }
+  html.tegel .data, html.tegel .rec, html.tegel .label, html.tegel .koers { display: none; }
+  @media (max-width: 560px) { .data { left: 16px; bottom: 104px; } .horizon { width: 60vw; } .koers { top: calc(7% + 34px); } }
+</style>
+</head>
+<body>
+<div class="vignet"></div>
+<div class="hud" aria-hidden="true">
+  <div class="hoek lb"></div><div class="hoek rb"></div><div class="hoek lo"></div><div class="hoek ro"></div>
+  <div class="rec"><i></i><span>REC</span></div>
+  <div class="koers"></div>
+  <div class="horizon"></div>
+  <div class="kruis"></div>
+  <div class="data"></div>
+  <div class="label"></div>
+</div>
+<div class="sr" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"></div>
+<script>
+// Het archief van bovenaf, als een land. Elk beeld is een akker; hoe lichter het beeld, hoe hoger het veld. In de donkerste dalen loopt een rivier.
+// Van hoog zie je alleen een lappendeken van kleuren; vlieg je laag, dan worden de akkers weer de beelden die ze zijn.
+const A = window.ATLAS || { n: 1, cols: 1, bron: [] }, W = A.cols, N = A.n;
+const { gl, c, program, draw, use, texture } = Kit.webgl({ max: Kit.tile ? 1 : Kit.touch ? 1.5 : 1.25, depth: true });
+const klein = Kit.tile || Kit.touch, GRID = Kit.tile ? 120 : Kit.touch ? 170 : 300, R = 60, WL = 0.78, STAP = klein ? 13 : 22;
+const ZON = (() => { const v = [-0.78, 0.2, -0.56], l = Math.hypot(...v); return v.map(x => x / l); })();
+const hud = { el: document.querySelector(".hud"), data: document.querySelector(".data"), rec: document.querySelector(".rec"), hor: document.querySelector(".horizon"), label: document.querySelector(".label"), koers: document.querySelector(".koers"), sr: document.querySelector(".sr") };
+
+/* ---------- het land: dezelfde rekensom in GLSL en in JavaScript ---------- */
+const LAND = `
+  uniform sampler2D velden; uniform float W;
+  uint hh(uint x) { x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u; return x; }
+  float h2(vec2 c) { uint a = uint(int(c.x) + 65536), b = uint(int(c.y) + 65536); return float(hh(a * 1973u + b * 9277u + 26699u) & 0xffffffu) / 16777215.0; }
+  float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+  vec4 veldData(vec2 c) { return texelFetch(velden, ivec2(mod(c, W)), 0); }
+  float veld(vec2 c) { return veldData(c).a; }
+  float hoogte(vec2 p) {
+    vec2 q = p - 0.5, i = floor(q), t = smoothstep(0.12, 0.88, q - i);
+    float v = mix(mix(veld(i), veld(i + vec2(1, 0)), t.x), mix(veld(i + vec2(0, 1)), veld(i + vec2(1, 1)), t.x), t.y);
+    float heuvel = vn(p * 0.065) * 2.3 + vn(p * 0.17 + 5.3) * 0.8;
+    float rivier = smoothstep(0.075, 0.0, abs(vn(p * 0.045 + vec2(3.1, 7.7)) - 0.5));
+    return heuvel + v * 0.2 - rivier * 1.1 + vn(p * 2.1) * 0.025;
+  }`;
+const hh = x => { x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15; x = Math.imul(x, 0x846ca68b); x ^= x >>> 16; return x >>> 0; };
+const h2 = (x, y) => (hh((Math.imul(x + 65536, 1973) + Math.imul(y + 65536, 9277) + 26699) >>> 0) & 0xffffff) / 16777215;
+const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = h2(ix, iy), b = h2(ix + 1, iy), cc = h2(ix, iy + 1), d = h2(ix + 1, iy + 1); return (a + (b - a) * fx) + ((cc + (d - cc) * fx) - (a + (b - a) * fx)) * fy; };
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const md = (a, n) => ((a % n) + n) % n;
+const veldId = (cx, cy) => { const x = md(cx, W), y = md(cy, W); let id = y * W + x; if (id >= N) id = (id * 7 + 13) % N; return id; };
+let lum = new Float32Array(W * W).fill(0.5);
+const veldJS = (cx, cy) => lum[md(cy, W) * W + md(cx, W)];
+function hoogteJS(x, y) {
+  const qx = x - 0.5, qy = y - 0.5, ix = Math.floor(qx), iy = Math.floor(qy), tx = ss(0.12, 0.88, qx - ix), ty = ss(0.12, 0.88, qy - iy);
+  const a = veldJS(ix, iy), b = veldJS(ix + 1, iy), cc = veldJS(ix, iy + 1), d = veldJS(ix + 1, iy + 1);
+  const v = (a + (b - a) * tx) + ((cc + (d - cc) * tx) - (a + (b - a) * tx)) * ty;
+  const heuvel = vn(x * 0.065, y * 0.065) * 2.3 + vn(x * 0.17 + 5.3, y * 0.17 + 5.3) * 0.8;
+  const rivier = ss(0.075, 0, Math.abs(vn(x * 0.045 + 3.1, y * 0.045 + 7.7) - 0.5));
+  return heuvel + v * 0.2 - rivier * 1.1 + vn(x * 2.1, y * 2.1) * 0.025;
+}
+const grond = (x, y) => Math.max(hoogteJS(x, y), WL);
+
+/* ---------- lucht en licht ---------- */
+const LUCHT = `
+  uniform vec3 zon;
+  vec3 lucht(vec3 d) {
+    float y = d.y; vec3 hor = vec3(1.0, 0.64, 0.4), top = vec3(0.13, 0.22, 0.44);
+    vec3 c = mix(hor, top, pow(clamp(y, 0.0, 1.0), 0.5));
+    if (y < 0.0) c = mix(hor, vec3(0.42, 0.33, 0.3), clamp(-y * 4.0, 0.0, 1.0));
+    float s = max(dot(d, zon), 0.0);
+    return c + vec3(1.0, 0.5, 0.22) * pow(s, 5.0) * 0.55 + vec3(1.0, 0.82, 0.55) * pow(s, 600.0) * 4.0;
+  }
+  vec3 kleur(vec3 c) { c = 1.0 - exp(-c * 1.2); return pow(c, vec3(0.95)); }`;
+const luchtProg = program(`
+  ${LUCHT}
+  uniform vec3 rx, ry, rz; uniform vec2 tg;
+  void main() { vec3 d = normalize(rz + rx * (uv.x * 2.0 - 1.0) * tg.x + ry * (uv.y * 2.0 - 1.0) * tg.y); uit = vec4(kleur(lucht(d)), 1.0); }`);
+
+const land = program(`
+  ${LAND}
+  ${LUCHT}
+  in vec3 w; out vec4 uit;
+  uniform sampler2D atlas; uniform vec3 oog; uniform float wl, t, nb, Rv, cel; uniform vec2 sel; uniform float selA;
+  float schaduw(vec3 o) {
+    float res = 1.0, tt = 0.04;
+    for (int i = 0; i < ${STAP}; i++) {
+      vec3 q = o + zon * tt; float d = q.y - max(hoogte(q.xz), wl);
+      res = min(res, 8.0 * d / tt); if (res < 0.0) break;
+      tt += clamp(0.05 + tt * 0.16, 0.04, 0.7); if (tt > 9.0) break;
+    }
+    res = clamp(res, 0.0, 1.0); return res * res * (3.0 - 2.0 * res);
+  }
+  void main() {
+    vec2 p = w.xz; float h = hoogte(p);
+    vec3 V = w - oog; float dist = length(V); vec3 rd = V / dist;
+    float e = 0.03;
+    vec3 nrm = normalize(vec3(hoogte(p - vec2(e, 0)) - hoogte(p + vec2(e, 0)), 2.0 * e, hoogte(p - vec2(0, e)) - hoogte(p + vec2(0, e))));
+    vec2 cf = floor(p), f = fract(p), cm = mod(cf, W);
+    int id = int(cm.y) * int(W) + int(cm.x); if (id >= int(nb)) id = (id * 7 + 13) % int(nb);
+    vec4 vd = veldData(cf);
+    // dichtbij: het beeld zelf
+    vec2 fl = clamp(f, 1.5 / cel, 1.0 - 1.5 / cel);
+    vec2 at = (vec2(float(id % int(W)), float(id / int(W))) + fl) / W;
+    vec3 beeld = textureGrad(atlas, vec2(at.x, 1.0 - at.y), dFdx(p) / W * vec2(1, -1), dFdy(p) / W * vec2(1, -1)).rgb;
+    // ver weg: een akker in de gemiddelde kleur van dat beeld, met ploegvoren
+    float ri = h2(cf + 31.0) * 3.14159;
+    float voor = 1.0 - 0.07 * (1.0 - smoothstep(2.0, 9.0, dist)) * (0.5 + 0.5 * sin(dot(f, vec2(cos(ri), sin(ri))) * 90.0));
+    vec3 aarde = mix(vec3(0.2, 0.33, 0.1), vec3(0.62, 0.5, 0.26), vd.a);
+    vec3 bont = vd.rgb + (vd.rgb - vd.a) * 1.4;   // de kleur van het beeld, wat feller
+    vec3 akker = clamp(mix(bont, aarde, 0.5), 0.0, 1.0) * voor;
+    float dichtbij = 1.0 - smoothstep(1.6, 5.2, dist);
+    vec3 alb = mix(akker, beeld * 0.92, dichtbij);
+    // heggen tussen de velden (met gaten)
+    float rand = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+    float heg = smoothstep(0.035, 0.012, rand) * step(0.28, vn(p * 9.0)) * (1.0 - dichtbij * 0.75);
+    alb = mix(alb, vec3(0.06, 0.1, 0.04), heg * 0.8);
+    // steile hellingen: gras en aarde
+    alb = mix(alb, vec3(0.3, 0.27, 0.18), smoothstep(0.55, 0.35, nrm.y) * 0.7);
+    float zonlicht = max(dot(nrm, zon), 0.0), sh = schaduw(w + nrm * 0.015);
+    vec3 col = alb * (vec3(1.0, 0.7, 0.42) * 2.7 * zonlicht * sh + vec3(0.26, 0.36, 0.6) * (0.35 + 0.3 * nrm.y));
+    // water
+    if (h < wl - 0.002) {
+      float diep = wl - h;
+      vec2 g = vec2(vn(p * 6.0 + t * 0.3) - vn(p * 6.0 + vec2(0.3, 0) + t * 0.3), vn(p * 6.0 - t * 0.25) - vn(p * 6.0 + vec2(0, 0.3) - t * 0.25));
+      vec3 nw = normalize(vec3(g.x * 0.12, 1.0, g.y * 0.12)), rf = reflect(rd, nw);
+      float fr = 0.03 + 0.97 * pow(1.0 - max(dot(-rd, nw), 0.0), 5.0);
+      vec3 onder = mix(vec3(0.07, 0.12, 0.1), vec3(0.02, 0.05, 0.07), smoothstep(0.0, 0.25, diep));
+      col = mix(onder * (0.6 + 0.6 * sh), lucht(rf), fr) + vec3(1.0, 0.75, 0.45) * pow(max(dot(rf, zon), 0.0), 250.0) * 6.0 * sh;
+    } else if (h < wl + 0.03) col = mix(col, vec3(0.75, 0.62, 0.42) * (0.5 + zonlicht * sh * 1.6), 0.55);   // oever
+    // het veld onder je muis
+    if (all(equal(cf, sel))) { float ol = smoothstep(0.05, 0.015, rand); col = mix(col * (1.0 + 0.25 * selA), vec3(1.0, 0.82, 0.38) * 1.6, ol * selA); }
+    // nevel, laag in de dalen het dikst
+    vec3 nevel = lucht(normalize(vec3(rd.x, max(rd.y, 0.02), rd.z)));
+    float fa = 1.0 - exp(-dist * 0.016 - max(0.0, 1.2 - w.y) * dist * 0.01);
+    fa = max(fa, smoothstep(Rv * 0.5, Rv * 0.88, dist));
+    col = mix(col, nevel, fa);
+    uit = vec4(kleur(col), 1.0);
+  }`, `
+  ${LAND}
+  uniform mat4 PV; uniform vec2 mid; uniform float Rv, wl; uniform int G;
+  out vec3 w;
+  void main() {
+    int q = gl_VertexID / 6, k = gl_VertexID - q * 6, i = q % (G - 1), j = q / (G - 1);
+    ivec2 o = k == 0 ? ivec2(0, 0) : k == 1 ? ivec2(1, 0) : k == 2 ? ivec2(1, 1) : k == 3 ? ivec2(0, 0) : k == 4 ? ivec2(1, 1) : ivec2(0, 1);
+    vec2 u = vec2(float(i + o.x), float(j + o.y)) / float(G - 1) * 2.0 - 1.0;
+    vec2 p = mid + sign(u) * Rv * (0.12 * abs(u) + 0.88 * u * u);
+    w = vec3(p.x, max(hoogte(p), wl), p.y);
+    gl_Position = PV * vec4(w, 1.0);
+  }`);
+
+/* ---------- velden: de gemiddelde kleur en helderheid van elk beeld ---------- */
+const veldTex = gl.createTexture();
+function zetVelden(img) {
+  const data = new Uint8Array(W * W * 4), S = 8;
+  let px = null;
+  try {
+    const d = document.createElement("canvas"); d.width = d.height = W * S;
+    const g = d.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, W * S, W * S);
+    px = g.getImageData(0, 0, W * S, W * S).data;
+  } catch { px = null; }
+  const gem = [];
+  for (let id = 0; id < W * W; id++) {
+    if (!px) { gem.push([h2(id, 1) * 200 + 30, h2(id, 2) * 180 + 40, h2(id, 3) * 150 + 30]); continue; }
+    const cx = id % W, cy = Math.floor(id / W); let r = 0, gg = 0, b = 0;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = ((cy * S + y) * W * S + cx * S + x) * 4; r += px[o]; gg += px[o + 1]; b += px[o + 2]; }
+    gem.push([r / S / S, gg / S / S, b / S / S]);
+  }
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const k = y * W + x, [r, gg, b] = gem[veldId(x, y)], l = (0.3 * r + 0.59 * gg + 0.11 * b) / 255;
+    data.set([r, gg, b, l * 255], k * 4); lum[k] = Math.round(l * 255) / 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, veldTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, W, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+}
+zetVelden(Object.assign(document.createElement("canvas"), { width: 2, height: 2 }));
+let atlas = null, cel = 128;
+Kit.image(Kit.atlasBeeld).then(img => {
+  zetVelden(img);
+  atlas = texture(img, { mip: true });
+  cel = (img.naturalWidth || img.width) / W;
+  const an = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (an) { gl.bindTexture(gl.TEXTURE_2D, atlas.tex); gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+  Kit.kick();
+});
+const naam = id => {
+  const b = A.bron && A.bron[id]; if (!b) return `beeld ${id + 1}`;
+  const d = decodeURIComponent(b).split("/"), map = d[d.length - 2] || "", f = (d[d.length - 1] || "").replace(/\.[a-z0-9]+$/i, "");
+  const kort = f.length > 30 ? f.slice(0, 28) + "…" : f;
+  return `${map} / ${kort}`;
+};
+
+/* ---------- vliegen ---------- */
+const mat = {
+  persp(fy, asp, n, f) { const k = 1 / Math.tan(fy / 2); return [k / asp, 0, 0, 0, 0, k, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; },
+  mul(a, b) { const r = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; r[i * 4 + j] = s; } return r; }
+};
+const FOV = 0.95;
+let x = 3.5, z = 6.5, yaw = 0.7, yawV = 0, alt = 2.6, altT = Kit.tile ? 2.2 : 2.6, y = 0, grondS = 0, pitch = -0.4, roll = 0, v = 0, doel = null, rust = 0, auto = Kit.tile ? 5 : 12, keer = 0;
+let selCel = [1e5, 1e5], selA = 0, kijkId = -1, hoverTel = 0, rec = 0;
+y = grond(x, z) + alt; grondS = grond(x, z);
+addEventListener("wheel", e => { altT = Math.min(12, Math.max(0.45, altT * Math.exp(e.deltaY * 0.0014))); doel = null; rust = 0; Kit.kick(); }, { passive: true });
+addEventListener("keydown", e => {
+  if (e.key === "ArrowUp") altT = Math.min(12, altT * 1.25); else if (e.key === "ArrowDown") altT = Math.max(0.45, altT / 1.25);
+  else if (e.key === "ArrowLeft") yawV -= 0.5; else if (e.key === "ArrowRight") yawV += 0.5; else return;
+  doel = null; rust = 0; e.preventDefault(); Kit.kick();
+});
+Kit.hint("stuur met de muis — scroll voor de hoogte — klik op een veld om erheen te vliegen");
+Kit.knop("hoger", () => { altT = Math.min(12, altT * 1.6); doel = null; });
+Kit.knop("lager", () => { altT = Math.max(0.45, altT / 1.6); doel = null; });
+
+// een straal van het oog door de muis, tot hij het land raakt
+let basis = null;
+function raak(px, py) {
+  if (!basis) return null;
+  const { f, r, u, tx, ty, eye } = basis, nx = px * 2 - 1, ny = 1 - py * 2;
+  let d = [f[0] + r[0] * nx * tx + u[0] * ny * ty, f[1] + r[1] * nx * tx + u[1] * ny * ty, f[2] + r[2] * nx * tx + u[2] * ny * ty];
+  const l = Math.hypot(...d); d = d.map(q => q / l);
+  let t = 0.05;
+  for (let i = 0; i < 260 && t < R * 0.8; i++) {
+    const qx = eye[0] + d[0] * t, qy = eye[1] + d[1] * t, qz = eye[2] + d[2] * t;
+    if (qy <= grond(qx, qz)) return { cx: Math.floor(qx), cz: Math.floor(qz), t };
+    t += 0.02 + t * 0.03;
+  }
+  return null;
+}
+function vliegNaar(h) { if (!h) return; doel = { x: h.cx + 0.5, z: h.cz + 0.5, hold: 0, cx: h.cx, cz: h.cz }; rust = 0; selCel = [h.cx, h.cz]; hud.sr.textContent = "naar " + naam(veldId(h.cx, h.cz)); }
+if (!Kit.tile) Kit.onTap(p => vliegNaar(raak(p.x, p.y)));
+
+const deg = r => ((r * 180 / Math.PI) % 360 + 360) % 360;
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 2.2);
+  rust = p.real ? 0 : rust + dt;
+  // niemand stuurt: af en toe duikt hij zelf naar een veld vooruit
+  if (!doel && (p.real ? false : (auto -= dt) < 0)) {
+    auto = Kit.tile ? 9 : 14; keer++;
+    const d = 2.5 + alt * 0.6, ax = x + Math.sin(yaw) * d, az = z - Math.cos(yaw) * d;
+    if (grond(ax, az) > WL + 0.01) vliegNaar({ cx: Math.floor(ax), cz: Math.floor(az) });
+  }
+  let stuur = (p.x - 0.5) * 1.1, snel = 0.25 + alt * 0.16, kijk = -(0.16 + 0.34 * p.y) - Math.min(alt, 8) * 0.015;
+  if (doel) {
+    const dx = doel.x - x, dz = doel.z - z, afst = Math.hypot(dx, dz), gewenst = Math.atan2(dx, -dz);
+    let dy = gewenst - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const aankomst = afst < 0.9 + alt * 0.45;
+    stuur = aankomst ? 0 : Math.max(-1.2, Math.min(1.2, dy * 2));
+    altT += ((aankomst ? 0.75 : Math.max(0.9, altT)) - altT) * (1 - Math.exp(-dt * 1.2));
+    snel *= aankomst ? Math.max(0, Math.min(1, (afst - (0.35 + alt * 0.35)) * 1.5)) : 1;
+    kijk = -Math.atan2(alt + 0.25, Math.max(0.15, afst)) + 0.06;
+    if (aankomst) doel.hold += dt;
+    if (doel.hold > (Kit.tile ? 3 : 6) || (p.real && Math.abs(p.dx) + Math.abs(p.dy) > 0.02 && doel.hold > 0.6)) { doel = null; altT = Kit.tile ? 2.2 : 2.6; auto = Kit.tile ? 6 : 14; }
+  }
+  yawV += (stuur - yawV) * k;
+  yaw += yawV * dt * (Kit.calm ? 0.5 : 1);
+  v += (snel - v) * k;
+  x += Math.sin(yaw) * v * dt; z -= Math.cos(yaw) * v * dt;
+  alt += (altT - alt) * (1 - Math.exp(-dt * 1.4));
+  const voor = Math.max(grond(x, z), grond(x + Math.sin(yaw) * 0.8, z - Math.cos(yaw) * 0.8));
+  grondS += (voor - grondS) * (1 - Math.exp(-dt * (voor > grondS ? 4 : 1.2)));
+  y += (grondS + alt - y) * (1 - Math.exp(-dt * 3)); y = Math.max(y, grond(x, z) + 0.2);
+  pitch += (Math.max(-1.4, Math.min(-0.04, kijk)) - pitch) * k;
+  roll += (-yawV * 0.42 - roll) * k;
+
+  // de camera: vooruit, rechts en omhoog, met een beetje helling
+  const cp = Math.cos(pitch), f = [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+  let r0 = [-f[2], 0, f[0]]; const rl = Math.hypot(r0[0], r0[2]); r0 = [r0[0] / rl, 0, r0[2] / rl];
+  const u0 = [r0[1] * f[2] - r0[2] * f[1], r0[2] * f[0] - r0[0] * f[2], r0[0] * f[1] - r0[1] * f[0]];
+  const cr = Math.cos(roll), sr = Math.sin(roll), r = r0.map((q, i) => q * cr + u0[i] * sr), u = u0.map((q, i) => q * cr - r0[i] * sr);
+  const eye = [x, y, z], asp = c.w / c.h, ty = Math.tan(FOV / 2) * (asp < 1 ? 1.25 : 1), tx = ty * asp;
+  basis = { f, r, u, tx, ty, eye };
+  const view = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
+    -(r[0] * x + r[1] * y + r[2] * z), -(u[0] * x + u[1] * y + u[2] * z), f[0] * x + f[1] * y + f[2] * z, 1];
+  const PV = mat.mul(mat.persp(Math.atan(ty) * 2, asp, 0.03, R * 1.2), view);
+
+  // wat ligt er onder de muis?
+  if (p.real && !Kit.tile && ++hoverTel % 2 === 0) {
+    const h = raak(p.x, p.y);
+    if (h && !doel) { selCel = [h.cx, h.cz]; const id = veldId(h.cx, h.cz); if (id !== kijkId) { kijkId = id; hud.label.textContent = naam(id); } }
+    else if (!doel) kijkId = -1;
+  }
+  const toon = !Kit.tile && p.real && kijkId >= 0 && !doel;
+  selA += ((toon || doel ? 1 : 0) - selA) * (1 - Math.exp(-dt * 6));
+  hud.label.classList.toggle("aan", toon || (!!doel && !Kit.tile));
+  if (doel && !Kit.tile) { const id = veldId(doel.cx, doel.cz); if (id !== kijkId) { kijkId = id; hud.label.textContent = "↓ " + naam(id); } }
+  if (hud.label.classList.contains("aan")) {
+    const lx = doel ? c.w / c.dpr / 2 + 24 : p.x * c.w / c.dpr + 16, ly = doel ? c.h / c.dpr / 2 + 22 : p.y * c.h / c.dpr + 18;
+    hud.label.style.transform = `translate(${Math.min(lx, c.w / c.dpr - hud.label.offsetWidth - 12)}px, ${Math.min(ly, c.h / c.dpr - 120)}px)`;
+  }
+
+  gl.viewport(0, 0, c.w, c.h);
+  gl.disable(gl.DEPTH_TEST);
+  draw(luchtProg, { zon: ZON, rx: r, ry: u, rz: f, tg: [tx, ty] });
+  if (atlas) {
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.clear(gl.DEPTH_BUFFER_BIT);
+    use(land, { PV, mid: [x + Math.sin(yaw) * Math.min(alt * 0.8, 3), z - Math.cos(yaw) * Math.min(alt * 0.8, 3)], Rv: R, wl: WL, G: GRID, velden: { tex: veldTex }, W,
+      atlas, oog: eye, zon: ZON, t, nb: N, cel, sel: selCel, selA });
+    gl.drawArrays(gl.TRIANGLES, 0, (GRID - 1) * (GRID - 1) * 6);
+    gl.disable(gl.DEPTH_TEST);
+  }
+
+  // het scherm van de drone
+  const hy = Math.tan(-pitch) / ty * (c.h / c.dpr / 2);
+  hud.hor.style.transform = `translate(-50%, ${(-hy).toFixed(1)}px) rotate(${(-roll).toFixed(3)}rad)`;
+  hud.hor.style.opacity = Math.abs(hy) < c.h / c.dpr * 0.45 ? 1 : 0;
+  if ((rec -= dt) < 0) {
+    rec = 0.2;
+    const s = Math.floor(t), lat = 52.0907 - z * 0.0009, lon = 5.1214 + x * 0.00147;
+    hud.rec.classList.toggle("uit", s % 2 === 1);
+    hud.rec.querySelector("span").textContent = `REC ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    hud.koers.textContent = `${String(Math.round(deg(yaw))).padStart(3, "0")}°`;
+    hud.data.textContent = `ALT ${Math.round((y - WL) * 100)} m   AGL ${Math.round(alt * 100)} m\nSPD ${Math.round(v * 360)} km/u\n${lat.toFixed(4)}° N  ${lon.toFixed(4)}° O`;
+  }
+});
+</script>
+</body>
+</html>

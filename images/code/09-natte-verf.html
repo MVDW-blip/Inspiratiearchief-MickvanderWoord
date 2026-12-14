@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>natte verf</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
@@ -74,7 +75,7 @@ function maak() {
 c.onresize = maak;
 maak();
 
-const beelden = ["gezicht.jpg", "raam.jpg", "koplamp2.jpg", "lamp.jpg", "achterlicht.jpg"], klaar = {};
+const beelden = Kit.archief(["gezicht.jpg", "raam.jpg", "koplamp2.jpg", "lamp.jpg", "achterlicht.jpg"]), klaar = {};
 let nr = 0, nu = null, straks = null, meng = 0, droog = 0.3;
 const laad = async i => (klaar[i] = klaar[i] || texture(await Kit.image(beelden[i])));
 laad(0).then(x => { nu = x; Kit.kick(); });

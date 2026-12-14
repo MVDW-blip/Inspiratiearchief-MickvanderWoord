@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>pareidolie</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
 // Pareidolie: een gezicht zien in een stopcontact of een wolk. Deze test doet hetzelfde met vlekken: hij gooit er duizenden
 // neer en houdt alleen degene die een beetje meer op de foto lijken. En hij zoekt vooral waar jij kijkt.
 const c = Kit.canvas({ max: 2 }), g = c.el.getContext("2d");
-const beelden = ["gezicht.jpg", "masker.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg"];
+const beelden = Kit.archief(["gezicht.jpg", "masker.jpg", "lamp.jpg", "koplamp.jpg", "asbak.jpg"]);
 const klein = document.createElement("canvas"), k = klein.getContext("2d", { willReadFrequently: true });
 let W = 2, H = 2, doel = null, nu = null, img = null, nr = 0, vlekken = 0, gemist = 0, scherp = 0.5;
 const r = (a, b) => a + Math.random() * (b - a), norm = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;

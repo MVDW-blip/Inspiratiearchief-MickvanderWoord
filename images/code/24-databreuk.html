@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>databreuk</title>
 <script src="kit.js"></script>
+<script src="../../data.js"></script>
 </head>
 <body>
 <script>
 // Naar Rosa Menkman. Dit is geen effect dat op een kapot beeld lijkt, het beeld ís kapot: de bytes van het jpg-bestand
 // worden veranderd en de browser moet er maar wat van maken. Je muis bepaalt waar in het bestand, en hoe erg.
 const c = Kit.canvas({ max: 1.5 }), g = c.el.getContext("2d");
-const beelden = ["gezicht.jpg", "koplamp.jpg", "lamp.jpg", "raam.jpg", "achterlicht.jpg"];
+const beelden = Kit.archief(["gezicht.jpg", "koplamp.jpg", "lamp.jpg", "raam.jpg", "achterlicht.jpg"]);
 let nr = 0, bron = null, stuk = null, kader = null, scan = [], tabel = [], bezig = false, klok = 0, kapot = [], plek = 0, zaad = 1, blijft = false;
 
 // de bytes lezen, en onthouden waar de kop ophoudt (die moet heel blijven)

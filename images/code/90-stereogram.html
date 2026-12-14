@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>stereogram</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .doek { cursor: pointer; }
+  .stippen { position: fixed; z-index: 4; left: 50%; display: flex; pointer-events: none; transform: translateX(-50%); padding: 7px 10px; background: #000; transition: opacity 0.6s; }
+  .stippen i { width: 9px; height: 9px; border-radius: 50%; background: #fff; flex: none; }
+  .wat { position: fixed; z-index: 4; right: 16px; bottom: 16px; padding: 4px 8px; background: rgba(0, 0, 0, 0.75); max-width: 50vw; pointer-events: none; }
+  html.tegel .stippen, html.tegel .wat { display: none; }
+</style>
+</head>
+<body>
+<div class="stippen" aria-hidden="true"><i></i><i></i></div>
+<div class="wat" aria-live="polite"></div>
+<script>
+// Een stereogram: in het behang van archiefbeelden zit een 3D-model uit dit archief verstopt. Kijk dóór het scherm heen, tot de twee stippen drie worden.
+// Sommig werk verschijnt pas als je anders kijkt. Wie het niet ziet mag spieken.
+const { gl, c, program, use, into, draw, target, texture, mesh } = Kit.webgl({ max: 2 });
+const NAMEN = ["kasteel", "verbinding", "code", "container", "lijst", "dagen", "pak"], beelden = Kit.archief(["koplamp.jpg", "gezicht.jpg", "raam.jpg", "lamp.jpg", "masker.jpg"]);
+const MU = 0.38;   // hoe ver het model naar voren komt (0 = plat)
+
+/* ---------- de diepte van het model ---------- */
+const diepte = program(`
+  in float d; out vec4 uit; void main() { uit = vec4(0.16 + 0.84 * clamp(d * 0.5 + 0.5, 0.0, 1.0), 0.0, 0.0, 1.0); }`, `
+  layout(location = 0) in vec3 a; uniform mat4 stand; uniform vec3 mid; uniform vec2 k; out float d;
+  void main() { vec4 q = stand * vec4(a - mid, 1.0); d = q.z; gl_Position = vec4(q.x * k.x, q.y * k.y, -q.z * 0.5, 1.0); }`);
+const verzacht = program(`
+  uniform sampler2D s; uniform vec2 px;
+  void main() { float z = 0.0, w = 0.0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { float g = exp(-float(i * i + j * j) / 3.0); z += texture(s, uv + vec2(i, j) * px).r * g; w += g; } uit = vec4(z / w, 0, 0, 1); }`);
+// één strook: elk punt neemt de kleur over van het punt één oogafstand naar links (die afstand hangt af van de diepte). Links van de eerste oogafstand: het behang.
+const strook = program(`
+  uniform sampler2D links, diep, behang; uniform float sBg, mu, T, Th, bw;
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float z = texelFetch(diep, p, 0).r;
+    int s = int(floor(sBg * (1.0 - mu * z) / (1.0 - 0.5 * mu * z) + 0.5));
+    if (p.x < s) {
+      float x = mod(float(p.x), T), y = float(p.y);
+      vec3 k = textureLod(behang, vec2((x + 0.5) / T, fract((y + 0.5) / Th)), max(0.0, log2(bw / T))).rgb;   // vaste scherpte: geen naden bij het herhalen
+      k = clamp((k - 0.5) * 1.25 + 0.5, 0.0, 1.0);
+      vec3 r = vec3(hash(vec2(x, y)), hash(vec2(x, y) + 7.1), hash(vec2(x, y) + 3.3));   // korrels: daar houden je ogen zich aan vast
+      float vlak = smoothstep(0.72, 0.97, dot(k, vec3(0.33))) + smoothstep(0.12, 0.02, dot(k, vec3(0.33)));   // wit of zwart vlak: meer korrels
+      uit = vec4(mix(k, r, 0.18 + 0.3 * vlak), 1.0);
+    } else uit = texelFetch(links, ivec2(p.x - s, p.y), 0);
+  }`);
+const toon = program(`
+  uniform sampler2D s, diep; uniform float spiek, t;
+  void main() {
+    vec3 k = texture(s, uv).rgb; float z = texture(diep, uv).r;
+    vec3 d = z > 0.01 ? warmte(0.15 + z * 0.85) : vec3(0.03);
+    uit = vec4(mix(k, d, spiek), 1.0);
+  }`);
+
+/* ---------- doeken ---------- */
+let Wt = 2, Ht = 2, q = 1, A = null, B = null, D = null, Dz = null, rb = null;
+function maak() {
+  q = Kit.tile || Kit.touch ? 1 : Math.min(c.dpr, 1.5); Wt = Math.max(2, Math.round(c.w / c.dpr * q)); Ht = Math.max(2, Math.round(c.h / c.dpr * q));
+  [A, B, D, Dz].forEach(x => x && x.free());
+  A = target(Wt, Ht, { filter: gl.LINEAR }); B = target(Wt, Ht, { filter: gl.NEAREST }); D = target(Wt, Ht, { filter: gl.NEAREST }); Dz = target(Wt, Ht, { filter: gl.LINEAR });
+  if (rb) gl.deleteRenderbuffer(rb); rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, Wt, Ht);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, D.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+c.onresize = maak; maak();
+
+/* ---------- model en behang ---------- */
+let nr = -1, m = null, mid = [0, 0, 0], schaal = 1, laadt = 0, bnr = -1, behang = null, asp = 1;
+const modellen = {}, wat = document.querySelector(".wat");
+function zeg() { wat.textContent = m ? `verstopt: ${NAMEN[nr]}` : ""; }
+function volgende() {
+  nr = (nr + 1) % NAMEN.length; const n = nr, mijn = ++laadt;
+  (modellen[NAMEN[n]] = modellen[NAMEN[n]] || Kit.model(NAMEN[n]).then(x => {
+    const g = mesh(x), lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let j = 0; j < x.pos.length; j += 4) for (let a = 0; a < 3; a++) { const v = x.pos[j + a] / 32767; lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v); }
+    g.mid = lo.map((v, a) => (v + hi[a]) / 2); let r = 0; for (let j = 0; j < x.pos.length; j += 4) r = Math.max(r, Math.hypot(...[0, 1, 2].map(a => x.pos[j + a] / 32767 - g.mid[a]))); g.r = r || 1; return g;
+  })).then(g => { if (mijn !== laadt) return; m = g; mid = g.mid; schaal = 1 / g.r; zeg(); Kit.kick(); });
+}
+function patroon() {
+  bnr = (bnr + 1) % beelden.length; const n = bnr;
+  Kit.image(beelden[n]).then(im => { if (n !== bnr) return; const x = texture(im, { wrap: gl.REPEAT }); if (behang) gl.deleteTexture(behang.tex); behang = x; asp = x.asp || 1; Kit.kick(); });
+}
+volgende(); patroon();
+
+// een plek en draaiing als 4 × 4 getallen (zoals in röntgen)
+function stand([a, b], s) {
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  return [ca * s, sb * sa * s, -cb * sa * s, 0, 0, cb * s, sb * s, 0, sa * s, -sb * ca * s, cb * ca * s, 0, 0, 0, 0, 1];
+}
+
+/* ---------- knoppen ---------- */
+let spiek = 0, wilSpiek = 0, om = 0, op = 0.2, rust = 0, wissel = 0;
+Kit.hint("kijk dóór het scherm heen, alsof het een raam is, tot de twee stippen drie worden — dan komt het model naar voren. Klik voor een ander model");
+const spiekKnop = Kit.knop("spiek", b => { wilSpiek = 1 - wilSpiek; b.textContent = wilSpiek ? "verstop" : "spiek"; rust = 0; });
+Kit.knop("ander patroon", () => { patroon(); rust = 0; });
+Kit.knop("ander model", () => { volgende(); rust = 0; });
+Kit.onTap(() => { volgende(); rust = 0; });
+addEventListener("keydown", e => { if (e.target.closest?.("button, input")) return; if (e.key === " ") { spiekKnop.click(); e.preventDefault(); } if (e.key === "ArrowRight") volgende(); if (e.key === "ArrowDown") patroon(); });
+const stippen = document.querySelector(".stippen");
+
+Kit.loop((t, dt) => {
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3);
+  rust += dt; wissel += dt;
+  if (Kit.tile && !Kit.calm) { wilSpiek = t % 11 > 8.2 ? 1 : 0; if (wissel > 22) { wissel = 0; volgende(); patroon(); } }
+  else if (rust > 30 && wissel > 20) { wissel = 0; volgende(); }
+  spiek += (wilSpiek - spiek) * (Kit.calm ? 1 : 1 - Math.exp(-dt * 5));
+  om += ((Kit.calm ? 0.5 : t * 0.22) + (p.x - 0.5) * 2.2 - om) * k;
+  op += (0.15 + (p.y - 0.5) * 1.1 - op) * k;
+  // oogafstand: op een groot scherm ongeveer 9 centimeter, op een telefoon iets minder
+  const css = Wt / q, sBg = Math.round(q * Math.min(96, Math.max(46, css / 6.2))), sMin = Math.round(sBg * (1 - MU) / (1 - 0.5 * MU)), Th = Math.round(sBg / Math.max(0.45, Math.min(2.2, asp)));
+  stippen.style.top = (Kit.touch ? 124 : 44) + "px"; stippen.style.gap = sBg / q - 9 + "px"; stippen.style.opacity = 1 - spiek;
+  // 1. de diepte
+  into(D); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (m) {
+    gl.enable(gl.DEPTH_TEST); const r = Math.min(Wt, Ht) * (Kit.tile ? 0.44 : 0.4);
+    use(diepte, { stand: new Float32Array(stand([om, op], schaal)), mid, k: [r * 2 / Wt, r * 2 / Ht] });
+    m.draw(); gl.disable(gl.DEPTH_TEST);
+  }
+  draw(verzacht, { s: D, px: [1 / Wt, 1 / Ht] }, Dz);
+  // 2. het stereogram, strook voor strook van links naar rechts; elke strook is smaller dan de kleinste oogafstand, dus alles waar hij van leest is al af
+  if (behang) {
+    gl.enable(gl.SCISSOR_TEST);
+    for (let x0 = 0; x0 < Wt; x0 += sMin) {
+      const x1 = Math.min(Wt, x0 + sMin);
+      gl.scissor(x0, 0, x1 - x0, Ht);
+      draw(strook, { links: A, diep: Dz, behang, sBg, mu: MU, T: sBg, Th, bw: behang.w }, B);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, B.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, A.fb);
+      gl.blitFramebuffer(x0, 0, x1, Ht, x0, 0, x1, Ht, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.enable(gl.SCISSOR_TEST);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+  }
+  draw(toon, { s: A, diep: Dz, spiek, t });
+});
+</script>
+</body>
+</html>

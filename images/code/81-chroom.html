@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>chroom</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: crosshair; }
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .bron { position: fixed; z-index: 5; right: 16px; bottom: 16px; max-width: 46vw; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #8a8a8a;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transition: opacity 0.8s; }
+  html.tegel .bron { display: none; }
+</style>
+</head>
+<body>
+<h1></h1>
+<div class="bron" aria-live="polite"></div>
+<script>
+// Een opening: je naam als vloeibaar chroom. De letters wellen op uit een spiegelende plas, en in het metaal spiegelt telkens een ander beeld uit het archief.
+// Je naam weerspiegelt alles wat je ooit verzameld hebt. Raak hem aan en hij golft; even later staat hij weer stil.
+const { gl, c, program, draw, target, pair, texture } = Kit.webgl({ max: 1.75 });
+const NAAM = (window.WERK && WERK.naam) || "chroom", bron = document.querySelector(".bron");
+document.querySelector("h1").textContent = NAAM;
+
+/* ---------- de naam als reliëf: tekst, twee keer vervaagd (scherpe rand en ronde bol) ---------- */
+const vaag = program(`uniform sampler2D s; uniform vec2 stap; uniform float sigma;
+  void main() { vec4 k = vec4(0.0); float w = 0.0;
+    for (int i = -64; i <= 64; i++) { float x = float(i), g = exp(-x * x / (2.0 * sigma * sigma)); k += texture(s, uv + stap * x) * g; w += g; }
+    uit = k / w; }`);
+let rand = null, bol = null, golf = null, RW = 2, RH = 2, dik = 10, gemaakt = "";
+function regels(woorden, n) { // verdeel de woorden zo gelijk mogelijk over n regels
+  if (n === 1) return [woorden.join(" ")];
+  let beste = null;
+  const zoek = (van, over, acc) => {
+    if (over === 1) { const r = [...acc, woorden.slice(van).join(" ")]; const m = Math.max(...r.map(x => x.length)); if (!beste || m < beste.m) beste = { r, m }; return; }
+    for (let k = van + 1; k <= woorden.length - over + 1; k++) zoek(k, over - 1, [...acc, woorden.slice(van, k).join(" ")]);
+  };
+  zoek(0, n, []);
+  return beste.r;
+}
+function bouw() {
+  gemaakt = c.w + "x" + c.h;
+  const css = c.w / c.dpr, f = Math.min(1, 1500 / css);
+  RW = Math.round(css * f); RH = Math.round(c.h / c.dpr * f);
+  const d = document.createElement("canvas"); d.width = RW; d.height = RH;
+  const g = d.getContext("2d"), woorden = NAAM.split(/\s+/).filter(Boolean), F = px => `800 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  g.fillStyle = "#000"; g.fillRect(0, 0, RW, RH);
+  // kies het aantal regels waarbij de letters het grootst worden
+  let keus = null;
+  for (let n = 1; n <= Math.min(4, woorden.length); n++) {
+    const r = regels(woorden, n); g.font = F(100); g.letterSpacing = "-4px";
+    const br = Math.max(...r.map(x => g.measureText(x).width)) / 100;
+    const px = Math.min(RW * (Kit.tile ? 0.84 : 0.86) / br, RH * 0.72 / (n * 0.9));
+    if (!keus || px > keus.px * 1.04) keus = { r, px };
+  }
+  const { r, px } = keus;
+  g.font = F(px); g.letterSpacing = -px * 0.035 + "px"; g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  r.forEach((x, i) => g.fillText(x, RW / 2, RH / 2 + (i - (r.length - 1) / 2) * px * 0.9 + px * 0.04));
+  dik = px * 0.16; // ongeveer de dikte van een letterstreep
+  const tekst = texture(d, { mip: false });
+  const blur = (sig, doel) => {
+    const sp = Math.max(1, Math.ceil(sig * 3 / 64)), // hele pixels per stap, anders rimpelt de vervaging (en dat zie je in het metaal)
+      tmp = target(RW, RH, { precise: true });
+    draw(vaag, { s: tekst, stap: [sp / RW, 0], sigma: sig / sp }, tmp);
+    draw(vaag, { s: tmp, stap: [0, sp / RH], sigma: sig / sp }, doel);
+    tmp.free();
+  };
+  [rand, bol].forEach(x => x && x.free());
+  rand = target(RW, RH, { precise: true }); bol = target(RW, RH, { precise: true }); // vol getal: met halve precisie krijgt het metaal trapjes
+  blur(Math.max(1.2, dik * 0.13), rand);
+  blur(Math.max(3, dik * 0.5), bol);
+  gl.deleteTexture(tekst.tex);
+  if (golf) golf.free();
+  golf = pair(Math.round(RW / 2), Math.round(RH / 2)); // halve precisie, maar wel vloeiend tussen de pixels
+}
+
+/* ---------- golven: een hoogteveld dat zichzelf doorgeeft (r = nu, g = vorige keer) ---------- */
+const stap = program(`uniform sampler2D s; uniform vec2 px, muis, druppel; uniform float duw, straal, asp, dempen, kracht;
+  void main() { vec4 o = texture(s, uv);
+    float n = texture(s, uv + vec2(px.x, 0)).r + texture(s, uv - vec2(px.x, 0)).r + texture(s, uv + vec2(0, px.y)).r + texture(s, uv - vec2(0, px.y)).r;
+    float h = (n * 0.5 - o.g) * dempen;
+    vec2 d = (uv - muis) * vec2(asp, 1.0); h -= duw * exp(-dot(d, d) / (straal * straal));
+    vec2 e = (uv - druppel) * vec2(asp, 1.0); h -= kracht * exp(-dot(e, e) / (straal * straal * 0.6));
+    uit = vec4(h, o.r, 0.0, 1.0); }`);
+
+/* ---------- het chroom ---------- */
+const chroom = program(`uniform sampler2D rand, bol, golf, a, b; uniform vec2 px; uniform float meng, aspA, aspB, op, t, asp, dik, schuif;
+  float tekst(vec2 p) { return texture(rand, p).r * 0.42 + texture(bol, p).r * 0.58; }
+  float hoogte(vec2 p) {
+    float r = tekst(p);
+    // de letters wellen ongelijk op, zoals iets vloeibaars
+    float n = ruis(p * vec2(asp, 1.0) * 5.0 + t * 0.15) * 0.6 + ruis(p * vec2(asp, 1.0) * 13.0 - t * 0.1) * 0.4, g = clamp(op * 1.6 - n * 0.6, 0.0, 1.0);
+    g = g * g * (3.0 - 2.0 * g);
+    float plas = (ruis(p * vec2(asp, 1.0) * 3.0 + vec2(t * 0.05, 0.0)) - 0.5) * 0.06;
+    return (r * g + plas) * dik * 0.62 + texture(golf, p).r * dik * 0.45;
+  }
+  // texture() kiest zelf hoe vaag: waar de spiegeling snel over het beeld veegt, wordt hij vanzelf zachter
+  vec3 foto(vec2 q) { q = clamp(q, 0.002, 0.998);
+    vec3 x = texture(a, cover(q, 1.0, aspA), 1.0).rgb, y = texture(b, cover(q, 1.0, aspB), 1.0).rgb; return mix(x, y, meng); }
+  // wat het metaal ziet: boven de horizon het beeld uit het archief, eronder een donkere grond
+  vec3 omgeving(vec3 r) {
+    float l = length(r.xy);
+    vec2 q = 0.5 + r.xy * 0.62 + vec2(schuif, 0.0);
+    vec3 k = foto(q);
+    float hor = -0.06 + 0.05 * sin(r.x * 3.0 + 0.6);
+    vec3 lucht = k * 1.35 + vec3(0.05, 0.07, 0.1) + vec3(0.3) * (1.0 - smoothstep(0.0, 0.45, dot(k, vec3(0.3, 0.5, 0.2)))), // een donker beeld krijgt wat licht erbij: de naam moet leesbaar blijven
+         grond = k * vec3(0.16, 0.13, 0.11) + vec3(0.012);
+    vec3 o = mix(grond, lucht, smoothstep(hor - 0.015, hor + 0.015, r.y));
+    o += vec3(1.0, 0.96, 0.9) * exp(-abs(r.y - hor) * 55.0) * 0.55 * smoothstep(0.1, 0.4, l);
+    return o * mix(0.07, 1.0, smoothstep(0.04, 0.5, l));          // recht terug kijkt het naar jou: donker
+  }
+  void main() {
+    float hl = hoogte(uv - vec2(px.x, 0)), hr = hoogte(uv + vec2(px.x, 0)), hd = hoogte(uv - vec2(0, px.y)), hu = hoogte(uv + vec2(0, px.y));
+    vec3 n = normalize(vec3(hl - hr, hd - hu, 2.0));
+    vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+    vec3 k = omgeving(r);
+    float f = pow(1.0 - n.z, 2.0);
+    k *= 0.8 + 0.9 * f;                                                 // schuin is spiegelender
+    vec3 L = normalize(vec3(-0.45, 0.55, 0.7));
+    k += pow(max(dot(r, L), 0.0), 140.0) * 2.2 * vec3(1.0, 0.97, 0.92);
+    float streep = exp(-pow((r.x * 0.75 + r.y * 0.66 - 0.36) * 10.0, 2.0)) * smoothstep(0.12, 0.45, length(r.xy));
+    k += streep * 0.45;
+    // schaduw in de plas rond de letters
+    float in_ = texture(rand, uv).r, om = texture(bol, uv).r;
+    k *= 1.0 - 0.45 * om * (1.0 - in_) * op;
+    vec2 v = uv - 0.5; k *= 1.0 - dot(v, v) * 0.9;
+    k = k / (1.0 + 0.12 * k);
+    uit = vec4(pow(k, vec3(0.95)), 1.0);
+  }`);
+
+/* ---------- beelden uit het hele archief ---------- */
+const beelden = Kit.archief(["koplamp.jpg", "gezicht.jpg", "raam.jpg", "lamp.jpg", "achterlicht.jpg"]), klaar = {};
+const leeg = texture(Object.assign(document.createElement("canvas"), { width: 2, height: 2 })); leeg.asp = 1;
+let nr = 0, A = leeg, B = leeg, meng = 1, wissel = 0, bezig = false;
+const naam = p => { const d = decodeURIComponent(String(p)).split("/"), n = d.pop().replace(/\.[a-z]+$/i, ""); return /^[0-9a-f_-]{14,}$/i.test(n) || /^(download|image|img)[ _-]?\(?\d*\)?$/i.test(n) ? d.pop() + ", zonder naam" : n; };
+async function volgende() {
+  if (bezig) return; bezig = true;
+  const n = nr % beelden.length; nr++;
+  klaar[n] = klaar[n] || texture(await Kit.image(beelden[n]));
+  A = meng > 0.5 ? B : A; B = klaar[n]; meng = A === leeg ? 1 : 0; wissel = 0; bezig = false;
+  bron.textContent = "in het chroom: " + naam(beelden[n]);
+  // laat er niet te veel tegelijk in het geheugen
+  Object.keys(klaar).forEach(k => { if (klaar[k] !== A && klaar[k] !== B && +k !== (nr % beelden.length)) { gl.deleteTexture(klaar[k].tex); delete klaar[k]; } });
+  Kit.kick();
+}
+volgende();
+Kit.hint("beweeg door het chroom — klik voor een ander beeld uit het archief");
+Kit.knop("ander beeld", volgende);
+Kit.onTap(volgende);
+
+/* ---------- de klok ---------- */
+let op = Kit.calm ? 1 : 0, drup = 0, dx = 0.5, dy = 0.5, kr = 0, eerste = 0;
+Kit.loop((t, dt) => {
+  if (gemaakt !== c.w + "x" + c.h) bouw();
+  if (A === leeg && B === leeg) return;
+  op = Kit.calm ? 1 : Math.min(1, op + dt / 3.2);
+  wissel += dt; meng = Math.min(1, meng + dt / 1.4);
+  if (!Kit.calm && wissel > 6.5) volgende();
+  const p = Kit.pointer, asp = c.w / c.h, snel = Math.min(0.05, Math.hypot(p.dx * asp, p.dy));
+  // de muis duwt deuken; stilstaan en indrukken duwt dieper
+  let duw = Kit.calm ? 0 : snel * (p.real ? 1.6 : 0.45) + (p.down ? 0.012 : 0);
+  // in een tegel (of als niemand iets doet) vallen er af en toe druppels
+  drup -= dt; kr = 0;
+  if (!Kit.calm && drup < 0 && (Kit.tile || !p.real)) { drup = Kit.tile ? 0.5 + Math.random() * 0.7 : 1.4 + Math.random() * 2; dx = 0.15 + Math.random() * 0.7; dy = 0.25 + Math.random() * 0.5; kr = 0.18; }
+  if (!Kit.calm && !eerste && op > 0.55) { eerste = 1; dx = 0.5; dy = 0.5; kr = 0.35; } // de plop als de letters boven komen
+  const n = Kit.calm ? 0 : Math.max(1, Math.min(3, Math.round(dt * 90)));
+  for (let i = 0; i < n; i++) {
+    golf.pass(stap, { s: golf.read, px: [1 / golf.w, 1 / golf.h], muis: [p.x, 1 - p.y], duw: i ? 0 : duw, straal: Kit.tile ? 0.05 : 0.035, asp, dempen: 0.985, druppel: [dx, 1 - dy], kracht: i ? 0 : kr });
+  }
+  draw(chroom, { rand, bol, golf: golf.read, a: A, b: B, meng, aspA: A.asp, aspB: B.asp, op, t, asp, dik, px: [1 / RW, 1 / RH], schuif: Kit.calm ? 0 : Math.sin(t * 0.07) * 0.08 + (p.x - 0.5) * 0.06 });
+});
+</script>
+</body>
+</html>

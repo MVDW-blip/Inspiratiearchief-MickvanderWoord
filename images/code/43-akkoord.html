@@ -19,7 +19,7 @@
   #gloed { background: radial-gradient(closest-side, #fff 24%, #fff0d4 32%, rgba(255,200,130,.75) 42%, rgba(255,130,100,.28) 64%, transparent); }
   #stralen { background: repeating-conic-gradient(rgba(255,235,200,.3) 0 4deg, transparent 8deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 10%, transparent); mask: radial-gradient(closest-side, #000 10%, transparent); border-radius: 50%; }
   #roos { border-radius: 50%; background: #050505; box-shadow: 0 0 0 9px #f4f1ea, 0 0 0 13px #000, 0 0 0 18px #c9c5bc; filter: saturate(1.35) contrast(1.1) brightness(1.2); }
-  #roos i { position: absolute; left: 50%; top: 50%; background-size: 1400% 1400%; }
+  #roos i { position: absolute; left: 50%; top: 50%; background-size: 2000% 2000%; }
   #vloerlicht { background: radial-gradient(closest-side, rgba(255,214,150,.5), rgba(255,150,120,.16) 50%, transparent); }
   #banier { position: fixed; z-index: 3; left: 50%; bottom: max(9vh, 50px); width: min(430px, calc(100vw - 40px)); margin-left: calc(min(430px, 100vw - 40px) / -2); box-sizing: border-box; padding: 46px 26px 0; border-radius: 12px;
     background: #fff; color: #444; text-align: center; font-size: 13px; line-height: 1.5; letter-spacing: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.2), 0 0 120px rgba(255,236,205,.45); overflow: visible; transform-origin: 50% -60%; will-change: transform, opacity; }
@@ -45,7 +45,7 @@
 <script>
 // Een kathedraal, gebouwd van de vensters waar je elke dag "akkoord" tegen zegt. Klik, en het orgel speelt een akkoord.
 // Niemand leest de voorwaarden, iedereen zegt amen. Weigeren kan niet, weggaan is akkoord, niets doen ook; en het licht komt nooit dichterbij.
-const A = window.ATLAS || { n: 196, cols: 14 }, N = Kit.tile ? 6 : 7, S = Kit.tile || Kit.touch || devicePixelRatio > 1.5 ? 1 : 2, L = 450, P = 1400, rnd = (a, b) => a + Math.random() * (b - a);
+const A = window.ATLAS || { n: 389, cols: 20 }, N = Kit.tile ? 6 : 7, S = Kit.tile || Kit.touch || devicePixelRatio > 1.5 ? 1 : 2, L = 450, P = 1400, rnd = (a, b) => a + Math.random() * (b - a);
 const LITANIE = [
   ["Wij geven om u", "Neem hiervan, gij allen. Dit gebouw gebruikt koekjes om u nooit meer te vergeten."],
   ["Wij weten waar u was", "Uw locatie is veilig bij ons. Zij was altijd al bij ons."],
@@ -78,14 +78,14 @@ kerk.id = "kerk";
 kerk.innerHTML = `<div id="oog"><div id="hoofd"></div></div>`;
 document.body.appendChild(kerk);
 const hoofd = document.getElementById("hoofd"), VER = P - 350 - N * L - 60;   // zo ver weg hangt het licht
-const KLEUR = [1, 2, 4, 9, 10, 11, 13, 19, 23, 25, 26, 32, 43, 44, 45, 61, 62, 69, 87, 90, 103, 111, 115, 121, 122, 123, 126, 128, 144, 154, 155, 162, 165, 170, 171, 172, 175, 195]; // de beelden die het mooist glas zijn
+const KLEUR = A.kleur || [...Array(A.n).keys()]; // de beelden die het mooist glas zijn
 const LOOD = [60, 120].map(a => `repeating-linear-gradient(${a}deg, #000 0 3px, transparent 3px 36px)`).join() + ",linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.65))";
 let zak = [];
 function beeld(d, glas) {
   if (!zak.length) zak = [...KLEUR].sort(() => Math.random() - 0.5);
-  const b = zak.pop(), pl = `${b % A.cols / 13 * 100}% ${Math.floor(b / A.cols) / 13 * 100}%`, lood = glas === true;
+  const b = zak.pop(), pl = `${b % A.cols / (A.cols - 1) * 100}% ${Math.floor(b / A.cols) / (A.cols - 1) * 100}%`, lood = glas === true;
   d.style.backgroundImage = (lood ? LOOD + "," : "") + "url(assets/atlas.jpg)";
-  d.style.backgroundSize = (lood ? "auto,auto,auto," : "") + "1400% 1400%";
+  d.style.backgroundSize = (lood ? "auto,auto,auto," : "") + `${A.cols * 100}% ${A.cols * 100}%`;
   d.style.backgroundPosition = (lood ? "0 0,0 0,0 0," : "") + pl;
 }
 const GRIJS = 170, BOOG = -330;                                          // de vloer, en de hoogte waar de bogen beginnen

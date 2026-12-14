@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>handtekening</title>
+<script src="kit.js"></script>
+<script src="werk.js"></script>
+<style>
+  .doek { cursor: crosshair; }
+  .status { position: fixed; right: 16px; bottom: 16px; z-index: 5; max-width: 60vw; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #b0b0b0; pointer-events: none; transition: opacity 0.6s; }
+  .status:empty { opacity: 0; }
+  html.tegel .status { display: none; }
+</style>
+</head>
+<body>
+<div class="status" aria-live="polite"></div>
+<script>
+// Een contactpagina is een handdruk, dus je zet er je handtekening. Wat je tekent wordt een glazen buis die tegen de muur hangt;
+// laat je los, dan slaat het gas aan, stukje voor stukje, met het geknipper van een trafo. De site heeft zelf al getekend: met zijn contactgegevens.
+// Er gaat niets weg: je handtekening blijft in deze browser. Alleen "stuur" opent je eigen mailprogramma, als er een mailadres in werk.js staat.
+const { gl, c, program, use, into, draw, target, pair, texture } = Kit.webgl({ max: 2, depth: true });
+const status = document.querySelector(".status");
+const KLEUREN = [["rood", [1.0, 0.2, 0.1]], ["blauw", [0.16, 0.45, 1.0]], ["argon", [0.78, 0.86, 1.0]]];
+let kleur = 0;
+
+/* ---------- shaders ---------- */
+// één stuk buis is een capsule: de fragment shader rekent uit hoe ver je van de as af zit, en dus hoe rond het glas daar is
+const buis = program(`
+  uniform vec2 maat; uniform float R, alleen; uniform vec3 kl0, kl1, kl2;
+  in vec2 p; flat in vec4 ab, sv, wv; flat in float orde; out vec4 uit;
+  void main() {
+    vec2 a = ab.xy, b = ab.zw, ba = b - a; float L2 = max(dot(ba, ba), 1e-4), h = clamp(dot(p - a, ba) / L2, 0.0, 1.0);
+    float soort = wv.w, r = soort > 1.5 ? R * 1.18 : soort > 0.5 ? R * 0.26 : R;
+    vec2 q = p - (a + ba * h); float d = length(q); if (d > r) discard;
+    float s = d / r, hoog = sqrt(max(0.0, 1.0 - s * s));
+    vec3 N = normalize(vec3(q / r, hoog)), L = normalize(vec3(-0.35, -0.75, 0.55)), Rf = reflect(vec3(0.0, 0.0, -1.0), N);
+    float spec = pow(max(dot(Rf, L), 0.0), 38.0), rim = pow(1.0 - hoog, 3.0);
+    gl_FragDepth = clamp(0.8 - 0.18 * hoog - orde * 0.004 - (soort > 0.5 ? 0.3 : 0.0), 0.0, 1.0);
+    if (soort > 0.5) {                                                   // klemmetje (metaal) of elektrode (zwart gelakt)
+      vec3 m = soort > 1.5 ? vec3(0.02) + spec * 0.25 : vec3(0.28, 0.29, 0.31) * (0.4 + 0.6 * max(dot(N, L), 0.0)) + spec * 0.8;
+      uit = alleen > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(m, 1.0); return; }
+    float sl = mix(sv.x, sv.y, h), aan = (1.0 - smoothstep(sv.z - 22.0, sv.z, sl)) * sv.w;
+    vec3 kl = wv.z < 0.5 ? kl0 : wv.z < 1.5 ? kl1 : kl2;
+    vec3 e = aan * (kl * (0.45 + 1.5 * pow(hoog, 2.0)) + vec3(1.0, 0.95, 0.9) * pow(hoog, 9.0) * 0.6);
+    e += vec3(1.0, 0.38, 0.06) * exp(-max(0.0, wv.x - sl) / 40.0) * wv.y * (0.4 + 0.8 * hoog);   // net gebogen: het glas gloeit nog
+    if (alleen > 0.5) { uit = vec4(e, 1.0); return; }
+    vec3 glas = vec3(0.03, 0.032, 0.04) + rim * vec3(0.22, 0.24, 0.28) + spec * vec3(0.9) * (1.0 - aan * 0.6);
+    uit = vec4(glas + e, 1.0); }`, `
+  layout(location = 0) in vec4 iab; layout(location = 1) in vec4 isv; layout(location = 2) in vec4 iwv; layout(location = 3) in float iorde;
+  uniform vec2 maat; uniform float R; out vec2 p; flat out vec4 ab, sv, wv; flat out float orde;
+  void main() {
+    ab = iab; sv = isv; wv = iwv; orde = iorde;
+    float r = (iwv.w > 1.5 ? R * 1.18 : iwv.w > 0.5 ? R * 0.26 : R) + 2.0;
+    vec2 a = iab.xy, b = iab.zw, d = b - a; float l = length(d); vec2 x = l > 1e-3 ? d / l : vec2(1.0, 0.0), y = vec2(-x.y, x.x);
+    int v = gl_VertexID; float e = float(v & 1), z = float((v >> 1) & 1) * 2.0 - 1.0;
+    p = mix(a - x * r, b + x * r, e) + y * r * z;
+    gl_Position = vec4(p.x / maat.x * 2.0 - 1.0, 1.0 - p.y / maat.y * 2.0, 0.0, 1.0); }`);
+// de tekst van de site: een masker (rood = buis, groen = verf op de muur) dat als glas wordt belicht
+const letters = program(`
+  uniform sampler2D tx; uniform vec2 px, maat; uniform float voor, helder, alleen; uniform vec3 kl;
+  void main() {
+    float v = texture(tx, uv).r; if (v < 0.1) discard;
+    float hoog = smoothstep(0.1, 0.8, v);
+    vec2 gr = vec2(texture(tx, uv + vec2(px.x, 0.0)).r - texture(tx, uv - vec2(px.x, 0.0)).r, texture(tx, uv - vec2(0.0, px.y)).r - texture(tx, uv + vec2(0.0, px.y)).r);
+    vec3 N = normalize(vec3(-gr * 2.5, hoog + 0.05)), L = normalize(vec3(-0.35, -0.75, 0.55)), Rf = reflect(vec3(0.0, 0.0, -1.0), N);
+    float spec = pow(max(dot(Rf, L), 0.0), 30.0), aan = (1.0 - smoothstep(voor - 40.0, voor, uv.x * maat.x)) * helder;
+    vec3 e = aan * (kl * (0.45 + 1.5 * hoog * hoog) + vec3(1.0, 0.95, 0.9) * pow(hoog, 8.0) * 0.5);
+    if (alleen > 0.5) { uit = vec4(e, 1.0); return; }
+    uit = vec4(vec3(0.03, 0.032, 0.04) + (1.0 - hoog) * 0.18 + spec * (1.0 - aan * 0.6) * 0.8 + e, 1.0); }`);
+const muur = program(`
+  uniform sampler2D g1, g2, tx; uniform vec2 maat;
+  void main() {
+    vec2 p = vec2(uv.x, 1.0 - uv.y) * maat;
+    float n = ruis(p * 0.45) * 0.35 + ruis(p * 0.09) * 0.4 + ruis(p * 0.015) * 0.25;                     // stucwerk
+    vec3 alb = vec3(0.34, 0.33, 0.35) * (0.78 + 0.4 * n);
+    vec4 b1 = texture(g1, uv), b2 = texture(g2, uv);
+    float schaduw = texture(g2, uv + vec2(-5.0, 9.0) / maat).a;                                            // de buis en de klemmen houden licht tegen
+    float verf = texture(tx, uv).g;
+    alb = mix(alb, vec3(0.62, 0.6, 0.56), verf * 0.7);
+    vec3 licht = vec3(0.17, 0.17, 0.19) * (1.0 - 0.65 * schaduw) * (1.0 - 0.45 * length(uv - vec2(0.5, 0.45))) + b2.rgb * 4.5 * (1.0 - 0.5 * schaduw) + b1.rgb * 1.1;
+    uit = vec4(alb * licht, 1.0); }`);
+const vaag = program(`uniform sampler2D s; uniform vec2 stap;
+  void main() { vec4 k = texture(s, uv) * 0.2270;
+    k += (texture(s, uv + stap * 1.3846) + texture(s, uv - stap * 1.3846)) * 0.3162; k += (texture(s, uv + stap * 3.2308) + texture(s, uv - stap * 3.2308)) * 0.0703; uit = k; }`);
+const gloed = program(`uniform sampler2D g1, g2; void main() { uit = vec4(texture(g1, uv).rgb * 0.55 + texture(g2, uv).rgb * 0.6, 1.0); }`);
+
+/* ---------- doeken ---------- */
+let W = 2, H = 2, E = null, B1 = null, B2 = null, tekst = null, R = 6, tekstVoor = -1e9, tekstTijd = 0, regels = [];
+const naam = WERK.naam || "", mail = (WERK.contact || []).find(x => /^mailto:/.test(x.url || "") || /@.+\./.test(x.tekst || ""));
+function maak() {
+  W = innerWidth; H = innerHeight; R = Math.max(3, Math.min(8, Math.min(W, H) * 0.009));
+  [E, B1, B2].forEach(x => x && x.free());
+  E = target(c.w / 2, c.h / 2); B1 = pair(c.w / 2, c.h / 2); B2 = pair(c.w / 6, c.h / 6);
+  // de tekst die de site zelf heeft gezet, en een verfstreep waar jij mag tekenen
+  const S = Math.min(c.dpr, 2), k = Object.assign(document.createElement("canvas"), { width: Math.round(W * S), height: Math.round(H * S) }), g = k.getContext("2d");
+  g.scale(S, S); g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  regels = Kit.tile ? [naam] : (WERK.contact || []).slice(0, 2).map(x => x.tekst).filter(Boolean);
+  if (!regels.length) regels = [naam];
+  const px = Math.min(W * (Kit.tile ? 0.09 : 0.06), H * 0.075, 68), lh = px * 1.3, y0 = H * (Kit.tile ? 0.2 : 0.14) + px;
+  g.font = `200 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; g.textAlign = "center"; g.lineJoin = g.lineCap = "round";
+  g.fillStyle = g.strokeStyle = "#f00"; g.lineWidth = px * 0.05;
+  regels.forEach((t, i) => { g.fillText(t, W / 2, y0 + i * lh); g.strokeText(t, W / 2, y0 + i * lh); });
+  const k2 = Object.assign(document.createElement("canvas"), { width: k.width, height: k.height }), q = k2.getContext("2d");
+  q.filter = `blur(${(px * 0.03 * S).toFixed(1)}px)`; q.drawImage(k, 0, 0); q.filter = "none";
+  if (!Kit.tile) { // de streep met een kruisje, zoals onderaan een contract
+    q.globalCompositeOperation = "lighter"; q.setTransform(S, 0, 0, S, 0, 0); q.strokeStyle = "#0f0"; q.lineWidth = 2; q.lineCap = "round";
+    const ly = H * 0.78, lx = W * 0.16, rx = W * 0.84; q.beginPath(); for (let x = lx; x < rx; x += 3) q.lineTo(x, ly + Math.sin(x * 0.07) * 0.6 + (Math.random() - 0.5) * 0.8); q.stroke();
+    const kx = lx - 6, ky = ly - 16; q.lineWidth = 2.4; q.beginPath(); q.moveTo(kx - 9, ky - 9); q.lineTo(kx + 9, ky + 9); q.moveTo(kx + 9, ky - 9); q.lineTo(kx - 9, ky + 9); q.stroke();
+  }
+  tekst = texture(k2, { mip: false, tex: tekst ? tekst.tex : undefined });
+}
+c.onresize = () => { maak(); verbouwd = true; };
+maak();
+
+/* ---------- buizen ---------- */
+const buizen = []; let nu = null, verbouwd = true, inst = new Float32Array(0), nInst = 0;
+const ib = gl.createBuffer(), vao = gl.createVertexArray();
+gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+[[0, 4, 0], [1, 4, 16], [2, 4, 32], [3, 1, 48]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 52, o); gl.vertexAttribDivisor(l, 1); });
+gl.bindVertexArray(null);
+function nieuw(x, y, demo) { nu = { p: [[x, y]], s: [0], kleur, t0: -1, demo, warm: 1, knip: [] }; buizen.push(nu); while (buizen.length > 40) buizen.shift(); verbouwd = true; }
+function erbij(x, y) {
+  const l = nu.p[nu.p.length - 1], d = Math.hypot(x - l[0], y - l[1]); if (d < 2.5) return;
+  const n = Math.ceil(d / 6); for (let i = 1; i <= n; i++) { const f = i / n, q = [l[0] + (x - l[0]) * f, l[1] + (y - l[1]) * f]; nu.s.push(nu.s[nu.s.length - 1] + d / n); nu.p.push(q); }
+  verbouwd = true;
+}
+function af(t) {
+  if (!nu) return; const b = nu; nu = null;
+  if (b.p.length < 3) { buizen.splice(buizen.indexOf(b), 1); verbouwd = true; return; }
+  // een glasblazer buigt geen hoeken: de lijn wordt gladgestreken voordat het gas erin gaat
+  for (let k = 0; k < 3; k++) for (let i = 2; i < b.p.length - 2; i++) b.p[i] = [0, 1].map(d => (b.p[i - 2][d] + b.p[i - 1][d] + b.p[i][d] + b.p[i + 1][d] + b.p[i + 2][d]) / 5);
+  for (let i = 1; i < b.p.length; i++) b.s[i] = b.s[i - 1] + Math.hypot(b.p[i][0] - b.p[i - 1][0], b.p[i][1] - b.p[i - 1][1]);
+  b.t0 = t; b.koel = t; verbouwd = true;
+  // de trafo slaat aan: een paar keer knipperen voordat hij blijft branden
+  let k = 0.15; b.knip = []; for (let i = 0; i < (Kit.calm ? 0 : 3 + Math.floor(Math.random() * 4)); i++) { b.knip.push([k, k + 0.04 + Math.random() * 0.08]); k += 0.1 + Math.random() * 0.18; }
+  b.aanVanaf = k;
+}
+const helder = (b, t) => { if (b.t0 < 0) return 0; const u = t - b.t0; if (Kit.calm) return 1; if (u < b.aanVanaf) return b.knip.some(([a, z]) => u > a && u < z) ? 0.7 : 0.04;
+  return 0.94 + 0.06 * Math.sin(t * 314) * Math.sin(t * 7.3); };   // een zacht gezoem, honderd keer per seconde
+function bouw(t) {
+  let n = 0; for (const b of buizen) n += b.p.length + 2 + Math.ceil(b.s[b.s.length - 1] / 150) * 1;
+  if (inst.length < n * 13) inst = new Float32Array(n * 13 * 1.5);
+  let o = 0; const zet = (ax, ay, bx, by, sa, sb, voor, hl, wEnd, warm, kl, soort, orde) => { inst.set([ax, ay, bx, by, sa, sb, voor, hl, wEnd, warm, kl, soort, orde], o); o += 13; };
+  buizen.forEach((b, j) => {
+    const len = b.s[b.s.length - 1], u = b.t0 < 0 ? -1 : t - b.t0, voor = b.t0 < 0 ? -1e4 : Kit.calm ? 1e9 : u * 1600 - 10, hl = helder(b, t);
+    const warm = b.t0 < 0 ? 1 : Math.max(0, 1 - (t - b.koel) / 1.4);
+    for (let i = 0; i < b.p.length - 1; i++) zet(b.p[i][0], b.p[i][1], b.p[i + 1][0], b.p[i + 1][1], b.s[i], b.s[i + 1], voor, hl, len, warm, b.kleur, 0, j);
+    if (b.t0 >= 0) {
+      // de uiteinden zijn zwart gelakt (daar zitten de elektroden), en om de vijftien centimeter een klemmetje
+      [[0, 1], [b.p.length - 1, b.p.length - 2]].forEach(([i, k]) => { const a = b.p[i], q = b.p[Math.max(0, Math.min(b.p.length - 1, i + (k - i) * 2))]; zet(a[0], a[1], q[0], q[1], 0, 0, 0, 0, 0, 0, 0, 2, j); });
+      for (let s = 75, i = 0; s < len - 40; s += 150) { while (b.s[i + 1] < s) i++; const a = b.p[i], q = b.p[Math.min(b.p.length - 1, i + 1)], dx = q[0] - a[0], dy = q[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * R * 1.7, ny = dx / l * R * 1.7;
+        zet(a[0] - nx, a[1] - ny, a[0] + nx, a[1] + ny, 0, 0, 0, 0, 0, 0, 0, 1, j); }
+    }
+  });
+  nInst = o / 13; gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, inst.subarray(0, o), gl.DYNAMIC_DRAW);
+}
+function buisTekenen(alleen) {
+  if (!nInst) return; gl.bindVertexArray(vao);
+  use(buis, { maat: [W, H], R, alleen, kl0: KLEUREN[0][1], kl1: KLEUREN[1][1], kl2: KLEUREN[2][1] });
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nInst); gl.bindVertexArray(null);
+}
+
+/* ---------- een handtekening uit zichzelf ---------- */
+// lussen zoals schrijfletters (een trochoïde), één lus per letter van de naam: schuin, soms een stok omhoog of een staart omlaag,
+// per woord één haal zonder de pen op te tillen, een hoofdletter vooraan en een streep eronder
+function zwier() {
+  const woorden = (naam || "handtekening").split(/\s+/).filter(Boolean), n = woorden.join("").length + (woorden.length - 1) * 0.8;
+  const span = W * 0.62, x0 = W * 0.19, stap = span / n, y0 = H * (Kit.tile ? 0.7 : 0.66), hh = Math.min(H * 0.1, stap * 1.5), r = Math.random;
+  const schuin = (x, y) => [x + (y0 - y) * 0.32, y], strepen = [];
+  let x = x0;
+  woorden.forEach((w, wi) => {
+    const lijn = [];
+    if (wi === 0) for (let a = Math.PI * 0.55; a < Math.PI * 2.45; a += 0.07)        // de hoofdletter: een grote lus die terugkomt op de lijn
+      lijn.push(schuin(x + Math.cos(a) * stap * 0.7, y0 - hh * 1.05 - Math.sin(a) * hh * 1.1));
+    for (let i = 0; i < w.length; i++) {
+      const soort = i === 0 && wi > 0 || r() < 0.22 ? 1 : 0, ka = hh * (soort ? 1.5 + r() * 0.4 : 0.55 + r() * 0.25), br = stap * (0.85 + r() * 0.3);
+      for (let t = 0; t < Math.PI * 2; t += 0.12) {
+        lijn.push(schuin(x + br * t / (Math.PI * 2) - Math.sin(t) * br * 0.32, y0 - ka * (1 - Math.cos(t)) / 2));
+      }
+      x += br;
+    }
+    lijn.push(schuin(x + stap * 0.4, y0 - hh * 0.25));                                       // de uithaal
+    strepen.push(lijn); x += stap * 0.8;
+  });
+  const onder = []; for (let f = 0; f <= 1; f += 0.02) onder.push([x - f * (x - x0) * 1.02, y0 + hh * 0.55 + Math.sin(f * Math.PI) * hh * 0.25 + f * 6]);
+  strepen.push(onder);
+  return strepen;
+}
+let pen = null, demoWacht = Kit.tile ? 0.6 : 2.2, rust = 0;
+function demo() { buizen.filter(b => b.demo).forEach(b => buizen.splice(buizen.indexOf(b), 1)); pen = { strepen: zwier(), i: 0, k: 0, acc: 0 }; verbouwd = true; }
+function schrijf(t, dt) {
+  if (!pen) return;
+  const lijn = pen.strepen[pen.i]; if (!nu) nieuw(lijn[0][0], lijn[0][1], true);
+  pen.acc += Kit.calm ? 1e9 : dt * (Kit.tile ? 1500 : 1100);
+  while (pen.acc > 0 && pen.k < lijn.length) { const l = nu.p[nu.p.length - 1], q = lijn[pen.k]; pen.acc -= Math.hypot(q[0] - l[0], q[1] - l[1]); erbij(q[0], q[1]); pen.k++; }
+  if (pen.k >= lijn.length) { af(t); pen.i++; pen.k = 0; if (pen.i >= pen.strepen.length) pen = null; else if (Kit.calm) schrijf(t, dt); }
+}
+
+/* ---------- handen ---------- */
+let sx = 0, sy = 0, tNu = 0;
+c.el.addEventListener("pointerdown", e => {
+  if (e.button > 0 || Kit.tile) return; pen = null; if (nu) af(tNu);
+  buizen.filter(b => b.demo).forEach(b => buizen.splice(buizen.indexOf(b), 1));
+  sx = e.clientX; sy = e.clientY; nieuw(sx, sy, false); c.el.setPointerCapture(e.pointerId); rust = 0; status.textContent = "";
+});
+c.el.addEventListener("pointermove", e => { if (!nu || nu.demo) return; sx += (e.clientX - sx) * 0.5; sy += (e.clientY - sy) * 0.5; erbij(sx, sy); rust = 0; });
+["pointerup", "pointercancel"].forEach(n => c.el.addEventListener(n, () => { if (nu && !nu.demo) { erbij(sx, sy); af(tNu); } }));
+Kit.hint("teken je handtekening op de muur — laat los en het gas slaat aan");
+Kit.knop("wissen", () => { buizen.length = 0; nu = null; pen = null; verbouwd = true; status.textContent = ""; rust = 0; });
+const kk = Kit.knop("kleur: " + KLEUREN[kleur][0], b => { kleur = (kleur + 1) % KLEUREN.length; b.textContent = "kleur: " + KLEUREN[kleur][0]; });
+Kit.knop("stuur", () => {
+  if (!buizen.some(b => !b.demo)) { status.textContent = "eerst tekenen"; return; }
+  if (mail && /^mailto:/.test(mail.url || "")) { location.href = mail.url + (mail.url.includes("?") ? "&" : "?") + "subject=" + encodeURIComponent("hallo, ik heb getekend"); status.textContent = "je mailprogramma gaat open"; }
+  else status.textContent = "nog geen mailadres in werk.js; je handtekening blijft hier aan de muur hangen";
+});
+addEventListener("keydown", e => { if (e.key === "Delete" || e.key === "Backspace") { buizen.length = 0; verbouwd = true; } });
+
+/* ---------- tekenen ---------- */
+Kit.loop((t, dt) => {
+  tNu = t; rust += dt;
+  if (tekstVoor < -1e8) tekstTijd = t;
+  const tu = t - tekstTijd - 0.5; tekstVoor = Kit.calm ? 1e9 : Math.max(-100, tu * 900);
+  const tekstHelder = Kit.calm ? 1 : tu < 0 ? 0 : tu < 0.6 ? (Math.sin(tu * 90) > 0.2 ? 0.8 : 0.05) : 0.95 + 0.05 * Math.sin(t * 314) * Math.sin(t * 5.1);
+  if (!pen && !nu && !buizen.length && (demoWacht -= dt) < 0) demo();
+  if (Kit.tile && !pen && !nu && buizen.length && rust > 6) { rust = 0; demo(); }
+  if (!Kit.tile && !pen && !nu && buizen.every(b => b.demo) && buizen.length && rust > 14) { rust = 0; demo(); }
+  schrijf(t, dt);
+  bouw(t);
+  const kl = Kit.tile ? KLEUREN[1][1] : [1.0, 0.42, 0.16];   // de site tekent in oranje (in een tegel blauw), jij in je eigen kleur
+  // 1. alleen het licht, op halve grootte, en dan wazig (dichtbij en ver weg)
+  into(E); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+  buisTekenen(1); use(letters, { tx: tekst, px: [1 / tekst.w, 1 / tekst.h], maat: [W, H], voor: tekstVoor, helder: tekstHelder, alleen: 1, kl }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND);
+  B1.pass(vaag, { s: E, stap: [1.4 / E.w, 0] }); B1.pass(vaag, { s: B1.read, stap: [0, 1.4 / E.h] });
+  B2.pass(vaag, { s: B1.read, stap: [1.6 / B2.w, 0] }); B2.pass(vaag, { s: B2.read, stap: [0, 1.6 / B2.h] }); B2.pass(vaag, { s: B2.read, stap: [3.2 / B2.w, 0] }); B2.pass(vaag, { s: B2.read, stap: [0, 3.2 / B2.h] });
+  // 2. de muur, door de buizen verlicht
+  draw(muur, { g1: B1.read, g2: B2.read, tx: tekst, maat: [W, H] });
+  // 3. het glas zelf
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.clear(gl.DEPTH_BUFFER_BIT); buisTekenen(0); gl.disable(gl.DEPTH_TEST);
+  use(letters, { tx: tekst, px: [1 / tekst.w, 1 / tekst.h], maat: [W, H], voor: tekstVoor, helder: tekstHelder, alleen: 0, kl }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // 4. de gloed eroverheen
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); draw(gloed, { g1: B1.read, g2: B2.read }); gl.disable(gl.BLEND);
+});
+</script>
+</body>
+</html>

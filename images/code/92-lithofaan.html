@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lithofaan</title>
+<script src="kit.js"></script>
+<script src="../../data.js"></script>
+<style>
+  .bron { position: fixed; z-index: 4; right: 16px; bottom: 16px; max-width: 46vw; padding: 4px 8px; background: rgba(0, 0, 0, 0.7); color: #8a8a8a; text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  html.tegel .bron { display: none; }
+</style>
+</head>
+<body>
+<div class="bron" aria-live="polite"></div>
+<script>
+// Een lithofaan: een geprint plaatje wit plastic, dikker waar de foto donker is. Met de lamp ervoor zie je alleen een vreemd reliëf (en de foto als schaduw op de muur);
+// zet de lamp erachter en de foto verschijnt in het plastic. Net als het gezicht van filament: een beeld dat pas bestaat als het licht aangaat. De foto's komen uit het hele archief.
+const { gl, c, program, use, mesh } = Kit.webgl({ max: 2, depth: true, antialias: true });
+const klein = Kit.tile || Kit.touch, TR = klein ? 256 : 400, GN = klein ? 150 : 230, MUUR = -1.35, K = 1.15, EX = 2.2;
+const beelden = Kit.archief(["gezicht.jpg", "raam.jpg", "lamp.jpg", "koplamp.jpg", "masker.jpg"]), bron = document.querySelector(".bron");
+
+/* ---------- de plaat: maat en dikte ---------- */
+let staand = c.w < c.h, PW = 1, PH = 1, MM = 0.01, GM = 2;
+function maten() {
+  staand = c.w < c.h * 0.9;
+  if (staand) { PW = 1.25; PH = 1.25 / 0.78; } else { PH = 1.42; PW = 1.42 * 1.34; }
+  MM = Math.max(PW, PH) / 120;                         // de lange kant is 12 centimeter
+  GM = Math.round(GN * PH / PW);
+}
+maten();
+
+// een foto wordt een dikte: donker = dik (3 mm), licht = dun (0,6 mm), met een rand van 3 mm om de plaat heen
+function plaat(im) {
+  const w = staand ? Math.round(TR * PW / PH) : TR, h = staand ? TR : Math.round(TR * PH / PW), d = document.createElement("canvas");
+  d.width = w; d.height = h;
+  const g = d.getContext("2d", { willReadFrequently: true }), iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, s = Math.max(w / iw, h / ih);
+  g.fillStyle = "#808080"; g.fillRect(0, 0, w, h);
+  g.drawImage(im, (w - iw * s) / 2, (h - ih * s) / 2, iw * s, ih * s);
+  let px;
+  try { px = g.getImageData(0, 0, w, h).data; } catch { // direct vanuit de map geopend: dan een verloop
+    px = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const x = i % w / w, y = i / w / h; px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255 * (0.5 + 0.5 * Math.sin(x * 9 + y * 4)); }
+  }
+  const r = Math.round(Math.min(w, h) * 0.045), uit = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, l = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
+    const rand = Math.min(x, y, w - 1 - x, h - 1 - y), f = Math.min(1, Math.max(0, (rand - r) / 3));
+    uit[i] = Math.round(255 * ((1 - l) * f + (1 - f)));
+  }
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, uit);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  return { tex, w, h, staand };
+}
+
+/* ---------- licht ---------- */
+const LICHT = `
+  uniform vec3 lamp, oog; uniform float I, K, MM;
+  const vec3 LAMP = vec3(1.0, 0.84, 0.62);
+  float hs(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  vec3 toon(vec3 k, float t) { return 1.0 - exp(-k * 1.2) + (hs(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) / 90.0; }
+  vec3 door(float mm) { return exp(-K * mm * vec3(0.82, 1.0, 1.28)); }   // rood komt makkelijker door wit plastic
+`;
+const PLAAT = `
+  uniform sampler2D h0, h1; uniform float lijn, oud, PW, PH;
+  float dikte(vec2 u, float lod) { vec2 q = vec2(u.x, 1.0 - u.y); return 0.6 + 2.4 * (u.y < lijn ? textureLod(h1, q, lod).r : textureLod(h0, q, lod).r); }`;
+
+// de voorkant: een net dat de dikte volgt
+const voorkant = program(`
+  in vec2 u; in vec3 P; out vec4 uit; uniform float t, EX, print; uniform vec2 px;
+  ${LICHT} ${PLAAT}
+  void main() {
+    if (u.y > lijn && oud < 0.5) discard;
+    float mm = dikte(u, 0.0);
+    float dx = (dikte(u + vec2(px.x, 0.0), 0.0) - dikte(u - vec2(px.x, 0.0), 0.0)) * MM * EX / (2.0 * px.x * PW);
+    float dy = (dikte(u + vec2(0.0, px.y), 0.0) - dikte(u - vec2(0.0, px.y), 0.0)) * MM * EX / (2.0 * px.y * PH);
+    vec3 N = normalize(vec3(-dx, -dy, 1.0));
+    float laag = u.y * PH / (MM * 0.2), fl = fwidth(laag);                // printlagen van 0,2 mm, alleen als ze niet flikkeren
+    N = normalize(N + vec3(0.0, sin(laag * 6.2832) * 0.22 * smoothstep(0.45, 0.12, fl), 0.0));
+    vec3 l = lamp - P; float d2 = dot(l, l); l /= sqrt(d2);
+    vec3 V = normalize(oog - P), wit = vec3(0.94, 0.91, 0.84);
+    vec3 voor = wit * max(dot(N, l), 0.0) * (0.66 + 0.34 * (mm - 0.6) / 2.4) + vec3(0.25) * pow(max(dot(N, normalize(l + V)), 0.0), 36.0);
+    float zacht = mix(mm, dikte(u, 2.6), 0.4);                         // het licht verstrooit een beetje in het plastic
+    vec3 achter = wit * door(zacht) * max(-l.z, 0.0) * 1.7;
+    vec3 k = (voor + achter) * LAMP * I / d2 + wit * 0.012;
+    k += vec3(1.0, 0.45, 0.1) * exp(-pow((u.y - lijn) * PH / 0.012, 2.0)) * print * 2.5;   // de spuitmond
+    uit = vec4(toon(k, t), 1.0);
+  }`, `
+  uniform mat4 m; uniform int GN, GM; uniform float EX; out vec2 u; out vec3 P;
+  ${PLAAT} uniform float MM;
+  void main() {
+    int N = GN - 1, cel = gl_VertexID / 6, k = gl_VertexID - cel * 6;
+    ivec2 o = k == 0 ? ivec2(0, 0) : (k == 1 || k == 3) ? ivec2(1, 0) : (k == 2 || k == 5) ? ivec2(0, 1) : ivec2(1, 1);
+    ivec2 ij = ivec2(cel % N, cel / N) + o;
+    u = vec2(ij) / vec2(GN - 1, GM - 1);
+    P = vec3((u.x - 0.5) * PW, (u.y - 0.5) * PH, dikte(u, 0.0) * MM * EX);
+    gl_Position = m * vec4(P, 1.0);
+  }`);
+
+// de randen van de plaat (overal 3 mm)
+const zijkant = program(`
+  in vec3 P, N; out vec4 uit; uniform float t, lijnY;
+  ${LICHT} uniform float oud;
+  void main() {
+    if (P.y > lijnY && oud < 0.5) discard;
+    vec3 l = lamp - P; float d2 = dot(l, l); l /= sqrt(d2);
+    vec3 wit = vec3(0.94, 0.91, 0.84), k = wit * (max(dot(N, l), 0.0) * 0.8 + door(1.5).g * max(-l.z, 0.0) * 0.6) * LAMP * I / d2 + wit * 0.012;
+    uit = vec4(toon(k, t), 1.0);
+  }`, `
+  uniform mat4 m; uniform float PW, PH, D; out vec3 P, N;
+  void main() {
+    int z = gl_VertexID / 6, k = gl_VertexID - z * 6;
+    vec2 o = k == 0 ? vec2(0, 0) : (k == 1 || k == 3) ? vec2(1, 0) : (k == 2 || k == 5) ? vec2(0, 1) : vec2(1, 1);
+    vec3 a, b;                                     // twee hoeken langs de rand
+    if (z == 0) { a = vec3(-PW, -PH, 0) * 0.5; b = vec3(PW, -PH, 0) * 0.5; N = vec3(0, -1, 0); }
+    else if (z == 1) { a = vec3(PW, -PH, 0) * 0.5; b = vec3(PW, PH, 0) * 0.5; N = vec3(1, 0, 0); }
+    else if (z == 2) { a = vec3(PW, PH, 0) * 0.5; b = vec3(-PW, PH, 0) * 0.5; N = vec3(0, 1, 0); }
+    else { a = vec3(-PW, PH, 0) * 0.5; b = vec3(-PW, -PH, 0) * 0.5; N = vec3(-1, 0, 0); }
+    P = mix(a, b, o.x) + vec3(0.0, 0.0, o.y * D);
+    gl_Position = m * vec4(P, 1.0);
+  }`);
+
+// de muur erachter: direct licht, of de foto als schaduw als de lamp ervoor staat
+const muur = program(`
+  in vec3 P; out vec4 uit; uniform float t, zm;
+  ${LICHT} ${PLAAT}
+  void main() {
+    vec3 l = lamp - P; float d2 = dot(l, l), s = (zm - P.z) / (lamp.z - P.z);
+    float k = 0.42 * max(l.z / sqrt(d2), 0.0) * I / d2;
+    vec3 x = P + (lamp - P) * s, licht = vec3(1.0);
+    vec2 u = vec2(x.x / PW, x.y / PH) + 0.5;
+    if (s > 0.0 && s < 1.0 && u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0 && (u.y < lijn || oud > 0.5)) licht = door(dikte(u, 2.0 + 3.0 * s)) * 1.6;
+    uit = vec4(toon(vec3(0.5, 0.48, 0.45) * k * licht * LAMP + 0.004, t), 1.0);
+  }`, `
+  uniform mat4 m; uniform float zm0; out vec3 P;
+  void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; P = vec3(q.x * 7.0, q.y * 5.0, zm0); gl_Position = m * vec4(P, 1.0); }`);
+
+// de lamp zelf, als hij in beeld is
+const peer = program(`in vec2 q; out vec4 uit; uniform float sterk;
+  void main() { float d = length(q); uit = vec4(vec3(1.0, 0.86, 0.65) * (smoothstep(0.22, 0.12, d) * 1.4 + pow(max(1.0 - d, 0.0), 3.0) * 0.5) * sterk, 0.0); }`, `
+  uniform mat4 m; uniform vec3 lamp; uniform float asp, maat; out vec2 q;
+  void main() { q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec4 p = m * vec4(lamp, 1.0); p.xy += q * maat * vec2(1.0 / asp, 1.0) * p.w; gl_Position = p; }`);
+
+/* ---------- de foto's ---------- */
+let h0 = null, h1 = null, lijn = 1, nr = -1, bezig = false;
+const leeg = (() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([128])); return { tex: t }; })();
+const naam = p => { const d = decodeURIComponent(p).split("/"), n = d.pop().replace(/\.[^.]+$/, ""); return (d.pop() || "") + " / " + (/^[0-9a-f_-]{16,}$/i.test(n) ? "zonder naam" : n); };
+async function volgende() {
+  if (bezig) return;
+  bezig = true;
+  nr = (nr + 1) % beelden.length;
+  const im = await Kit.image(beelden[nr]), p = plaat(im);
+  if (h0 && h0 !== h1) gl.deleteTexture(h0.tex);
+  h0 = h1; h1 = p;
+  lijn = Kit.calm ? 1 : 0;
+  bron.textContent = "in het plastic: " + naam(beelden[nr]);
+  bezig = false;
+  Kit.kick();
+}
+volgende();
+
+/* ---------- lamp en bediening ---------- */
+let erachter = false, houd = 0, hoek = 0.25, wacht = 9, lx = 0, ly = 0;
+Kit.hint("houd ingedrukt om de lamp achter de plaat te zetten — beweeg om te kantelen — klik voor de volgende foto");
+const knop = Kit.knop("lamp erachter", b => { erachter = !erachter; b.textContent = erachter ? "lamp ervoor" : "lamp erachter"; wacht = 14; });
+Kit.knop("volgende foto", () => { wacht = 14; volgende(); });
+Kit.onTap(() => { wacht = 14; volgende(); });
+c.onresize = () => { const was = staand; maten(); if (was !== staand && h1) { nr--; h0 = null; volgende(); } };
+
+Kit.loop((t, dt) => {
+  if (!h1) return;
+  const p = Kit.pointer, k = 1 - Math.exp(-dt * 3), asp = c.w / c.h;
+  houd = p.down ? houd + dt : 0;
+  if ((Kit.tile || !p.real) && !Kit.calm && (wacht -= dt) < 0 && lijn >= 1) { wacht = 9; volgende(); }
+  const zelf = !p.real && !erachter && houd < 0.25;
+  // de lamp draait om de plaat heen: hoek 0 is ervoor, π is erachter
+  const wil = houd > 0.25 || erachter ? Math.PI : zelf && !Kit.calm ? Math.PI * (0.5 - 0.5 * Math.cos(t * 0.42)) : 0.2;
+  hoek += (wil - hoek) * (1 - Math.exp(-dt * 2.2));
+  lx += ((p.x - 0.5) * PW * 0.9 - lx) * k;
+  ly += ((0.5 - p.y) * PH * 0.8 - ly) * k;
+  const lamp = [lx + Math.sin(hoek) * 1.25, ly + 0.15, Math.cos(hoek) * (Math.cos(hoek) > 0 ? 1.35 : 0.75)];
+  if (lijn < 1) lijn = Math.min(1, lijn + dt / 2.4);
+  const cam = Kit.camera({ om: (p.x - 0.5) * 0.55, op: (p.y - 0.5) * 0.32 + 0.04, ver: 3.1, asp, hoek: 0.72 });
+  const oog = [0, 1, 2].map(i => -(cam.x[3] * cam.x[i] + cam.y[3] * cam.y[i] + cam.z[3] * cam.z[i]));
+  const u = { m: cam.m, lamp, oog, I: 2.3, K, MM, t, h0: h0 || leeg, h1, lijn, oud: h0 ? 1 : 0, PW, PH, EX };
+  gl.viewport(0, 0, c.w, c.h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.clearColor(0, 0, 0, 1);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  use(muur, { ...u, zm: 0.02, zm0: MUUR });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  use(voorkant, { ...u, GN, GM, px: [1 / h1.w, 1 / h1.h], print: lijn < 1 ? 1 : 0 });
+  gl.drawArrays(gl.TRIANGLES, 0, (GN - 1) * (GM - 1) * 6);
+  use(zijkant, { ...u, D: 3 * MM * EX, lijnY: (lijn - 0.5) * PH });
+  gl.drawArrays(gl.TRIANGLES, 0, 24);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.depthMask(false);
+  use(peer, { m: cam.m, lamp, asp, maat: 0.09, sterk: 1 });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+});
+</script>
+</body>
+</html>
