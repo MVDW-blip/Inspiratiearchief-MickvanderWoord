@@ -283,6 +283,8 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "8caf39f5b15663a2c9e8545b0a79c12e.jpg",
+      "d6b1e237a8945ba165c71f315ef861ab.jpg",
       "676037dd4475d59260ddc5c052fba190.jpg",
       "bd097916f7a4e6a7a08bd034de31c679.jpg",
       "850948e50982e407e9d98ad91a42a6f9.jpg",
