@@ -98,7 +98,7 @@ function buildChrome() {
   const nav = document.createElement("nav");
   nav.className = "pages";
   nav.setAttribute("aria-label", "pagina's");
-  const list = [...new Set(["themas", "24days", "connectors", "presearch", "code", ...all.map(c => c.page || "themas"), "alles"])];
+  const list = [...new Set(["themas", "24days", "connectors", "presearch", "code", ...all.map(c => c.page || "themas"), "alles", "notities"])];
   nav.innerHTML = list.map(p => {
     const name = heatNames[p + ".html"] || (all.find(c => c.page === p) || {}).title || p;
     return p === current ? `<b aria-current="page">${esc(name)}</b>` : `<a href="${encodeURI(p)}.html">${esc(name)}</a>`;
@@ -106,7 +106,8 @@ function buildChrome() {
   document.getElementById("archief").before(nav);
   const bar = document.createElement("div");
   bar.className = "toolbar";
-  bar.append(glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn);
+  if (current === "notities") bar.append(heatBtn); // geen beelden om mee te spelen
+  else bar.append(glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn);
   // rechtsonder: het schuifje (even breed als de werkbalk) met de werkbalk eronder
   const dock = document.createElement("div");
   dock.className = "dock";
@@ -245,6 +246,50 @@ function buildIndex() {
   // zwevende tekstlinks naar losse pagina's
   // presearch (1 en 2): een wazig stoplicht, rood; groen zodra je erover gaat
   drift("presearch", "presearch.html", 0.9, true);
+}
+
+/* ---------- Notities (notities.html) ---------- */
+// Twee delen: "structuur" (blokken met punten, kopjes en vinkjes) en "rommel" (losse teksten onder
+// elkaar). De inhoud staat in notes.js; schrijven doe je in de Archief Editor. Zie notes-view.js.
+function buildNotes() {
+  const N = window.NOTES || {}, V = window.NotesView;
+  const blokken = N.blokken || [], rommel = N.rommel || [];
+  const wrap = document.getElementById("archief");
+  wrap.innerHTML = `
+    <section class="theme notes">
+      <h2 class="theme-title">notities</h2>
+      <div class="notes-part" id="structuur">
+        <h3 class="notes-kop">structuur <span>${blokken.length}</span></h3>
+        <div class="note-grid">${blokken.map((b, i) => `
+          <article class="note">
+            <div class="note-head"><span class="note-nr">${pad(i + 1, 2)}</span></div>
+            <h3 class="note-title">${V.esc(b.title)}</h3>
+            <div class="note-body">${V.lines(b.text)}</div>
+          </article>`).join("")}
+        </div>
+      </div>
+      <div class="notes-part" id="rommel">
+        <h3 class="notes-kop">rommel <span>${rommel.length}</span></h3>
+        <div class="junk">${rommel.map(r => `
+          <div class="junk-item"><time>${V.esc(V.when(r.date))}</time><div class="junk-t">${V.linkify(r.text)}</div></div>`).join("")
+          || `<p class="junk-empty">nog niets</p>`}
+        </div>
+      </div>
+    </section>`;
+}
+
+/* ---------- Klein briefje op de index: naar de notities ---------- */
+function indexNote() {
+  const N = window.NOTES;
+  if (!N) return;
+  const last = (N.rommel || []).slice(-1)[0], first = (N.blokken || [])[0];
+  const peek = last ? last.text : first ? first.title + "\n" + (first.text || "").replace(/^\s*(#+|\[.\]|[-*•–])\s*/gm, "") : "";
+  const a = document.createElement("a");
+  a.className = "index-note";
+  a.href = "notities.html";
+  a.innerHTML = `<span class="index-note-kop">notities</span><span class="index-note-t"></span>`;
+  a.querySelector(".index-note-t").textContent = peek;
+  document.body.append(a);
 }
 
 /* ---------- Zwevende tekstlink op de index (drijft om het vierkant heen) ---------- */
@@ -881,7 +926,8 @@ const HEAT_R = 36;        // px: straal van een warme vlek
 const HEAT_SCALE = 0.5;   // tekenresolutie; wazig is juist goed
 const heatPage = location.pathname.split("/").pop() || "index.html";
 const heatNames = { "index.html": "index", "themas.html": "thema's", "connectors.html": "overige connecties",
-  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden", "code.html": "code tests" };
+  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden", "code.html": "code tests",
+  "notities.html": "notities" };
 
 let heatStore = {};
 try { heatStore = JSON.parse(sessionStorage.getItem(HEAT_KEY)) || {}; } catch { heatStore = {}; }
@@ -1033,6 +1079,7 @@ const heatBtn = tool("Heatmap", "◉", () => setHeat(!heatStore.on));
 /* ---------- Start ---------- */
 if (current === "index") {
   buildIndex();
+  indexNote();
   // op de index alleen de Heatmap-knop (er is daar geen raster om mee te spelen)
   const bar = document.createElement("div");
   bar.className = "toolbar";
@@ -1043,12 +1090,16 @@ if (current === "index") {
   document.body.append(dock);
 }
 // elke andere pagina (ook nieuwe, gemaakt in de Archief Editor) is een archiefpagina
-if (current && !["index", "alles"].includes(current)) {
+if (current && !["index", "alles", "notities"].includes(current)) {
   buildArchief();
   buildChrome();
 }
 if (current === "alles") {
   buildAlles();
+  buildChrome();
+}
+if (current === "notities") {
+  buildNotes();
   buildChrome();
 }
 

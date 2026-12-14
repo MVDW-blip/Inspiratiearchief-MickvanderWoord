@@ -36,6 +36,8 @@ DATA = ROOT / "data.js"
 MARK = "window.COLLECTIONS = "
 OBJECTS = ROOT / "objects.js"   # de zwevende 3D-objecten op de index
 OMARK = "window.OBJECTS = "
+NOTES = ROOT / "notes.js"       # de notities (notities.html)
+NMARK = "window.NOTES = "
 PAGE_TEMPLATE = ROOT / "connectors.html"  # een nieuwe pagina is een kopie hiervan
 RESERVED_PAGES = {"index", "alles", "presentatie", "editor", "themas", "24days", "connectors", "presearch"}
 TOKEN = secrets.token_urlsafe(24)
@@ -172,6 +174,43 @@ def write_objects(head, objs):
     tmp.write_text(out, encoding="utf-8")
     os.replace(tmp, OBJECTS)
     return str(OBJECTS.stat().st_mtime_ns)
+
+
+def read_notes():
+    if not NOTES.exists():
+        return "", {"blokken": [], "rommel": []}, ""
+    text = NOTES.read_text(encoding="utf-8")
+    i = text.index(NMARK)
+    return text[: i + len(NMARK)], json.loads(text[i + len(NMARK):].rstrip().rstrip(";")), str(NOTES.stat().st_mtime_ns)
+
+
+NOTES_HEAD = """// Notities (de pagina notities.html). Schrijf ze in de Archief Editor → "notities", of hier.
+// - blokken: het deel met structuur. Elk blok heeft een titel en tekst; in de tekst is
+//     een regel = een punt, twee spaties ervoor = een punt eronder, "# iets" = een kopje,
+//     "[ ] iets" / "[x] iets" = afvinken, een lege regel = wat ruimte.
+// - rommel: losse teksten onder elkaar, met de datum erbij (nieuwste onderaan).
+
+""" + NMARK
+
+
+def write_notes(head, notes):
+    out = (head or NOTES_HEAD) + json.dumps(notes, ensure_ascii=False, indent=2) + ";\n"
+    tmp = NOTES.with_suffix(".js.tmp")
+    tmp.write_text(out, encoding="utf-8")
+    os.replace(tmp, NOTES)
+    return str(NOTES.stat().st_mtime_ns)
+
+
+def validate_notes(notes):
+    if not isinstance(notes, dict):
+        raise ApiError("notities kloppen niet")
+    for key, fields in (("blokken", ("title", "text")), ("rommel", ("date", "text"))):
+        items = notes.get(key)
+        if not isinstance(items, list):
+            raise ApiError(f"notities: '{key}' moet een lijst zijn")
+        for it in items:
+            if not isinstance(it, dict) or not all(isinstance(it.get(f), str) for f in fields):
+                raise ApiError(f"notities: iets in '{key}' klopt niet")
 
 
 def validate_objects(objs):
@@ -448,7 +487,7 @@ def page_files(objs):
 
 
 def porcelain():
-    r = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "data.js", "objects.js", "images", "*.html")
+    r = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "data.js", "objects.js", "notes.js", "images", "*.html")
     items = {}
     parts = r.stdout.split("\x00")
     i = 0
@@ -464,9 +503,9 @@ def porcelain():
     return items
 
 
-def describe(old, new, old_objs=(), objs=()):
+def describe(old, new, old_objs=(), objs=(), notes=False):
     o = {c["slug"]: c for c in old}
-    names = []
+    names = ["notities"] if notes else []
     old_links = {x.get("link") for x in old_objs}
     names += [f"nieuwe pagina {x.get('label', x['link'])}" for x in objs if x.get("link") not in old_links]
     if list(old_objs) != list(objs) and not names:
@@ -497,11 +536,11 @@ def plan():
     missing = sorted(p for p in now_refs | pages if not (ROOT / p).exists())
     remove = sorted(p for p in old_refs - now_refs if (ROOT / p).exists())
     tracked_changed = sorted(p for p, code in st.items() if p.startswith("images/") and code[0] != "?" and p not in add)
-    data_changed = "data.js" in st or "objects.js" in st
-    changes = len(add) + len(remove) + len(tracked_changed) + (1 if "data.js" in st else 0) + (1 if "objects.js" in st else 0)
+    data_changed = "data.js" in st or "objects.js" in st or "notes.js" in st
+    changes = len(add) + len(remove) + len(tracked_changed) + sum(1 for f in ("data.js", "objects.js", "notes.js") if f in st)
     return {
         "cols": cols, "old": old, "objs": objs, "old_objs": old_objs, "add": add, "remove": remove, "missing": missing,
-        "tracked": tracked_changed, "data": data_changed, "changes": changes,
+        "tracked": tracked_changed, "data": data_changed, "changes": changes, "notes": "notes.js" in st,
     }
 
 
@@ -566,7 +605,7 @@ def status():
     return {
         "changes": p["changes"], "add": len(p["add"]), "remove": len(p["remove"]),
         "missing": p["missing"], "dataChanged": p["data"], "branch": branch,
-        "message": describe(p["old"], p["cols"], p["old_objs"], p["objs"]), "live": live_url(),
+        "message": describe(p["old"], p["cols"], p["old_objs"], p["objs"], p["notes"]), "live": live_url(),
         "ahead": count("origin/main..HEAD"),   # wel bewaard, maar nog niet op GitHub
         "behind": count("HEAD..origin/main"),  # wel op GitHub, maar nog niet hier
     }
@@ -601,11 +640,11 @@ def commit(p, message, log):
     """Zet alle wijzigingen in git (nog niet online)."""
     for rel in p["remove"]:
         to_trash(ROOT / rel)
-    git("add", "--", "data.js", *(["objects.js"] if OBJECTS.exists() else []), check=True)
+    git("add", "--", "data.js", *(["objects.js"] if OBJECTS.exists() else []), *(["notes.js"] if NOTES.exists() else []), check=True)
     git("add", "-u", "--", "images", check=True)
     if p["add"]:
         git("add", "--pathspec-from-file=-", "--pathspec-file-nul", input="\x00".join(p["add"]), check=True)
-    msg = (message or "").strip() or describe(p["old"], p["cols"], p["old_objs"], p["objs"])
+    msg = (message or "").strip() or describe(p["old"], p["cols"], p["old_objs"], p["objs"], p["notes"])
     r = git("commit", "-q", "-m", msg + "\n\n(via Archief Editor)")
     if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
         raise ApiError("commit mislukt:\n" + (r.stderr or r.stdout))
@@ -748,7 +787,18 @@ class Handler(BaseHTTPRequestHandler):
         with DATA_LOCK:
             head, cols, mtime = read_data()
             _, objs, omtime = read_objects()
-        return {"collections": cols, "mtime": mtime, "objects": objs, "omtime": omtime}
+            _, notes, nmtime = read_notes()
+        return {"collections": cols, "mtime": mtime, "objects": objs, "omtime": omtime, "notes": notes, "nmtime": nmtime}
+
+    def api_post_notes(self, q):
+        body = self.read_json()
+        notes = body.get("notes")
+        validate_notes(notes)
+        with DATA_LOCK:
+            head, _, mtime = read_notes()
+            if not body.get("force") and str(body.get("mtime")) != mtime:
+                raise ApiError("notes.js is ondertussen buiten de editor veranderd", 409)
+            return {"mtime": write_notes(head, notes)}
 
     def api_post_objects(self, q):
         body = self.read_json()

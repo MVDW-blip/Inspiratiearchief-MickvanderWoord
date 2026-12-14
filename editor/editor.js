@@ -17,6 +17,7 @@ const isLocal = u => !!u && !/^[a-z][a-z0-9+.-]*:/i.test(u) && !u.startsWith("//
 const domain = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
+const NOTES_PAGE = "notities"; // geen sectie-pagina: de notities uit notes.js
 const PAGES = {
   themas: { name: "thema's", file: "themas.html" },
   "24days": { name: "24 days", file: "24days.html" },
@@ -76,6 +77,9 @@ let objs = [];       // de zwevende 3D-objecten op de index (objects.js)
 let omtime = "";
 let savedCols = "";  // wat er het laatst is opgeslagen, zodat alleen veranderde bestanden worden geschreven
 let savedObjs = "";
+let notes = { blokken: [], rommel: [] }; // de notities (notes.js, pagina notities.html)
+let nmtime = "";
+let savedNotes = "";
 let page = params.get("page") || localStorage.getItem("archief-page") || "themas";
 let undoStack = [];
 let redoStack = [];
@@ -112,12 +116,13 @@ function subFor(c) {
 
 // ---------------------------------------------------------------- wijzigen, ongedaan maken, opslaan
 
-const snapshot = () => JSON.stringify({ cols, objs });
+const snapshot = () => JSON.stringify({ cols, objs, notes });
 function restoreSnapshot(json) {
   clearSel();
   const o = JSON.parse(json);
   cols = o.cols;
   objs = o.objs;
+  if (o.notes) notes = o.notes;
 }
 
 function pushUndo() {
@@ -178,6 +183,12 @@ async function saveNow(force) {
   savePromise = (async () => {
     const c = JSON.stringify(cols);
     const o = JSON.stringify(objs);
+    const n = JSON.stringify(notes);
+    if (force || n !== savedNotes) {
+      const r = await api("notes", { notes, mtime: nmtime, force: !!force });
+      nmtime = r.mtime;
+      savedNotes = n;
+    }
     if (force || c !== savedCols) {
       const r = await api("data", { collections: cols, mtime, force: !!force });
       mtime = r.mtime;
@@ -255,7 +266,7 @@ async function refreshGit() {
 // ---------------------------------------------------------------- tekenen
 
 function render() {
-  if (page !== "index" && !PAGES[page] && !cols.some(c => pageOf(c) === page)) page = "themas";
+  if (page !== "index" && page !== NOTES_PAGE && !PAGES[page] && !cols.some(c => pageOf(c) === page)) page = "themas";
   renderNav();
   renderPage();
   updateUndo();
@@ -266,12 +277,14 @@ function render() {
 function pageOrder() {
   const seen = ["index", ...Object.keys(PAGES)];
   cols.forEach(c => { if (!seen.includes(pageOf(c))) seen.push(pageOf(c)); });
+  seen.push(NOTES_PAGE);
   return seen;
 }
 
 // naam en bestand van een pagina (ook van nieuwe pagina's die je met een 3D-object hebt gemaakt)
 function pageName(p) {
   if (p === "index") return "index";
+  if (p === NOTES_PAGE) return "notities";
   return PAGES[p]?.name || objs.find(o => o.link === p + ".html")?.label || p;
 }
 function pageFile(p) {
@@ -291,7 +304,7 @@ function renderNav() {
     line.className = "nav-page" + (p === page ? " on" : "");
     line.textContent = pageName(p);
     line.onclick = () => setPage(p);
-    if (p !== "index") {
+    if (p !== "index" && p !== NOTES_PAGE) {
       // een sectie op een andere pagina laten vallen = verhuizen naar die pagina
       line.addEventListener("dragover", e => {
         if (dragSrc && dragSrc.kind === "section" && p !== page) { e.preventDefault(); line.classList.add("drop-into"); }
@@ -311,6 +324,7 @@ function renderNav() {
     if (p !== page) return;
 
     // daaronder: wat er op deze pagina staat
+    if (p === NOTES_PAGE) return notesNav(list);
     if (p === "index") {
       objs.forEach((o, i) => {
         const it = document.createElement("div");
@@ -339,7 +353,7 @@ function renderNav() {
     });
   });
   list.scrollTop = scroll;
-  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : "Sectie";
+  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : page === NOTES_PAGE ? "Blok" : "Sectie";
 }
 
 function setPage(p) {
@@ -369,6 +383,7 @@ function markCurrent() {
 function renderPage() {
   showIndex(page === "index");
   if (page === "index") return;
+  if (page === NOTES_PAGE) return renderNotes();
   const wrap = $("#archief");
   const focus = captureFocus();
   const frag = document.createDocumentFragment();
@@ -382,6 +397,224 @@ function renderPage() {
   }
   wrap.replaceChildren(frag);
   restoreFocus(focus);
+}
+
+// ---------------------------------------------------------------- notities (notes.js → notities.html)
+// Twee delen, net als op de site: "structuur" (blokken; schrijf gewone tekst, zie notes-view.js voor
+// punten, inspringen, # kopjes en [ ] vinkjes) en "rommel" (losse teksten onder elkaar).
+// Tekst typen slaat op zonder de pagina opnieuw te tekenen, zodat je cursor blijft waar hij is.
+
+const NV = window.NotesView;
+let junkDraft = null; // de rommel die je nu aan het schrijven bent
+
+function autosize(ta) {
+  ta.style.height = "auto";
+  ta.style.height = ta.scrollHeight + 2 + "px";
+}
+
+// één stap terug per keer typen in een veld
+function typing(el, apply) {
+  let snap = false;
+  el.addEventListener("focus", () => { snap = false; });
+  el.addEventListener("input", () => {
+    if (!snap) { pushUndo(); snap = true; }
+    apply();
+    scheduleSave();
+  });
+}
+
+function notesNav(list) {
+  notes.blokken.forEach((b, i) => {
+    const it = document.createElement("div");
+    it.className = "nav-item";
+    it.innerHTML = `<span class="t">${esc(b.title || "zonder titel")}</span><span class="n">${pad(i + 1)}</span>`;
+    it.onclick = () => document.getElementById("note-" + i)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    list.appendChild(it);
+  });
+  const r = document.createElement("div");
+  r.className = "nav-item";
+  r.innerHTML = `<span class="t">rommel</span><span class="n">${notes.rommel.length || ""}</span>`;
+  r.onclick = () => document.getElementById("rommel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  list.appendChild(r);
+  const add = document.createElement("div");
+  add.className = "nav-item add";
+  add.textContent = "+ nieuw blok";
+  add.onclick = addBlock;
+  list.appendChild(add);
+}
+
+function renderNotes() {
+  junkDraft = null;
+  const wrap = $("#archief");
+  wrap.innerHTML = `
+    <section class="theme notes">
+      <h2 class="theme-title">notities</h2>
+      <div class="notes-part" id="structuur">
+        <h3 class="notes-kop">structuur <span>${notes.blokken.length}</span>
+          <em class="notes-hint">een regel = een punt · twee spaties ervoor = eronder · # kopje · [ ] vinkje</em></h3>
+        <div class="note-grid"></div>
+      </div>
+      <div class="notes-part" id="rommel">
+        <h3 class="notes-kop">rommel <span class="junk-count">${notes.rommel.length}</span></h3>
+        <div class="junk"></div>
+      </div>
+    </section>`;
+  const grid = $(".note-grid", wrap);
+  notes.blokken.forEach((b, i) => grid.appendChild(noteBlock(b, i)));
+  const add = document.createElement("button");
+  add.className = "note-add";
+  add.textContent = "+ blok";
+  add.onclick = addBlock;
+  grid.appendChild(add);
+  const junk = $(".junk", wrap);
+  notes.rommel.forEach(r => junk.appendChild(junkItem(r)));
+  junk.appendChild(junkNew());
+}
+
+function addBlock() {
+  change(() => { notes.blokken.push({ title: "", text: "" }); });
+  const last = document.getElementById("note-" + (notes.blokken.length - 1));
+  if (last) {
+    last.scrollIntoView({ behavior: "smooth", block: "center" });
+    $(".note-title", last).focus();
+  }
+}
+
+function noteBlock(b, i) {
+  const el = document.createElement("article");
+  el.className = "note";
+  el.id = "note-" + i;
+  el.innerHTML = `
+    <div class="note-head"><span class="note-nr">${pad(i + 1)}</span><button class="note-x" title="Blok weghalen (⌘Z zet hem terug)">×</button></div>
+    <h3 class="note-title" contenteditable="plaintext-only" spellcheck="false" data-ph="titel…"></h3>
+    <div class="note-body" title="Klik om te schrijven"></div>
+    <textarea class="note-src" spellcheck="false" hidden placeholder="schrijf…&#10;  ingesprongen = eronder&#10;# kopje&#10;[ ] vinkje"></textarea>`;
+  const title = $(".note-title", el), body = $(".note-body", el), ta = $(".note-src", el);
+  title.textContent = b.title;
+  typing(title, () => {
+    b.title = title.innerText.replace(/\n/g, " ").trim();
+    const t = document.querySelectorAll("#navList .nav-item .t")[i];
+    if (t) t.textContent = b.title || "zonder titel";
+  });
+  title.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); edit(); }
+    if (e.key === "Escape") title.blur();
+  });
+
+  const show = () => {
+    body.innerHTML = b.text.trim() ? NV.lines(b.text) : `<p class="note-empty">klik om te schrijven…</p>`;
+  };
+  const edit = () => {
+    body.hidden = true;
+    ta.hidden = false;
+    ta.value = b.text;
+    autosize(ta);
+    ta.focus();
+  };
+  show();
+  body.addEventListener("click", e => {
+    if (e.target.closest("a")) return; // een link gaat gewoon open
+    const box = e.target.closest(".nl-box");
+    if (box) { // afvinken
+      pushUndo();
+      b.text = NV.toggle(b.text, +box.closest("li").dataset.line);
+      scheduleSave();
+      show();
+      return;
+    }
+    edit();
+  });
+  typing(ta, () => { b.text = ta.value; autosize(ta); });
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); ta.blur(); }
+    if (e.key === "Tab") { e.preventDefault(); indentLines(ta, e.shiftKey); }
+  });
+  ta.addEventListener("blur", () => {
+    ta.hidden = true;
+    body.hidden = false;
+    show();
+  });
+  $(".note-x", el).onclick = () => {
+    change(() => notes.blokken.splice(notes.blokken.indexOf(b), 1));
+    toast("Blok weggehaald — ⌘Z zet hem terug");
+  };
+  return el;
+}
+
+// Tab: de regels (van de selectie) een stap inspringen; ⇧Tab: terug
+function indentLines(ta, out) {
+  const v = ta.value;
+  const start = v.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+  let end = v.indexOf("\n", ta.selectionEnd);
+  if (end < 0) end = v.length;
+  const block = v.slice(start, end);
+  const next = block.split("\n").map(l => (out ? l.replace(/^ {1,2}|^\t/, "") : "  " + l)).join("\n");
+  ta.setRangeText(next, start, end, "select");
+  if (!next.includes("\n")) ta.setSelectionRange(start + next.length, start + next.length);
+  ta.dispatchEvent(new Event("input"));
+}
+
+function junkItem(r) {
+  const el = document.createElement("div");
+  el.className = "junk-item";
+  el.innerHTML = `<time>${esc(NV.when(r.date))}</time><div class="junk-t" contenteditable="plaintext-only" spellcheck="false"></div>`;
+  const t = $(".junk-t", el);
+  t.textContent = r.text;
+  typing(t, () => { r.text = t.innerText.replace(/\n+$/, ""); });
+  t.addEventListener("keydown", e => { if (e.key === "Escape") t.blur(); });
+  t.addEventListener("blur", () => { // leeggemaakt = weg
+    if (r.text.trim()) return;
+    const i = notes.rommel.indexOf(r);
+    if (i >= 0) { notes.rommel.splice(i, 1); scheduleSave(); }
+    el.remove();
+    countJunk();
+  });
+  return el;
+}
+
+function countJunk() {
+  const c = $("#rommel .junk-count");
+  if (c) c.textContent = notes.rommel.length;
+}
+
+// onderaan: gewoon beginnen met typen. ⌘↵ (of ergens anders klikken) en het staat erbij.
+function junkNew() {
+  const el = document.createElement("div");
+  el.className = "junk-item junk-new";
+  el.innerHTML = `<time>nu</time><textarea class="junk-ta" rows="3" spellcheck="false" placeholder="schrijf hier wat je maar wilt…  (⌘↵: het volgende)"></textarea>`;
+  const ta = $("textarea", el);
+  typing(ta, () => {
+    if (!junkDraft) {
+      junkDraft = { date: NV.now(), text: "" };
+      notes.rommel.push(junkDraft);
+      $("time", el).textContent = NV.when(junkDraft.date);
+      countJunk();
+    }
+    junkDraft.text = ta.value.replace(/\s+$/, "");
+    autosize(ta);
+  });
+  const finish = again => {
+    const r = junkDraft;
+    junkDraft = null;
+    if (!r) return;
+    if (!r.text.trim()) {
+      notes.rommel.splice(notes.rommel.indexOf(r), 1);
+      scheduleSave();
+      ta.value = "";
+      $("time", el).textContent = "nu";
+      countJunk();
+      return;
+    }
+    const fresh = junkNew();
+    el.replaceWith(junkItem(r), fresh);
+    if (again) $("textarea", fresh).focus();
+  };
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") ta.blur();
+  });
+  ta.addEventListener("blur", () => finish(false));
+  return el;
 }
 
 // ---------------------------------------------------------------- de index als kijkdoos
@@ -1019,7 +1252,7 @@ function pasteTarget() {
 }
 
 function onPaste(e) {
-  if (inField(e.target) || look || !$("#modal").hidden) return;
+  if (inField(e.target) || look || !$("#modal").hidden || page === NOTES_PAGE) return;
   const slug = pasteTarget();
   if (!slug) return;
   const now = new Date(), stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
@@ -1345,6 +1578,7 @@ function uniqueSlug(base) {
 
 function newSection() {
   if (page === "index") return pickModel();
+  if (page === NOTES_PAGE) return addBlock();
   let sec;
   let at;
   if (page === "24days") {
@@ -1622,6 +1856,9 @@ async function load() {
     mtime = r.mtime;
     objs = r.objects || [];
     omtime = r.omtime;
+    notes = r.notes || { blokken: [], rommel: [] };
+    nmtime = r.nmtime;
+    savedNotes = JSON.stringify(notes);
     savedCols = JSON.stringify(cols);
     savedObjs = JSON.stringify(objs);
     reloadIndexView();

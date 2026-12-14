@@ -387,3 +387,34 @@ body.on-index .nav { max-height: calc(100vh - 3 * var(--pad) - 96px); }
 @media (max-width: 700px) {
   :root { --nav-w: 176px; }
 }
+
+/* ---------------------------------------------------------------- notities */
+.notes-hint { margin-left: 14px; font-style: normal; opacity: 0.6; }
+.note-title { outline: none; min-height: 1.25em; }
+.note-title:empty::before { content: attr(data-ph); color: #c8c8c8; }
+.note-x {
+  border: 0; background: none; padding: 0 2px;
+  color: var(--muted); font-size: 14px; line-height: 1;
+  opacity: 0; cursor: pointer; transition: opacity 0.15s ease;
+}
+.note:hover .note-x, .note-x:focus-visible { opacity: 1; }
+.note-body { cursor: text; min-height: 28px; }
+.note-body .nl-box { cursor: pointer; }
+.note-empty { margin: 0; padding: 5px 0; color: #c8c8c8; font-size: 13px; }
+.note-src, .junk-ta {
+  display: block; width: 100%; min-height: 60px; resize: none;
+  margin: 0; padding: 5px 0; border: 0; border-bottom: 1px dotted var(--mid);
+  background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; line-height: 1.45; outline: none;
+}
+.note-src { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; tab-size: 2; }
+.note-src[hidden] { display: none; }
+.note-add {
+  align-self: stretch; min-height: 120px;
+  border: 1px dashed var(--mid); background: none;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.note-add:hover { color: var(--ink); border-color: var(--ink); }
+.junk-t { outline: none; cursor: text; }
+.junk-new time { color: #c8c8c8; }
+.junk-ta::placeholder, .note-src::placeholder { color: #c8c8c8; }
