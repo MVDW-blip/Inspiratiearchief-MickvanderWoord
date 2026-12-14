@@ -291,8 +291,8 @@ function indexNote() {
   a.className = "index-note";
   a.href = "notities.html";
   a.setAttribute("aria-label", "notities");
-  a.title = "notities";
-  a.innerHTML = scribbles();
+  a.innerHTML = `<span class="index-note-paper">${scribbles()}</span><span class="index-note-label">notities</span>`;
+  const paper = a.firstElementChild;
   document.body.append(a);
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -321,7 +321,7 @@ function indexNote() {
     const dt = Math.min((now - prev) / 16.67, 3);
     prev = now;
     t += 0.03 * dt;
-    const w = a.offsetWidth, h = a.offsetHeight;
+    const w = paper.offsetWidth, h = paper.offsetHeight;
     if (!stuck) {
       vx += (Math.random() - 0.5) * 0.08 * dt;
       vy += (Math.random() - 0.5) * 0.08 * dt;
@@ -355,33 +355,49 @@ function indexNote() {
         else { y += above ? -oy : oy; vy = above ? -Math.abs(vy) : Math.abs(vy); }
       }
     }
-    a.style.transform = `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${1 + lift * 0.07})`;
+    // het briefje draait en komt los; de naam eronder blijft recht, net als bij de objecten
+    a.style.transform = `translate(${x}px, ${y}px)`;
+    paper.style.transform = `rotate(${rot}deg) scale(${1 + lift * 0.07})`;
     a.style.setProperty("--lift", Math.max(0, lift).toFixed(3));
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 
-// gekriebelde regels, als handschrift dat je niet kunt lezen (elk bezoek anders)
+// gekriebelde regels (handschrift dat je niet kunt lezen), met een getekende smiley aan het eind
+// van de laatste regel; elk bezoek anders
 function scribbles() {
-  const rows = 5, W = 100, lh = 15;
-  let d = "";
+  const r = n => n.toFixed(1);
+  const rows = 5, lh = 16;
+  let d = "", endLast = 0, yLast = 0;
   for (let i = 0; i < rows; i++) {
-    const y = 14 + i * lh;
-    const end = i === rows - 1 ? rand(30, 60) : rand(70, 96); // de laatste regel is korter
+    const y = 13 + i * lh;
+    const end = i === rows - 1 ? rand(30, 50) : rand(72, 94); // de laatste regel is korter: daar komt de smiley
     let x = i === 0 ? rand(2, 6) : rand(0, 4);
-    d += `M${x.toFixed(1)} ${(y + rand(-1, 1)).toFixed(1)}`;
+    d += `M${r(x)} ${r(y + rand(-1, 1))}`;
     while (x < end) {
       // kleine lusjes en golfjes, af en toe een gat (een nieuw woord)
-      const step = rand(3, 6), up = rand(3, 7), loop = Math.random() < 0.35;
-      if (Math.random() < 0.12 && x > 10) { x += rand(4, 7); d += ` M${x.toFixed(1)} ${(y + rand(-1, 1)).toFixed(1)}`; continue; }
-      d += loop
-        ? ` c${(step * 0.9).toFixed(1)} ${(-up).toFixed(1)} ${(-step * 0.3).toFixed(1)} ${(-up).toFixed(1)} ${step.toFixed(1)} 0`
-        : ` q${(step / 2).toFixed(1)} ${(-up * rand(0.4, 1)).toFixed(1)} ${step.toFixed(1)} ${rand(-0.8, 0.8).toFixed(1)}`;
+      const step = rand(3, 6), up = rand(3, 7);
+      if (Math.random() < 0.12 && x > 10) { x += rand(4, 7); d += ` M${r(x)} ${r(y + rand(-1, 1))}`; continue; }
+      d += Math.random() < 0.35
+        ? ` c${r(step * 0.9)} ${r(-up)} ${r(-step * 0.3)} ${r(-up)} ${r(step)} 0`
+        : ` q${r(step / 2)} ${r(-up * rand(0.4, 1))} ${r(step)} ${r(rand(-0.8, 0.8))}`;
       x += step;
     }
+    endLast = x;
+    yLast = y;
   }
-  return `<svg class="index-note-scribble" viewBox="0 0 ${W} ${14 + rows * lh - 6}" aria-hidden="true"><path d="${d}"/></svg>`;
+  // smiley op de regel: een net niet ronde cirkel (overlapt een beetje bij het sluiten), oogjes en een lach
+  const R = 6.5, cx = endLast + rand(9, 13), cy = yLast - 3;
+  const start = rand(0, Math.PI * 2);
+  let face = "";
+  for (let k = 0; k <= 26; k++) {
+    const t = start + (k / 24) * Math.PI * 2, rr = R + Math.sin(t * 3 + start) * 0.4;
+    face += `${k ? " L" : "M"}${r(cx + Math.cos(t) * rr)} ${r(cy + Math.sin(t) * rr * 0.95)}`;
+  }
+  const eyes = `M${r(cx - 2.4)} ${r(cy - 2.4)} l0.2 1.3 M${r(cx + 2.2)} ${r(cy - 2.6)} l0.2 1.3`;
+  const smile = `M${r(cx - 3.6)} ${r(cy + 1)} Q${r(cx)} ${r(cy + 5.2)} ${r(cx + 3.8)} ${r(cy + 0.6)}`;
+  return `<svg class="index-note-scribble" viewBox="0 0 100 ${13 + (rows - 1) * lh + 8}" aria-hidden="true"><path d="${d}"/><path d="${face} ${eyes} ${smile}"/></svg>`;
 }
 
 /* ---------- Zwevende tekstlink op de index (drijft om het vierkant heen) ---------- */
