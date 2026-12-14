@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   var output = ""
   var ready = false
   var closing = false
+  var serverStarted = Date()
 
   func applicationDidFinishLaunching(_ note: Notification) {
     buildMenu()
@@ -76,9 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
       guard !data.isEmpty, let s = String(data: data, encoding: .utf8) else { return }
       DispatchQueue.main.async { self?.gotOutput(s) }
     }
-    p.terminationHandler = { [weak self] _ in
+    p.terminationHandler = { [weak self] proc in
       DispatchQueue.main.async {
-        guard let self = self, !self.closing else { return }
+        // een server die we zelf hebben vervangen (⌘R na een update) is geen probleem
+        guard let self = self, !self.closing, proc === self.server else { return }
         let log = self.output.replacingOccurrences(of: "<", with: "&lt;")
         self.showMessage("De editor-server is gestopt.<br><pre>\(log.suffix(3000))</pre>", error: true)
       }
@@ -86,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     do {
       try p.run()
       server = p
+      serverStarted = Date()
     } catch {
       showMessage("Kon de server niet starten: \(error.localizedDescription)", error: true)
     }
@@ -250,7 +253,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     NSApp.windowsMenu = win
   }
 
-  @objc func reload() { web.reload() }
+  // ⌘R: opnieuw laden. Is de editor bijgewerkt (server.py nieuwer dan de draaiende server),
+  // dan eerst alles opslaan, de server opnieuw starten en de editor opnieuw openen.
+  @objc func reload() {
+    let script = repoPath() + "/editor/server.py"
+    let changed = ((try? FileManager.default.attributesOfItem(atPath: script)[.modificationDate]) as? Date)
+      .map { $0 > serverStarted } ?? false
+    guard changed, ready, !closing else { web.reload(); return }
+    web.callAsyncJavaScript("return window.flushSave ? await window.flushSave() : true;", arguments: [:], in: nil, in: .page) { [weak self] _ in
+      guard let self = self else { return }
+      let old = self.server
+      self.server = nil
+      self.ready = false
+      self.output = ""
+      old?.terminate()
+      self.showMessage("Archief Editor wordt bijgewerkt…")
+      self.startServer()
+    }
+  }
 }
 
 let app = NSApplication.shared

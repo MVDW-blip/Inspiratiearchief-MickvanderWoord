@@ -80,6 +80,7 @@ let savedObjs = "";
 let notes = { blokken: [], rommel: [] }; // de notities (notes.js, pagina notities.html)
 let nmtime = "";
 let savedNotes = "";
+let notesOk = false; // kan de server notities bewaren? (een server van vóór de notities kan dat niet)
 let page = params.get("page") || localStorage.getItem("archief-page") || "themas";
 let undoStack = [];
 let redoStack = [];
@@ -184,11 +185,6 @@ async function saveNow(force) {
     const c = JSON.stringify(cols);
     const o = JSON.stringify(objs);
     const n = JSON.stringify(notes);
-    if (force || n !== savedNotes) {
-      const r = await api("notes", { notes, mtime: nmtime, force: !!force });
-      nmtime = r.mtime;
-      savedNotes = n;
-    }
     if (force || c !== savedCols) {
       const r = await api("data", { collections: cols, mtime, force: !!force });
       mtime = r.mtime;
@@ -199,6 +195,18 @@ async function saveNow(force) {
       omtime = r.mtime;
       savedObjs = o;
       reloadIndexView();
+    }
+    // notities als laatste: lukt dat niet, dan zijn beelden en tekst in elk geval bewaard
+    if (notesOk && (force || n !== savedNotes)) {
+      try {
+        const r = await api("notes", { notes, mtime: nmtime, force: !!force });
+        nmtime = r.mtime;
+        savedNotes = n;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+        notesOk = false; // oude server: de notities kunnen (nog) niet bewaard worden
+        if (page === NOTES_PAGE) renderNotes();
+      }
     }
   })()
     .then(() => {
@@ -447,6 +455,12 @@ function notesNav(list) {
 function renderNotes() {
   junkDraft = null;
   const wrap = $("#archief");
+  if (!notesOk) {
+    wrap.innerHTML = `<section class="theme notes"><h2 class="theme-title">notities</h2>
+      <p class="theme-text">De editor is bijgewerkt, maar draait nog met de oude versie op de achtergrond.
+      Druk op ⌘R (of stop de app met ⌘Q en open hem opnieuw) om notities te kunnen schrijven.</p></section>`;
+    return;
+  }
   wrap.innerHTML = `
     <section class="theme notes">
       <h2 class="theme-title">notities</h2>
@@ -1862,6 +1876,7 @@ async function load() {
     mtime = r.mtime;
     objs = r.objects || [];
     omtime = r.omtime;
+    notesOk = !!r.notes;
     notes = r.notes || { blokken: [], rommel: [] };
     nmtime = r.nmtime;
     savedNotes = JSON.stringify(notes);
