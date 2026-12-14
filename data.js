@@ -283,9 +283,13 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "676037dd4475d59260ddc5c052fba190.jpg",
+      "bd097916f7a4e6a7a08bd034de31c679.jpg",
+      "850948e50982e407e9d98ad91a42a6f9.jpg",
       "4ecb0b76c4fcc61edd73c57503abba59-3349273887-2.jpg",
       "mico-1122027769-2.jpg",
       "microsoft_agent_season_2_by_evelynobjectshowyt_dg5xo5w-pre-2512821859-2.png",
+      "download-2.jpg",
       "robby-1122911226-2.jpg",
       "HI1yDC4aUAAqP9k-2098761660-2.jpg",
       "Scherm_afbeelding 2026-12-14 om 11.32.48.jpg",
