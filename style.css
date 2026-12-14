@@ -694,10 +694,9 @@ body[data-page="code"] .heat-route :is(span, b, a:hover) { color: #fff; }
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  width: 136px;
-  min-height: 136px;
-  padding: 16px 13px 14px;
+  width: 92px;
+  height: 92px;
+  padding: 13px 10px 10px;
   background:
     linear-gradient(to bottom, rgba(0, 0, 0, 0.045), rgba(0, 0, 0, 0) 22px), /* de plakrand */
     linear-gradient(160deg, #fff59a 0%, #ffec6e 55%, #fbe04f 100%);
@@ -718,21 +717,23 @@ body[data-page="code"] .heat-route :is(span, b, a:hover) { color: #fff; }
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 18px;
-  height: 18px;
+  width: 13px;
+  height: 13px;
   background: linear-gradient(135deg, #f3d63c 0%, #e6c62a 48%, rgba(0, 0, 0, 0) 50%);
   transform: scaleX(-1) rotate(90deg);
   opacity: calc(0.35 + var(--lift) * 0.65);
 }
-.index-note-kop { font-weight: 700; letter-spacing: 0.04em; color: #4a431a; }
-.index-note-t {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-  overflow: hidden;
-  white-space: pre-line;
+.index-note-scribble {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: none;
+  stroke: #6b5f1c;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
 }
-.index-note-t:empty { display: none; }
 .index-note.stuck { cursor: pointer; }
 
 /* ---------- Responsive ---------- */

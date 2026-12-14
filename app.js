@@ -287,13 +287,12 @@ function buildNotes() {
 function indexNote() {
   const N = window.NOTES;
   if (!N) return;
-  const last = (N.rommel || []).slice(-1)[0];
   const a = document.createElement("a");
   a.className = "index-note";
   a.href = "notities.html";
   a.setAttribute("aria-label", "notities");
-  a.innerHTML = `<span class="index-note-kop">notities</span><span class="index-note-t"></span>`;
-  a.querySelector(".index-note-t").textContent = last ? last.text : "";
+  a.title = "notities";
+  a.innerHTML = scribbles();
   document.body.append(a);
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -361,6 +360,28 @@ function indexNote() {
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+}
+
+// gekriebelde regels, als handschrift dat je niet kunt lezen (elk bezoek anders)
+function scribbles() {
+  const rows = 5, W = 100, lh = 15;
+  let d = "";
+  for (let i = 0; i < rows; i++) {
+    const y = 14 + i * lh;
+    const end = i === rows - 1 ? rand(30, 60) : rand(70, 96); // de laatste regel is korter
+    let x = i === 0 ? rand(2, 6) : rand(0, 4);
+    d += `M${x.toFixed(1)} ${(y + rand(-1, 1)).toFixed(1)}`;
+    while (x < end) {
+      // kleine lusjes en golfjes, af en toe een gat (een nieuw woord)
+      const step = rand(3, 6), up = rand(3, 7), loop = Math.random() < 0.35;
+      if (Math.random() < 0.12 && x > 10) { x += rand(4, 7); d += ` M${x.toFixed(1)} ${(y + rand(-1, 1)).toFixed(1)}`; continue; }
+      d += loop
+        ? ` c${(step * 0.9).toFixed(1)} ${(-up).toFixed(1)} ${(-step * 0.3).toFixed(1)} ${(-up).toFixed(1)} ${step.toFixed(1)} 0`
+        : ` q${(step / 2).toFixed(1)} ${(-up * rand(0.4, 1)).toFixed(1)} ${step.toFixed(1)} ${rand(-0.8, 0.8).toFixed(1)}`;
+      x += step;
+    }
+  }
+  return `<svg class="index-note-scribble" viewBox="0 0 ${W} ${14 + rows * lh - 6}" aria-hidden="true"><path d="${d}"/></svg>`;
 }
 
 /* ---------- Zwevende tekstlink op de index (drijft om het vierkant heen) ---------- */
