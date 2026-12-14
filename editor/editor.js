@@ -560,7 +560,6 @@ function renderSection(c) {
   });
   busy.filter(b => b.slug === c.slug).forEach(b => grid.appendChild(busyCell(b)));
   bindGalleryDrop(grid, "images");
-  if (c.images.length > 1) grid.before(acrossSlider(grid, c));
 
   // eigen html in de pagina (zoals op de site)
   if (c.embeds && c.embeds.length) {
@@ -641,35 +640,6 @@ function bindText(el, slug, key) {
 // ---------------------------------------------------------------- beelden (blokken zoals op de site)
 
 const cellCache = new Map();
-
-// schuifje boven het raster: hoeveel vakken naast elkaar (net als op de site).
-// Wordt bewaard als "across" in data.js; dat is waar de site mee begint. Dubbelklik: weer vanzelf.
-function acrossSlider(grid, c) {
-  const wrap = document.createElement("label");
-  wrap.className = "across";
-  wrap.title = "Hoeveel beelden naast elkaar (zo staat het ook online) · dubbelklik: vanzelf";
-  wrap.innerHTML = `<input type="range" min="1" max="12" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
-  const r = wrap.querySelector("input"), n = wrap.querySelector(".across-n");
-  let val = c.across || null, undoPushed = false;
-  const sync = () => {
-    grid.style.gridTemplateColumns = val ? `repeat(${val}, minmax(0, 1fr))` : "";
-    r.value = val || getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
-    n.textContent = r.value;
-  };
-  const store = () => {
-    if (!undoPushed) { pushUndo(); undoPushed = true; } // één stap terug per keer schuiven
-    const s = bySlug(c.slug);
-    if (val) s.across = val; else delete s.across;
-    scheduleSave();
-  };
-  r.addEventListener("input", () => { val = +r.value; sync(); store(); });
-  r.addEventListener("change", () => { undoPushed = false; });
-  r.addEventListener("dblclick", () => { val = null; sync(); store(); undoPushed = false; });
-  wrap.sync = sync;
-  requestAnimationFrame(sync);
-  return wrap;
-}
-addEventListener("resize", () => document.querySelectorAll(".across").forEach(s => s.sync && s.sync()));
 
 function cellFor(c, f, n) {
   const key = `${c.slug}|${c.folder}/${f}#${n}`;

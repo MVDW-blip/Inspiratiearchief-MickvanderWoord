@@ -107,7 +107,12 @@ function buildChrome() {
   const bar = document.createElement("div");
   bar.className = "toolbar";
   bar.append(glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn);
-  document.body.append(bar);
+  // rechtsonder: het schuifje (even breed als de werkbalk) met de werkbalk eronder
+  const dock = document.createElement("div");
+  dock.className = "dock";
+  if (document.querySelector(".gallery:not(.link-gallery)")) dock.append(acrossSlider());
+  dock.append(bar);
+  document.body.append(dock);
 }
 
 function tool(label, icon, onclick) {
@@ -293,34 +298,46 @@ function drift(label, href, speed = 0.9, dot = false) {
   requestAnimationFrame(step);
 }
 
-/* ---------- Schuifje boven het raster: hoeveel vakken naast elkaar ---------- */
-// De vakken blijven vierkant; ze worden groter of kleiner zodat er zoveel naast elkaar passen.
-// Begint bij "across" uit data.js (in te stellen in de Archief Editor), anders past het raster er
-// vanzelf zoveel in als er passen. Wat je hier verschuift blijft in dit tabblad (sessionStorage).
+/* ---------- Schuifje boven de werkbalk: hoeveel beelden naast elkaar ---------- */
+// Geldt voor alle rasters op de pagina. De vakken blijven vierkant; ze worden groter of kleiner
+// zodat er zoveel naast elkaar passen (tot ACROSS_MAX). Zonder keuze past het raster er vanzelf
+// zoveel in als er passen. Blijft per pagina in dit tabblad (sessionStorage).
 // Dubbelklik op het schuifje: weer vanzelf.
-const ACROSS_KEY = "archief-across", ACROSS_MAX = 12;
+const ACROSS_KEY = "archief-across", ACROSS_MAX = 40;
 let acrossStore;
 try { acrossStore = JSON.parse(sessionStorage.getItem(ACROSS_KEY)) || {}; } catch { acrossStore = {}; }
 
-function acrossSlider(grid, start, onSet) {
+function acrossSlider() {
   const wrap = document.createElement("label");
   wrap.className = "across";
   wrap.title = "Hoeveel beelden naast elkaar · dubbelklik: vanzelf";
-  wrap.innerHTML = `<input type="range" min="1" max="${ACROSS_MAX}" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
+  wrap.innerHTML = `<span class="across-label">naast elkaar</span><input type="range" min="1" max="${ACROSS_MAX}" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
   const r = wrap.querySelector("input"), n = wrap.querySelector(".across-n");
-  let val = start || null;
+  let val = acrossStore[current] || null;
   const sync = () => {
-    grid.style.gridTemplateColumns = val ? `repeat(${val}, minmax(0, 1fr))` : "";
-    r.value = val || getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+    const b = document.body;
+    b.classList.toggle("across-set", !!val);
+    b.classList.toggle("across-tiny", val >= 16); // nummers onder piepkleine vakjes vallen over elkaar
+    if (val) b.style.setProperty("--across", val); else b.style.removeProperty("--across");
+    const g = document.querySelector(".gallery:not(.link-gallery)");
+    r.value = val || (g ? getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length : 1);
     n.textContent = r.value;
+    // de vulling van de lijn tot aan het bolletje
+    r.style.setProperty("--fill", ((r.value - 1) / (ACROSS_MAX - 1)) * 100 + "%");
   };
-  r.addEventListener("input", () => { val = +r.value; sync(); onSet(val); });
-  r.addEventListener("dblclick", () => { val = null; sync(); onSet(null); });
-  wrap.sync = sync;
+  const set = v => {
+    val = v;
+    sync();
+    if (v) acrossStore[current] = v; else delete acrossStore[current];
+    try { sessionStorage.setItem(ACROSS_KEY, JSON.stringify(acrossStore)); } catch { /* geblokkeerd */ }
+    bodies.forEach(measure);
+  };
+  r.addEventListener("input", () => set(+r.value));
+  r.addEventListener("dblclick", () => set(null));
+  addEventListener("resize", sync);
   requestAnimationFrame(sync); // pas als het raster op de pagina staat weet je hoeveel er vanzelf passen
   return wrap;
 }
-addEventListener("resize", () => document.querySelectorAll(".across").forEach(s => s.sync()));
 
 /* ---------- Archief: alles op één pagina ---------- */
 function buildArchief() {
@@ -350,13 +367,6 @@ function buildArchief() {
 
     const grid = sec.querySelector(".gallery");
     items.forEach((it, i) => grid.appendChild(makeImageBlock(c, it.f, i, items)));
-    if (items.length > 1) {
-      grid.before(acrossSlider(grid, acrossStore[c.slug] || c.across, v => {
-        if (v) acrossStore[c.slug] = v; else delete acrossStore[c.slug];
-        try { sessionStorage.setItem(ACROSS_KEY, JSON.stringify(acrossStore)); } catch { /* geblokkeerd */ }
-        bodies.forEach(measure);
-      }));
-    }
     // eigen html-werk (bijv. een test-out): draait gewoon in de pagina, na de beelden.
     // Geen tekst eronder, alleen "open ↗"; de titel is er alleen voor schermlezers.
     if (c.embeds && c.embeds.length) {
@@ -1027,7 +1037,10 @@ if (current === "index") {
   const bar = document.createElement("div");
   bar.className = "toolbar";
   bar.append(heatBtn);
-  document.body.append(bar);
+  const dock = document.createElement("div");
+  dock.className = "dock";
+  dock.append(bar);
+  document.body.append(dock);
 }
 // elke andere pagina (ook nieuwe, gemaakt in de Archief Editor) is een archiefpagina
 if (current && !["index", "alles"].includes(current)) {
