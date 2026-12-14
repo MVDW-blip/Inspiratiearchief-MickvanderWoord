@@ -380,7 +380,6 @@ body.across-tiny .gallery:not(.link-gallery) .cell figcaption { display: none; }
   letter-spacing: 0.04em;
   cursor: ew-resize;
 }
-.across-label { white-space: nowrap; }
 .across-n { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 .across input {
   --fill: 0%;

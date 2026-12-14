@@ -311,7 +311,7 @@ function acrossSlider() {
   const wrap = document.createElement("label");
   wrap.className = "across";
   wrap.title = "Hoeveel beelden naast elkaar · dubbelklik: vanzelf";
-  wrap.innerHTML = `<span class="across-label">naast elkaar</span><input type="range" min="1" max="${ACROSS_MAX}" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
+  wrap.innerHTML = `<input type="range" min="1" max="${ACROSS_MAX}" step="1" aria-label="Aantal beelden naast elkaar"><span class="across-n" aria-hidden="true"></span>`;
   const r = wrap.querySelector("input"), n = wrap.querySelector(".across-n");
   let val = acrossStore[current] || null;
   const sync = () => {
