@@ -328,6 +328,8 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "8d37da44114af95c167152ccc3d95515.jpg",
+      "a437addbddf42707bd149c80003b59eb.jpg",
       "a-0-6 (1).jpg",
       "8caf39f5b15663a2c9e8545b0a79c12e.jpg",
       "d6b1e237a8945ba165c71f315ef861ab.jpg",
@@ -461,6 +463,8 @@ window.COLLECTIONS = [
     "links": [],
     "folder": "images/connectors",
     "images": [
+      "big-swiss-army-knife-3566764950.jpg",
+      "Surgical-N95-masks-2725472482.jpg",
       "17b4feeb85fd48e1f5d2afee4fe9df92.jpg",
       "3208759_8718964206681-110_01_20240530140816-2804302443.png",
       "36e695ff1aecb9b1bca0a85d00c8f240.jpg",
