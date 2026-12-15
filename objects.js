@@ -14,8 +14,7 @@ window.OBJECTS = [
     "start": [
       0.12,
       0.65
-    ],
-    "glass": true
+    ]
   },
   {
     "model": "images/24days/Asset 1.obj",
@@ -34,8 +33,7 @@ window.OBJECTS = [
     "start": [
       0.84,
       0.08
-    ],
-    "glass": true
+    ]
   },
   {
     "model": "images/code/code.obj",
