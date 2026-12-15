@@ -324,6 +324,11 @@ window.COLLECTIONS = [
         "title": "Technologische singulariteit - Wikipedia",
         "url": "https://nl.wikipedia.org/wiki/Technologische_singulariteit",
         "image": "images/links/technologische-singulariteit-wikipedia.jpg"
+      },
+      {
+        "title": "Wang Officially Announces Muse Chrome Extension After It Reaches 200,000 Users | All Things Muse",
+        "url": "https://www.allthingsmuse.com/articles/muse-chrome-extension-official-announcement/",
+        "image": "images/links/wang-officially-announces-muse-chrome-extension-after-it-rea.jpg"
       }
     ],
     "folder": "images/greymatterv1",
@@ -334,6 +339,8 @@ window.COLLECTIONS = [
       "8caf39f5b15663a2c9e8545b0a79c12e.jpg",
       "d6b1e237a8945ba165c71f315ef861ab.jpg",
       "676037dd4475d59260ddc5c052fba190.jpg",
+      "boekt-ai-agent-muse-straks-je-vliegtickets-over-tien-jaar-lachen-we-om-het-feit-dat-we-dit-gesprek-hebben-zegt-deze-ai-expert-856269296.jpg",
+      "OIF-1054847514.jpg",
       "bd097916f7a4e6a7a08bd034de31c679.jpg",
       "850948e50982e407e9d98ad91a42a6f9.jpg",
       "4ecb0b76c4fcc61edd73c57503abba59-3349273887-2.jpg",
