@@ -304,6 +304,10 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "download (1).jpeg",
+      "download.jpeg",
+      "image.avif",
+      "image.jpeg",
       "8d37da44114af95c167152ccc3d95515.jpg",
       "Schermopname 2026-12-15 om 13.55.41.mp4",
       "a437addbddf42707bd149c80003b59eb.jpg",
@@ -460,7 +464,9 @@ window.COLLECTIONS = [
       "20_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
       "28_tom_putman_lantern.jpg": "https://tomputman.nl/index.html",
       "21_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
-      "Scherm_afbeelding 2026-12-14 om 11.38.25.jpg": "http://www.joeriwoudstra.nl/"
+      "Scherm_afbeelding 2026-12-14 om 11.38.25.jpg": "http://www.joeriwoudstra.nl/",
+      "image.avif": "https://lisson.com/artists/tishan-hsu",
+      "download (1).jpeg": "https://martinetz.nil-database.com/sv/viewing_room/quxgevZmQA1l/"
     }
   },
   {
