@@ -15,5 +15,10 @@ window.NOTES = {
       "text": "# dit heb ik al\n[x] eigen font (weissensee)\n[x] kleden (weissensee)\n[x] sjaal design\n[x] kompaan rutte design\n[x] edge projecten\n[x] sieraden design\n\n# dit komt nog\n[ ] afstudeer werk\n[ ] ping pong shirt"
     }
   ],
-  "rommel": []
+  "rommel": [
+    {
+      "date": "2026-12-15T17:14",
+      "text": "Misschien is ai wel een soort hedendaags trojaans paard"
+    }
+  ]
 };

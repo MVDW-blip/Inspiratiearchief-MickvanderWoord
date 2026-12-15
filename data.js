@@ -304,6 +304,8 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg",
+      "Scherm_afbeelding 2026-12-15 om 17.30.46.jpg",
       "download (1).jpeg",
       "download.jpeg",
       "image.avif",
@@ -472,7 +474,9 @@ window.COLLECTIONS = [
       "1761500103-research_107.jpeg": "https://unveil.fr/research",
       "instagram-format.jpg": "https://eamonnfreel.com/",
       "393297445_262012286335926_8442102827684750700_n.jpg": "https://eamonnfreel.com/",
-      "69b01409c0d9fd5ecd2adb71_SHF_eb00258266-edit-web.jpg": "https://www.katjanovi.net/"
+      "69b01409c0d9fd5ecd2adb71_SHF_eb00258266-edit-web.jpg": "https://www.katjanovi.net/",
+      "Scherm_afbeelding 2026-12-15 om 17.30.46.jpg": "https://www.anickayistudio.biz/artworks/violence-boiling-over",
+      "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg": "https://geumhyungjeong.com/"
     }
   },
   {
