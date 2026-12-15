@@ -436,13 +436,12 @@ window.COLLECTIONS = [
       "danielle-smit-ai-als-god.pdf": 9
     },
     "imageLinks": {
-      "a-0-6 (1).jpg": "https://www.digitaltrends.com/cool-tech/the-prayer-ai-voice-algorithmic-prayers/",
+      "a-0-6 (1).jpg": "https://diemut.net/the-prayer/",
       "Scherm_afbeelding 2026-11-30 om 17.57.17.png": "https://patriciapiccinini.net/",
       "Micro_management_Stine_Deja__1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
       "Micro_management_Stine_Deja_3_1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
       "Micro_management_Stine_Deja_6_1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
       "Stine_Deja_DC_web_1_1600.png": "https://www.stinedeja.com/DAWN-CHORUS",
-      "Scherm_afbeelding 2026-11-23 om 10.32.15.png": "https://www.annkakultys.com/exhibitions/synthetic-seduction/",
       "Scherm_afbeelding 2026-11-23 om 17.01.51.png": "https://www.stinedeja.com/GRAVE-MATTERS",
       "69fefa1143d0f97c41b2f24f_1909 Kraupa Tuskany Zeidler4633 photo__def_image-web.jpg": "https://www.katjanovi.net/serie/resin-series",
       "60312ca914e5e0b2de99bce2_Katja Novitskova Approximation (2jk40 chimera surface ligand, fruit fly).jpg": "https://www.katjanovi.net/serie/approximation",
@@ -466,7 +465,14 @@ window.COLLECTIONS = [
       "21_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
       "Scherm_afbeelding 2026-12-14 om 11.38.25.jpg": "http://www.joeriwoudstra.nl/",
       "image.avif": "https://lisson.com/artists/tishan-hsu",
-      "download (1).jpeg": "https://martinetz.nil-database.com/sv/viewing_room/quxgevZmQA1l/"
+      "download (1).jpeg": "https://martinetz.nil-database.com/sv/viewing_room/quxgevZmQA1l/",
+      "lucia-giron-s-algae-based-biocells-showcase-a-sustainable-fu-freeyork-6-800x529-jpg.webp": "https://luciabgiron.com/",
+      "1761500411-research_134.webp": "https://unveil.fr/research",
+      "1761499102-research_13.webp": "https://unveil.fr/research",
+      "1761500103-research_107.jpeg": "https://unveil.fr/research",
+      "instagram-format.jpg": "https://eamonnfreel.com/",
+      "393297445_262012286335926_8442102827684750700_n.jpg": "https://eamonnfreel.com/",
+      "69b01409c0d9fd5ecd2adb71_SHF_eb00258266-edit-web.jpg": "https://www.katjanovi.net/"
     }
   },
   {
