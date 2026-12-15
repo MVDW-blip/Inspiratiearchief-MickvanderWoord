@@ -459,7 +459,8 @@ window.COLLECTIONS = [
       "f21a6c081671a070c0d8c65101631f94.gif": "https://www.banner-depot-2000.net/explore",
       "20_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
       "28_tom_putman_lantern.jpg": "https://tomputman.nl/index.html",
-      "21_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html"
+      "21_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
+      "Scherm_afbeelding 2026-12-14 om 11.38.25.jpg": "http://www.joeriwoudstra.nl/"
     }
   },
   {
