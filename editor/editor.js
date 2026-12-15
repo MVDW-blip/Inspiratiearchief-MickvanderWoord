@@ -811,7 +811,7 @@ function renderSection(c) {
     const url = (c.imageLinks && c.imageLinks[f]) || "";
     cell.classList.toggle("has-link", !!url);
     const lk = cell.querySelector(".cell-link");
-    lk.textContent = url ? domain(url) + " ↗" : "+ link";
+    lk.textContent = url ? domain(url) : "+ link";
     lk.title = url ? `${url}\nKlik om te veranderen of weg te halen` : "Link op dit beeld zetten (bijv. naar het werk van de kunstenaar)";
     cell.classList.remove("dragging", "sel");
     grid.appendChild(cell);

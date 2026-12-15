@@ -22,11 +22,11 @@ const natW = el => el.naturalWidth || el.videoWidth || 0;
 const natH = el => el.naturalHeight || el.videoHeight || 0;
 const domain = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 // een link op een beeld (bijv. naar het werk van de kunstenaar): in data.js bij "imageLinks", per bestandsnaam.
-// Zo'n beeld wordt blauw omlijnd en onder het nummer staat de link.
+// Onder het nummer van zo'n beeld staat de link, in blauw.
 const imageLink = (c, f) => (c.imageLinks && c.imageLinks[f]) || "";
 const imgLinkTag = (c, f) => {
   const u = imageLink(c, f);
-  return u ? ` <a class="img-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(domain(u))} ↗</a>` : "";
+  return u ? ` <a class="img-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(domain(u))}</a>` : "";
 };
 
 /* ---------- Eigen bewerkingen (opgeslagen in deze browser) ---------- */

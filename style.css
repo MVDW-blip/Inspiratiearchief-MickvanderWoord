@@ -148,8 +148,7 @@ body[data-page="index"] { overflow: hidden; }
 .pdf-link { margin-left: 8px; }
 .pdf-link:hover { color: #444; }
 
-/* beeld met een link ("imageLinks" in data.js): blauw omlijnd, de link staat eronder */
-.cell.has-link .cell-img > .floater { outline: 2px solid var(--link); outline-offset: 4px; }
+/* beeld met een link ("imageLinks" in data.js): de link staat eronder, in blauw */
 .cell.has-link figcaption { color: var(--link); }
 .img-link { margin-left: 8px; color: var(--link); }
 .img-link:hover { text-decoration: underline; }
