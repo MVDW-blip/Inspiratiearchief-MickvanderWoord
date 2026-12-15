@@ -8,6 +8,7 @@
 //   Een bestand om te downloaden (bijv. een script)? Zet het in de map en voeg { title, url: "images/...", image: "", download: true } toe.
 // - Eigen html (een test-out)? Voeg { title, url } toe aan "embeds": hij draait dan in de pagina, tussen beelden en links.
 //   Onder de test-out staat alleen "open ↗"; de title is niet zichtbaar (alleen voor schermlezers).
+// - Link op een beeld (bijv. naar het werk van de kunstenaar)? Zet { "bestandsnaam": "https://…" } bij "imageLinks": het beeld wordt blauw.
 // - In "text" en "question" maakt \n een nieuwe regel.
 // - Een .html-bestand in "images" (bijv. iets in code) draait als vierkant tegeltje in het raster; een klik opent hem groot.
 // - 24 days: nieuwe dagen (vanaf dag 15) komen tussen "24days-2" (de nieuwe vraag) en "24days" (dag 1 t/m 14), nieuwste bovenaan.
@@ -459,6 +460,21 @@ window.COLLECTIONS = [
     ],
     "pages": {
       "danielle-smit-ai-als-god.pdf": 9
+    },
+    "imageLinks": {
+      "a-0-6 (1).jpg": "https://www.digitaltrends.com/cool-tech/the-prayer-ai-voice-algorithmic-prayers/",
+      "Scherm_afbeelding 2026-11-30 om 17.57.17.png": "https://patriciapiccinini.net/",
+      "Micro_management_Stine_Deja__1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
+      "Micro_management_Stine_Deja_3_1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
+      "Micro_management_Stine_Deja_6_1600.png": "https://www.stinedeja.com/MICRO-MANAGEMENT",
+      "Stine_Deja_DC_web_1_1600.png": "https://www.stinedeja.com/DAWN-CHORUS",
+      "Scherm_afbeelding 2026-11-23 om 10.32.15.png": "https://www.annkakultys.com/exhibitions/synthetic-seduction/",
+      "Scherm_afbeelding 2026-11-23 om 17.01.51.png": "https://www.stinedeja.com/GRAVE-MATTERS",
+      "69fefa1143d0f97c41b2f24f_1909 Kraupa Tuskany Zeidler4633 photo__def_image-web.jpg": "https://www.katjanovi.net/serie/resin-series",
+      "60312ca914e5e0b2de99bce2_Katja Novitskova Approximation (2jk40 chimera surface ligand, fruit fly).jpg": "https://www.katjanovi.net/serie/approximation",
+      "60312f8a56323c3bac691bf6_Katja Novitskova approximation (trail camera vision, hyena).jpg": "https://www.katjanovi.net/serie/approximation",
+      "60313625bbbc281759ff3dc6_Katja Novitskova Approximation (C elegans dendrite endings AWA, AWB, AWC, AFD).jpg": "https://www.katjanovi.net/serie/approximation",
+      "LAS-BESTIAS-SUAVE--PLA-200X150X10---IRENE-MOLINA--MAQUINAS-DESEANTES.jpg": "https://irenemolina.xyz/"
     }
   },
   {

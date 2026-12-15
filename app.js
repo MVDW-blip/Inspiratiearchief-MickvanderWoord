@@ -21,6 +21,13 @@ const isHtml = f => /\.html?$/i.test(f);
 const natW = el => el.naturalWidth || el.videoWidth || 0;
 const natH = el => el.naturalHeight || el.videoHeight || 0;
 const domain = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+// een link op een beeld (bijv. naar het werk van de kunstenaar): in data.js bij "imageLinks", per bestandsnaam.
+// Zo'n beeld wordt blauw omlijnd en onder het nummer staat de link.
+const imageLink = (c, f) => (c.imageLinks && c.imageLinks[f]) || "";
+const imgLinkTag = (c, f) => {
+  const u = imageLink(c, f);
+  return u ? ` <a class="img-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(domain(u))} ↗</a>` : "";
+};
 
 /* ---------- Eigen bewerkingen (opgeslagen in deze browser) ---------- */
 const EDIT_KEY = "inspiratiearchief-edits";
@@ -127,7 +134,7 @@ function tool(label, icon, onclick) {
 /* ---------- Blokken (zoals op Are.na) ---------- */
 function makeImageBlock(c, f, i, items) {
   const cell = document.createElement("figure");
-  cell.className = "cell";
+  cell.className = imageLink(c, f) ? "cell has-link" : "cell";
   cell.dataset.order = i; // de oorspronkelijke plek, voor Reset
   cell.innerHTML = `
     <div class="cell-img">${isHtml(f)
@@ -135,7 +142,7 @@ function makeImageBlock(c, f, i, items) {
       : isVideo(f)
       ? `<video class="floater" src="${src(c, f)}" muted loop playsinline preload="none" draggable="false"></video>`
       : `<img class="floater" src="${view(c, f)}" alt="" loading="lazy" draggable="false">`}</div>
-    <figcaption>${c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}</figcaption>`;
+    <figcaption>${c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}${imgLinkTag(c, f)}</figcaption>`;
   // een html-tegel laat de klik door (pointer-events: none), dus die vangen we op het vak eromheen
   const target = isHtml(f) ? cell.querySelector(".cell-img") : cell.querySelector(".floater");
   target.addEventListener("click", () => openLightbox(items, i));
@@ -976,7 +983,7 @@ function showLightbox() {
   lbImg.classList.toggle("lb-pdf", pages > 1);
   // volgende pagina alvast laden
   if (pages && lbP < pages) new Image().src = pageSrc(it.c, it.f, lbP + 1);
-  lbCap.innerHTML = esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f)
+  lbCap.innerHTML = esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f) + imgLinkTag(it.c, it.f)
     + (html ? ` <a class="pdf-link" href="${src(it.c, it.f)}" target="_blank" rel="noopener">open los ↗</a>` : "");
   // de buren alvast laden, zodat bladeren meteen gaat
   [1, -1].forEach(d => {

@@ -808,6 +808,11 @@ function renderSection(c) {
     const cell = cellFor(c, f, seen[f]);
     cell.dataset.idx = i;
     cell.querySelector("figcaption .nr").textContent = pad(i + 1, 3);
+    const url = (c.imageLinks && c.imageLinks[f]) || "";
+    cell.classList.toggle("has-link", !!url);
+    const lk = cell.querySelector(".cell-link");
+    lk.textContent = url ? domain(url) + " ↗" : "+ link";
+    lk.title = url ? `${url}\nKlik om te veranderen of weg te halen` : "Link op dit beeld zetten (bijv. naar het werk van de kunstenaar)";
     cell.classList.remove("dragging", "sel");
     grid.appendChild(cell);
   });
@@ -919,7 +924,7 @@ function makeCell(c, f) {
   cell.innerHTML = `
     <button class="cell-x" title="Uit het archief halen">×</button>
     <div class="cell-img">${media}</div>
-    <figcaption><span class="nr"></span>${isPdf(f) ? " · pdf" : ""}<span class="fname">${esc(name)}</span></figcaption>`;
+    <figcaption><span class="nr"></span>${isPdf(f) ? " · pdf" : ""}<button class="cell-link"></button><span class="fname">${esc(name)}</span></figcaption>`;
   cell.title = `${name}\nKlik om te selecteren (⇧ of ⌘ voor meer) · sleep om te verplaatsen · dubbelklik of spatie om groot te bekijken`;
 
   const m = cell.querySelector("img, video");
@@ -933,8 +938,12 @@ function makeCell(c, f) {
     e.stopPropagation();
     removeImage(cell.closest(".theme").dataset.slug, +cell.dataset.idx);
   };
+  cell.querySelector(".cell-link").onclick = e => {
+    e.stopPropagation();
+    setImageLink(cell.closest(".theme").dataset.slug, +cell.dataset.idx);
+  };
   cell.addEventListener("click", e => {
-    if (e.target.closest(".cell-x")) return;
+    if (e.target.closest(".cell-x, .cell-link")) return;
     selectCell(cell.closest(".theme").dataset.slug, +cell.dataset.idx, e);
   });
   cell.ondblclick = e => { if (!e.target.closest(".cell-x")) openLook(cell.closest(".theme").dataset.slug, +cell.dataset.idx); };
@@ -1079,10 +1088,33 @@ function moveLink(slug, from, to) {
 }
 
 function dropPages(c, f) {
-  if (c.pages && f in c.pages && !c.images.includes(f)) {
-    delete c.pages[f];
-    if (!Object.keys(c.pages).length) delete c.pages;
+  if (c.images.includes(f)) return;
+  for (const k of ["pages", "imageLinks"]) {
+    if (c[k] && f in c[k]) {
+      delete c[k][f];
+      if (!Object.keys(c[k]).length) delete c[k];
+    }
   }
+}
+
+// een link op een beeld: in data.js bij "imageLinks" (per bestandsnaam); op de site wordt het beeld blauw
+function setImageLink(slug, i) {
+  const c = bySlug(slug), f = c && c.images[i];
+  if (!f) return;
+  const old = (c.imageLinks && c.imageLinks[f]) || "";
+  let v = prompt("Link op dit beeld (https://…). Laat leeg om de link weg te halen:", old);
+  if (v == null) return;
+  v = v.trim();
+  if (v && !/^[a-z][a-z0-9+.-]*:/i.test(v)) v = "https://" + v;
+  if (v === old) return;
+  change(() => {
+    const s = bySlug(slug);
+    if (v) (s.imageLinks ||= {})[f] = v;
+    else if (s.imageLinks) {
+      delete s.imageLinks[f];
+      if (!Object.keys(s.imageLinks).length) delete s.imageLinks;
+    }
+  });
 }
 
 function removeImage(slug, idx) { removeImages(slug, [idx]); }
@@ -1105,6 +1137,7 @@ async function moveImages(fromSlug, idxs, toSlug, at) {
   const moved = [];
   for (const f of idxs.map(i => a.images[i])) {
     const pages = a.pages && a.pages[f];
+    const link = a.imageLinks && a.imageLinks[f];
     let entry = f;
     if (a.folder !== b.folder) {
       // andere map: daar komt een kopie. Het oude bestand blijft staan tot je publiceert, zodat ⌘Z altijd werkt.
@@ -1115,7 +1148,7 @@ async function moveImages(fromSlug, idxs, toSlug, at) {
         continue;
       }
     }
-    moved.push({ f, entry, pages });
+    moved.push({ f, entry, pages, link });
   }
   if (!moved.length || !bySlug(fromSlug) || !bySlug(toSlug)) return;
   change(() => {
@@ -1127,7 +1160,10 @@ async function moveImages(fromSlug, idxs, toSlug, at) {
       dropPages(A, m.f);
     });
     B.images.splice(at == null ? (newFirst(B) ? 0 : B.images.length) : Math.min(at, B.images.length), 0, ...moved.map(m => m.entry));
-    moved.forEach(m => { if (m.pages) (B.pages ||= {})[m.entry] = m.pages; });
+    moved.forEach(m => {
+      if (m.pages) (B.pages ||= {})[m.entry] = m.pages;
+      if (m.link) (B.imageLinks ||= {})[m.entry] = m.link;
+    });
   });
   toast(`${moved.length === 1 ? "Verplaatst" : moved.length + " beelden verplaatst"} naar “${b.title}”`, false, true);
 }

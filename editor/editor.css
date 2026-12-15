@@ -190,6 +190,12 @@ body.on-index .nav { max-height: calc(100vh - 3 * var(--pad) - 96px); }
 .cell figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell .fname { margin-left: 8px; color: #b9b9b9; display: none; }
 .cell:hover .fname { display: inline; }
+/* link op een beeld: "+ link" verschijnt bij hover; met een link is het blauw (zoals op de site) */
+.cell-link { margin-left: 8px; padding: 0; border: 0; background: none; font: inherit; color: #b9b9b9; cursor: pointer; display: none; }
+.cell:hover .cell-link, .cell.has-link .cell-link { display: inline; }
+.cell-link:hover { color: #444; text-decoration: underline; }
+.cell.has-link .cell-link { color: var(--link); }
+.cell.has-link:hover .fname { display: none; }
 .cell-x {
   position: absolute;
   z-index: 3;

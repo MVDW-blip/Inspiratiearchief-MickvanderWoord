@@ -7,6 +7,7 @@
   --muted: #757575;
   --soft: #f2f2f2;
   --mid: #d9d9d9;
+  --link: #1f3dff;    /* blauw: een beeld met een link (bijv. naar het werk van de kunstenaar) */
   --pad: clamp(12px, 1.6vw, 32px);
   /* kleinste breedte van een beeldvak; het raster past zoveel kolommen in als er passen */
   --tile: clamp(130px, 12vw + 70px, 300px);
@@ -146,6 +147,12 @@ body[data-page="index"] { overflow: hidden; }
 /* link naar de pdf onder een voorvertoning */
 .pdf-link { margin-left: 8px; }
 .pdf-link:hover { color: #444; }
+
+/* beeld met een link ("imageLinks" in data.js): blauw omlijnd, de link staat eronder */
+.cell.has-link .cell-img > .floater { outline: 2px solid var(--link); outline-offset: 4px; }
+.cell.has-link figcaption { color: var(--link); }
+.img-link { margin-left: 8px; color: var(--link); }
+.img-link:hover { text-decoration: underline; }
 
 /* zwevend 3D-object (object.js) */
 .object3d {
