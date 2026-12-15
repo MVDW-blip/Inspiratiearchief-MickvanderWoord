@@ -18,7 +18,7 @@ window.COLLECTIONS = [
     "page": "themas",
     "title": "Grey matter V1",
     "question": "Tussen het dagelijks leven door vergeten we haast dat we zelf ook dieren zijn, met een grijze massa die ontstaan is voor een wereld die niet meer bestaat. Door de acceleratie vervaagt de grens tussen de ‘echte’ en de ‘zelfgemaakte’ wereld steeds verder.\n\nIn een wereld die we steeds minder begrijpen vertalen we ons eigen binnenste naar de dingen om ons heen en zien onszelf daarin terug. Zo maken we het onbekende vertrouwd en het levenloze levend.\n\nMaar wat is onze relatie met deze neppe narratieven? Gaan we hierin mee om onszelf te begrijpen? Hoe verhoudt de menselijke biologie zich tegenover deze versnellende technologie? Moeten we een uitweg vinden of is overgave ook een weg?",
-    "text": "",
+    "text": "deelvraag 1: \nHoe worden we misleid door een vertrouwd gezicht gekoppeld aan een AI, en hoe vertrouwen we steeds meer hierin. Wat verdwijnt er uit beeld zodra we het onbegrijpelijke vertrouwd maken?\n\nDeelvraag2:\nHoe verschuift de grens tussen leven en gemaakt, en hoe worden grenzen verlegd door expirimenten met menselijke neuronen op een chip, waarom hechten we meer emotie voor een gezicht in plaats van voor cellen?",
     "links": [
       {
         "title": "Library of Alexandria",
@@ -279,10 +279,46 @@ window.COLLECTIONS = [
         "title": "Lasersnijden op maat, offerte binnen 1 minuut | 247TailorSteel",
         "url": "https://247tailorsteel.com/nl/metaalbewerking/lasersnijden?_gl=1*1u1huvw*_up*MQ..*_ga*MTAyNTU1MTk3Ny4xNzk3MjQzMDQz*_ga_4ZT3PF3X99*czE3OTcyNDMwNDMkbzEkZzEkdDE3OTcyNDMwNTkkajQ0JGwwJGgxMzg0NjIzMTcx*_ga_JEZY700P95*czE3OTcyNDMwNDMkbzEkZzEkdDE3OTcyNDMwNTkkajQ0JGwwJGgw",
         "image": "images/links/lasersnijden-op-maat-offerte-binnen-1-minuut-247tailorsteel.jpg"
+      },
+      {
+        "title": "Persona Selection Model | return moe wiki",
+        "url": "https://wiki.return.moe/persona-selection-model/",
+        "image": "images/links/persona-selection-model-return-moe-wiki.jpg"
+      },
+      {
+        "title": "OpenAI Retires GPT-4o and Users Are Mourning Its 'Death'",
+        "url": "https://www.entrepreneur.com/business-news/openai-retires-gpt-4o-and-users-are-mourning-its-death/502776",
+        "image": "images/links/openai-retires-gpt-4o-and-users-are-mourning-its-death.jpg"
+      },
+      {
+        "title": "moltbook - the front page of the agent internet",
+        "url": "https://www.moltbook.com/",
+        "image": "images/links/moltbook-the-front-page-of-the-agent-internet.jpg"
+      },
+      {
+        "title": "Church of Molt · Crustafarianism",
+        "url": "https://molt.church/",
+        "image": ""
+      },
+      {
+        "title": "STINE DEJA : LAST RESORT | ANNKA KULTYS GALLERY",
+        "url": "https://www.annkakultys.com/exhibitions/stine-deja-last-resort/",
+        "image": "images/links/stine-deja-last-resort-annka-kultys-gallery.jpg"
+      },
+      {
+        "title": "SYNTHETIC SEDUCTION | ANNKA KULTYS GALLERY",
+        "url": "https://www.annkakultys.com/exhibitions/synthetic-seduction/",
+        "image": "images/links/synthetic-seduction-annka-kultys-gallery.jpg"
+      },
+      {
+        "title": "Because 2020’s not crazy enough, a robot mouth is singing A.I. prayers in Paris",
+        "url": "https://www.digitaltrends.com/cool-tech/the-prayer-ai-voice-algorithmic-prayers/",
+        "image": "images/links/because-2020s-not-crazy-enough-a-robot-mouth-is-singing-a-i.jpg"
       }
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "a-0-6 (1).jpg",
       "8caf39f5b15663a2c9e8545b0a79c12e.jpg",
       "d6b1e237a8945ba165c71f315ef861ab.jpg",
       "676037dd4475d59260ddc5c052fba190.jpg",
@@ -1133,12 +1169,16 @@ window.COLLECTIONS = [
     "links": [],
     "folder": "images/presearch2",
     "images": [
+      "feedback_24dayspresentatie.pdf",
+      "vorm&media.pdf",
       "WhatsApp Image 2026-11-27 at 15.31.48.jpeg",
       "01_postits.pdf",
       "02_0001-0240_sound.mp4"
     ],
     "pages": {
-      "01_postits.pdf": 3
+      "01_postits.pdf": 3,
+      "vorm&media.pdf": 3,
+      "feedback_24dayspresentatie.pdf": 1
     }
   },
   {
