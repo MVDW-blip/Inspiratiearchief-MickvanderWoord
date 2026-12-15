@@ -314,6 +314,16 @@ window.COLLECTIONS = [
         "title": "Because 2020’s not crazy enough, a robot mouth is singing A.I. prayers in Paris",
         "url": "https://www.digitaltrends.com/cool-tech/the-prayer-ai-voice-algorithmic-prayers/",
         "image": "images/links/because-2020s-not-crazy-enough-a-robot-mouth-is-singing-a-i.jpg"
+      },
+      {
+        "title": "The Singularity—Humans Merging With AI—Is Coming Within 19 Years. But It’s Already Starting Inside You Now.",
+        "url": "https://www.popularmechanics.com/science/a74070118/ai-singularity-human-merger-ray-kurzweil/",
+        "image": "images/links/the-singularityhumans-merging-with-aiis-coming-within-19-yea.jpg"
+      },
+      {
+        "title": "Technologische singulariteit - Wikipedia",
+        "url": "https://nl.wikipedia.org/wiki/Technologische_singulariteit",
+        "image": "images/links/technologische-singulariteit-wikipedia.jpg"
       }
     ],
     "folder": "images/greymatterv1",
