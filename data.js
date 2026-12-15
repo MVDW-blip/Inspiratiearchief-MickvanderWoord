@@ -334,6 +334,7 @@ window.COLLECTIONS = [
     "folder": "images/greymatterv1",
     "images": [
       "8d37da44114af95c167152ccc3d95515.jpg",
+      "Schermopname 2026-12-15 om 13.55.41.mp4",
       "a437addbddf42707bd149c80003b59eb.jpg",
       "a-0-6 (1).jpg",
       "8caf39f5b15663a2c9e8545b0a79c12e.jpg",
@@ -448,7 +449,6 @@ window.COLLECTIONS = [
       "steentijdtransparancy_artefact2.png",
       "steentijdtransparancy_bot.png",
       "091fe1a46b88d3fe3e95fbbe8ef0d0ab.gif",
-      "7b4e045a54dbb79054be61848c0cbd4b.gif",
       "db87c3a128e379c1d12e7125672f3719.gif",
       "f21a6c081671a070c0d8c65101631f94.gif",
       "fa635f0e8e929ec7b5d857f74246ab11.jpg",
