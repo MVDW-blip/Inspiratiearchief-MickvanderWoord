@@ -52,11 +52,6 @@ window.COLLECTIONS = [
         "image": "images/links/katja-novitskova.jpg"
       },
       {
-        "title": "Banner Depot 2000",
-        "url": "https://www.banner-depot-2000.net/explore",
-        "image": "images/links/banner-depot-2000.jpg"
-      },
-      {
         "title": "Irene Molina",
         "url": "https://irenemolina.xyz/",
         "image": "images/links/irene-molina.jpg"
@@ -152,16 +147,6 @@ window.COLLECTIONS = [
         "image": "images/links/never-say-goodbye.jpg"
       },
       {
-        "title": "Talk to AI Jesus for Prayer (PrayWithJesus.ai)",
-        "url": "https://praywithjesus.ai/",
-        "image": "images/links/praywithjesus.jpg"
-      },
-      {
-        "title": "Jesus AI",
-        "url": "https://www.thejesusai.com/",
-        "image": "images/links/jesus-ai.jpg"
-      },
-      {
         "title": "Robot Priest at Kyoto Temple Spreads Buddhist Teachings (Science Times)",
         "url": "https://www.sciencetimes.com/articles/45073/20230726/robot-priest-kyoto-temple-spreads-buddhist-teachings-ai-workers-demonstrate.html",
         "image": "images/links/robot-priest-kyoto.jpg"
@@ -187,11 +172,6 @@ window.COLLECTIONS = [
         "image": "images/links/chatwithgod.png"
       },
       {
-        "title": "Cortical Labs – CL1",
-        "url": "https://corticallabs.com/cl1.html",
-        "image": "images/links/cortical-labs-cl1.jpg"
-      },
-      {
         "title": "Whatsappen met Jezus via chatbot JesusPT (Computable)",
         "url": "https://www.computable.nl/2023/05/26/whatsappen-met-jezus-via-chatbot-jesuspt/",
         "image": "images/links/computable-jesuspt.jpg"
@@ -200,11 +180,6 @@ window.COLLECTIONS = [
         "title": "Anthony Levandowski closes his Church of AI (TechCrunch)",
         "url": "https://techcrunch.com/2021/02/18/anthony-levandowski-closes-his-church-of-ai/",
         "image": ""
-      },
-      {
-        "title": "Researchers simulate an entire fly brain on a laptop. Is a human brain next? (Berkeley News)",
-        "url": "https://news.berkeley.edu/2024/10/02/researchers-simulate-an-entire-fly-brain-on-a-laptop-is-a-human-brain-next/",
-        "image": "images/links/berkeley-fly-brain.jpg"
       },
       {
         "title": "Meta Ray-Ban Display-bril en Neural Band (Meta)",
@@ -325,11 +300,6 @@ window.COLLECTIONS = [
         "title": "Technologische singulariteit - Wikipedia",
         "url": "https://nl.wikipedia.org/wiki/Technologische_singulariteit",
         "image": "images/links/technologische-singulariteit-wikipedia.jpg"
-      },
-      {
-        "title": "Wang Officially Announces Muse Chrome Extension After It Reaches 200,000 Users | All Things Muse",
-        "url": "https://www.allthingsmuse.com/articles/muse-chrome-extension-official-announcement/",
-        "image": "images/links/wang-officially-announces-muse-chrome-extension-after-it-rea.jpg"
       }
     ],
     "folder": "images/greymatterv1",
@@ -474,7 +444,22 @@ window.COLLECTIONS = [
       "60312ca914e5e0b2de99bce2_Katja Novitskova Approximation (2jk40 chimera surface ligand, fruit fly).jpg": "https://www.katjanovi.net/serie/approximation",
       "60312f8a56323c3bac691bf6_Katja Novitskova approximation (trail camera vision, hyena).jpg": "https://www.katjanovi.net/serie/approximation",
       "60313625bbbc281759ff3dc6_Katja Novitskova Approximation (C elegans dendrite endings AWA, AWB, AWC, AFD).jpg": "https://www.katjanovi.net/serie/approximation",
-      "LAS-BESTIAS-SUAVE--PLA-200X150X10---IRENE-MOLINA--MAQUINAS-DESEANTES.jpg": "https://irenemolina.xyz/"
+      "LAS-BESTIAS-SUAVE--PLA-200X150X10---IRENE-MOLINA--MAQUINAS-DESEANTES.jpg": "https://irenemolina.xyz/",
+      "OIF-1054847514.jpg": "https://www.allthingsmuse.com/articles/muse-chrome-extension-official-announcement/",
+      "boekt-ai-agent-muse-straks-je-vliegtickets-over-tien-jaar-lachen-we-om-het-feit-dat-we-dit-gesprek-hebben-zegt-deze-ai-expert-856269296.jpg": "https://www.allthingsmuse.com/articles/muse-chrome-extension-official-announcement/",
+      "all_neurons_Flywire_MRC_LMB_UniversityofCambridge-crop-1536x878.jpg": "https://news.berkeley.edu/2024/10/02/researchers-simulate-an-entire-fly-brain-on-a-laptop-is-a-human-brain-next/",
+      "Schermopname 2026-12-15 om 13.55.41.mp4": "https://www.instagram.com/nikitadiakur/",
+      "Scherm_afbeelding 2026-11-25 om 17.43.59.png": "https://www.thejesusai.com/",
+      "schermopname-2026-11-25.mp4": "https://www.thejesusai.com/",
+      "Scherm_afbeelding 2026-11-26 om 10.29.46.png": "https://praywithjesus.ai/",
+      "015.jpg": "https://corticallabs.com/cl1.html",
+      "047.jpg": "https://corticallabs.com/cl1.html",
+      "091fe1a46b88d3fe3e95fbbe8ef0d0ab.gif": "https://www.banner-depot-2000.net/explore",
+      "db87c3a128e379c1d12e7125672f3719.gif": "https://www.banner-depot-2000.net/explore",
+      "f21a6c081671a070c0d8c65101631f94.gif": "https://www.banner-depot-2000.net/explore",
+      "20_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html",
+      "28_tom_putman_lantern.jpg": "https://tomputman.nl/index.html",
+      "21_tomputman_thisartfair2022.jpg": "https://tomputman.nl/index.html"
     }
   },
   {
