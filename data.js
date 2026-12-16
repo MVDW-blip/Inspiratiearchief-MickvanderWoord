@@ -244,6 +244,8 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg",
+      "rectangle_large_type_2_74cbf2d003036166ca02d68feb2260df-2581231915.jpg",
       "0829d3a1d4ddd48990c23066e9816fcef5d65219-4124x2749.jpg",
       "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg",
       "Scherm_afbeelding 2026-12-15 om 17.30.46.jpg",
@@ -440,7 +442,9 @@ window.COLLECTIONS = [
       "SD_SecretPower_InstallationView_MarcianaLibrary_PhotoJensZiehe_024.jpg": "https://simondenny.net/",
       "sd-24_xxx2.jpg": "https://simondenny.net/",
       "Jordan_Wolfson_David_Zwirner_1.jpg": "https://design-milk.com/eye-contact-jordan-wolfsons-high-tech-sculpture/",
-      "large_3f371c81b1d07205a49d5616781c1746.jpg": "https://iancheng.com/BOB"
+      "large_3f371c81b1d07205a49d5616781c1746.jpg": "https://iancheng.com/BOB",
+      "rectangle_large_type_2_74cbf2d003036166ca02d68feb2260df-2581231915.jpg": "https://note.com/google_gemini/n/n4bc7c828daff?hl=en",
+      "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg": "https://openai.com/nl-NL/index/introducing-dots/"
     }
   },
   {
