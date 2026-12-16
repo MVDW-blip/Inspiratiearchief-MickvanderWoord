@@ -47,16 +47,6 @@ window.COLLECTIONS = [
         "image": "images/links/peim-van-der-sloot.jpg"
       },
       {
-        "title": "Katja Novitskova",
-        "url": "https://www.katjanovi.net/",
-        "image": "images/links/katja-novitskova.jpg"
-      },
-      {
-        "title": "Irene Molina",
-        "url": "https://irenemolina.xyz/",
-        "image": "images/links/irene-molina.jpg"
-      },
-      {
         "title": "Olafur Eliasson – The light setup (2005)",
         "url": "https://olafureliasson.net/artwork/the-light-setup-2005/",
         "image": "images/links/olafur-eliasson-light-setup.jpg"
@@ -72,19 +62,9 @@ window.COLLECTIONS = [
         "image": "images/links/mcdonalds-2002.jpg"
       },
       {
-        "title": "Europeana – Share3D",
-        "url": "https://www.europeana.eu/nl/item/181/share3d_1188",
-        "image": "images/links/europeana-3d.jpg"
-      },
-      {
         "title": "Éamonn Freel",
         "url": "https://eamonnfreel.com/",
         "image": "images/links/eamonn-freel.jpg"
-      },
-      {
-        "title": "Erik Kessels – 24HRS in Photos",
-        "url": "https://www.erikkessels.com/24hrs-in-photos",
-        "image": "images/links/erik-kessels-24hrs.jpg"
       },
       {
         "title": "Supernormal stimulus",
@@ -95,11 +75,6 @@ window.COLLECTIONS = [
         "title": "Geokash",
         "url": "https://geokash.com/",
         "image": "images/links/geokash.jpg"
-      },
-      {
-        "title": "Tomoko Wada – Link Lion",
-        "url": "https://www.tomokowada.com/link-lion",
-        "image": "images/links/tomoko-wada-link-lion.jpg"
       },
       {
         "title": "Daily Mail – Is there a ‘God spot’ in the brain?",
@@ -120,11 +95,6 @@ window.COLLECTIONS = [
         "title": "Silvia Dal Dosso – The Deep Mellow Valley",
         "url": "https://networkcultures.org/longform/2024/01/11/the-deep-mellow-valley/",
         "image": "images/links/deep-mellow-valley.jpg"
-      },
-      {
-        "title": "Anicka Yi – Hyundai Commission (Tate Modern)",
-        "url": "https://artlab.hyundai.com/project/hyundai-commission-anicka-yi",
-        "image": "images/links/anicka-yi-hyundai.jpg"
       },
       {
         "title": "Jordan Wolfson – Eye Contact (Design Milk)",
@@ -304,13 +274,13 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "0829d3a1d4ddd48990c23066e9816fcef5d65219-4124x2749.jpg",
       "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg",
       "Scherm_afbeelding 2026-12-15 om 17.30.46.jpg",
       "download (1).jpeg",
       "download.jpeg",
       "image.avif",
       "image.jpeg",
-      "8d37da44114af95c167152ccc3d95515.jpg",
       "Schermopname 2026-12-15 om 13.55.41.mp4",
       "a437addbddf42707bd149c80003b59eb.jpg",
       "a-0-6 (1).jpg",
@@ -363,6 +333,8 @@ window.COLLECTIONS = [
       "nonlinear-condition.00_01_57_19.Imagen-fija024-1536x864.png",
       "osso.jpg",
       "download (1).png",
+      "the-light-setup_2688-3.jpg",
+      "the-light-setup_2689-3.jpg",
       "941f8557ab5bcdaa5ae328a0de4ebd47.jpg",
       "70297003a4ee3610784dc22cf4e54dd6.jpg",
       "19769397958309a1c3cd8eb5778509e2.jpg",
@@ -371,6 +343,7 @@ window.COLLECTIONS = [
       "571afc874d69831661d0d10f9f93d8ea.jpg",
       "17e626680690073aa14e66b0d955b426.jpg",
       "download.png",
+      "5c0d9b_b54e5ac54eef43d585e22848707ff97d~mv2.avif",
       "0b9e945a48066a02958c541b1ffcce54.jpg",
       "300d29c33eec6cea88ae7de87fa93e17.jpg",
       "c0bef35ed58c1ffa52684ee6e098c42e.jpg",
@@ -388,6 +361,9 @@ window.COLLECTIONS = [
       "393297445_262012286335926_8442102827684750700_n.jpg",
       "d27c6976dc1910435b8df874ce55aaed.jpg",
       "bb9d4f0b4c53f1d7a112ca9ea6325092.jpg",
+      "24hrs+of+photos_Festival+d'image_1.jpg",
+      "24hrs+of+photos_Festival+d'image_2.jpg",
+      "priest+arles.jpg",
       "d35fab5ba323bc26b52fa188196849af.jpg",
       "Scherm_afbeelding 2026-11-05 om 14.36.05.jpg",
       "IMG_1235.jpg",
@@ -476,7 +452,17 @@ window.COLLECTIONS = [
       "393297445_262012286335926_8442102827684750700_n.jpg": "https://eamonnfreel.com/",
       "69b01409c0d9fd5ecd2adb71_SHF_eb00258266-edit-web.jpg": "https://www.katjanovi.net/",
       "Scherm_afbeelding 2026-12-15 om 17.30.46.jpg": "https://www.anickayistudio.biz/artworks/violence-boiling-over",
-      "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg": "https://geumhyungjeong.com/"
+      "20_FMAV_Geumhyung_Jeong_installation view_ph©RolandoPaoloGuerzoni.jpg": "https://geumhyungjeong.com/",
+      "0829d3a1d4ddd48990c23066e9816fcef5d65219-4124x2749.jpg": "https://artlab.hyundai.com/project/hyundai-commission-anicka-yi",
+      "5c0d9b_b54e5ac54eef43d585e22848707ff97d~mv2.avif": "https://www.tomokowada.com/works",
+      "the-light-setup_2688-3.jpg": "https://olafureliasson.net/artwork/the-light-setup-2005/",
+      "the-light-setup_2689-3.jpg": "https://olafureliasson.net/artwork/the-light-setup-2005/",
+      "steentijdtransparancy.png": "https://www.europeana.eu/nl/item/181/share3d_1188",
+      "steentijdtransparancy_artefact2.png": "https://www.europeana.eu/nl/item/181/share3d_1188",
+      "steentijdtransparancy_bot.png": "https://www.europeana.eu/nl/item/181/share3d_1188",
+      "24hrs+of+photos_Festival+d'image_1.jpg": "https://www.erikkessels.com/24hrs-in-photos",
+      "24hrs+of+photos_Festival+d'image_2.jpg": "https://www.erikkessels.com/24hrs-in-photos",
+      "priest+arles.jpg": "https://www.erikkessels.com/24hrs-in-photos"
     }
   },
   {
