@@ -5,6 +5,7 @@
 
 // glass: true maakt een object van glas in plaats van metaal.
 // sway: true laat het wiegen in plaats van ronddraaien (voor iets dat je moet kunnen lezen).
+// face: true maakt het gezichtje (geen model nodig, zie makeFace): het kijkt naar je muis, knippert en lacht als je erover gaat.
 
 // Gewoon script (geen module), zodat het ook werkt als je index.html direct vanuit de map opent.
 (async () => {
@@ -110,10 +111,117 @@ function studioScene() {
   return sc;
 }
 
+/* ---------- Het gezichtje: een kleine grijze massa ---------- */
+// Een zachte bol met hersenplooien; het gezicht zelf is glad. Alles wordt hier gemaakt, er hoort geen bestand bij.
+function makeFace() {
+  const head = new THREE.Group();
+  const skin = new THREE.Color(0xa39ca0), fold = new THREE.Color(0x4d444b), blush = new THREE.Color(0xe8828f);
+  const smooth = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+
+  // plooien: een paar golven door elkaar heen, zodat er kronkels ontstaan
+  const wave = (x, y, z) => {
+    const a = x + 0.34 * Math.sin(3.1 * y + 1.3) + 0.22 * Math.sin(4.3 * z);
+    const b = y + 0.34 * Math.sin(2.7 * z + 0.4) + 0.22 * Math.sin(3.9 * x + 2);
+    const c = z + 0.34 * Math.sin(3.3 * x + 2.1) + 0.22 * Math.sin(4.1 * y + 1);
+    return Math.sin(5.2 * a) * Math.cos(4.6 * b) + Math.sin(4.9 * b) * Math.cos(5.1 * c) + Math.sin(4.7 * c) * Math.cos(4.9 * a);
+  };
+  const geo = new THREE.SphereGeometry(1, 320, 220);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), v = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    // het gladde gezicht: een ovaal, laag op de bol (groot voorhoofd, dat maakt het lief)
+    const d = Math.hypot(v.x / 0.8, (v.y + 0.3) / 0.56);
+    const face = v.z > 0 ? 1 - smooth(0.8, 1.12, d) : 0;
+    const split = Math.exp(-Math.pow(v.x / 0.06, 2)) * smooth(0.15, 0.5, v.y - v.z * 0.1); // naad tussen de twee helften
+    const ridge = 1 - Math.exp(-Math.pow(wave(Math.abs(v.x) * 1.25, v.y * 1.25, v.z * 1.25) / 0.42, 2)); // 0 = in de groef; links en rechts gespiegeld
+    const deep = Math.max((1 - ridge) * 0.85, split) * (1 - face);
+    const r = 1 + 0.05 * (1 - face) - 0.115 * deep;
+    pos.setXYZ(i, v.x * r * 1.1, v.y * r * 0.94, v.z * r * (face ? 1 - 0.03 * face : 1));
+    const cheek = Math.max(Math.exp(-(Math.pow((v.x - 0.56) / 0.13, 2) + Math.pow((v.y + 0.42) / 0.085, 2))),
+                           Math.exp(-(Math.pow((v.x + 0.56) / 0.13, 2) + Math.pow((v.y + 0.42) / 0.085, 2)))) * (v.z > 0 ? 1 : 0);
+    c.copy(skin).lerp(fold, deep * 0.85).lerp(blush, cheek * 0.85);
+    c.toArray(col, i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  head.add(new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4,
+    sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffd9de), envMapIntensity: 0.6
+  })));
+
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x17131a, roughness: 0.08, clearcoat: 1, envMapIntensity: 0.9 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const ball = new THREE.SphereGeometry(1, 32, 24);
+  const eyes = [-1, 1].map(side => {
+    const eye = new THREE.Group();
+    eye.position.set(side * 0.36, -0.2, 0.88);
+    eye.rotation.y = side * 0.34;
+    const ink = new THREE.Mesh(ball, black);
+    ink.scale.set(0.135, 0.16, 0.07);
+    const big = new THREE.Mesh(ball, white), small = new THREE.Mesh(ball, white);
+    big.scale.set(0.045, 0.052, 0.015);
+    small.scale.set(0.02, 0.023, 0.012);
+    eye.add(ink, big, small);
+    head.add(eye);
+    return { eye, big, small };
+  });
+
+  // mond: een dun lachje, en een open mond voor als je erover gaat
+  const arc = [];
+  for (let k = 0; k <= 16; k++) {
+    const t = (k / 16) * 2 - 1;
+    arc.push(new THREE.Vector3(t * 0.11, -0.405 + 0.055 * t * t, 0.955 - 0.02 * t * t));
+  }
+  const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 32, 0.014, 10), black);
+  const lips = new THREE.Shape();
+  lips.moveTo(-0.13, 0);
+  lips.quadraticCurveTo(0, -0.03, 0.13, 0);
+  lips.bezierCurveTo(0.12, -0.17, -0.12, -0.17, -0.13, 0);
+  const open = new THREE.Group();
+  open.add(new THREE.Mesh(new THREE.ShapeGeometry(lips, 24), new THREE.MeshBasicMaterial({ color: 0x3a1620 })));
+  const tongue = new THREE.Mesh(new THREE.CircleGeometry(0.055, 24), new THREE.MeshBasicMaterial({ color: 0xe77c8a }));
+  tongue.position.set(0, -0.098, 0.004);
+  tongue.scale.set(1.05, 0.5, 1);
+  open.add(tongue);
+  open.position.set(0, -0.365, 1.0);
+  open.rotation.x = 0.2;
+  open.visible = false;
+  head.add(line, open);
+  head.scale.setScalar(0.72);
+  head.position.y = 0.1; // ruimte voor de link eronder
+
+  let lookX = 0, lookY = 0, joy = 0, blink = 0, next = performance.now() + 1500;
+  const update = (f, now, dt) => {
+    // naar de muis kijken
+    const dx = (pointer.x - (f.x + SIZE / 2)) / 420, dy = (pointer.y - (f.y + SIZE / 2)) / 420;
+    const len = Math.max(1, Math.hypot(dx, dy)), k = 1 - Math.pow(0.9, dt);
+    lookX += (dx / len - lookX) * k;
+    lookY += (dy / len - lookY) * k;
+    joy += ((f.hover ? 1 : 0) - joy) * (1 - Math.pow(0.82, dt));
+    f.pivot.rotation.set(lookY * 0.42, lookX * 0.6, Math.sin(now / 900) * 0.05 + joy * Math.sin(now / 110) * 0.06);
+    f.pivot.position.y = Math.sin(now / 700) * 0.02 + joy * Math.abs(Math.sin(now / 170)) * 0.06;
+    // knipperen
+    if (now > next) { blink = 1; next = now + 1800 + Math.random() * 3200; }
+    blink = Math.max(0, blink - 0.11 * dt);
+    const lid = 1 - Math.sin(Math.min(blink, 1) * Math.PI) * 0.93;
+    eyes.forEach(({ eye, big, small }) => {
+      eye.scale.set(1 + joy * 0.08, lid * (1 + joy * 0.08), 1);
+      big.position.set(-0.035 + lookX * 0.035, 0.062 - lookY * 0.035, 0.062);
+      small.position.set(0.045 + lookX * 0.025, -0.055 - lookY * 0.025, 0.06);
+    });
+    open.visible = joy > 0.35;
+    line.visible = !open.visible;
+    open.scale.setScalar(0.6 + joy * 0.4);
+  };
+  return { head, update };
+}
+const pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+addEventListener("pointermove", e => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
+
 function makeFloater(o, i) {
   /* ---------- Element ---------- */
   const box = document.createElement("a");
-  box.className = "object3d";
+  box.className = "object3d" + (o.face ? " object3d-face" : "");
   box.href = o.link;
   box.setAttribute("aria-label", o.label);
   box.style.width = box.style.height = SIZE + "px";
@@ -201,13 +309,18 @@ function makeFloater(o, i) {
       depthWrite: false
     });
   }
-  loadModel(o, metal, inner).then(m => {
+  const face = o.face ? makeFace() : null;
+  if (face) {
+    renderer.toneMappingExposure = 1;
+    pivot.add(face.head);
+    box.classList.add("ready");
+  } else loadModel(o, metal, inner).then(m => {
     pivot.add(m);
     box.classList.add("ready");
   }).catch(err => console.warn("3D-object niet geladen:", o.model, err));
 
   const f = {
-    box, renderer, scene, camera, pivot, hover: false, sway: !!o.sway, swayT: 0,
+    box, renderer, scene, camera, pivot, face, hover: false, sway: !!o.sway, swayT: 0,
     x: innerWidth * o.start[0], y: innerHeight * o.start[1],
     vx: i % 2 ? -SPEED : SPEED, vy: -SPEED * 0.7,
   };
@@ -299,7 +412,8 @@ function frame() {
     f.box.style.transform = `translate(${f.x}px, ${f.y}px)`;
     // draaien: rustig, sneller als je erover beweegt
     const spin = (f.hover ? 0.035 : 0.008) * dt;
-    if (f.sway) { // wiegen: je ziet altijd de voorkant
+    if (f.face) f.face.update(f, now, dt); // het gezichtje draait niet rond, het kijkt naar je muis
+    else if (f.sway) { // wiegen: je ziet altijd de voorkant
       f.swayT += spin;
       f.pivot.rotation.set(Math.sin(f.swayT * 1.3) * 0.28, Math.sin(f.swayT * 2) * 0.75, Math.sin(f.swayT * 0.9) * 0.12);
     } else {

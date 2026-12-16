@@ -180,6 +180,9 @@ body[data-page="index"] { overflow: hidden; }
   transition: opacity 0.2s ease;
 }
 .object3d:hover .object3d-label { opacity: 1; }
+/* het gezichtje: de link eronder is altijd te zien */
+.object3d-face .object3d-label { opacity: 1; bottom: 10px; }
+.object3d-face:hover .object3d-label { color: #444; }
 
 @media (prefers-reduced-motion: reduce) {
   .pop-frame.popped { animation: none; }
@@ -336,6 +339,44 @@ body.across-tiny .gallery:not(.link-gallery) .cell figcaption { display: none; }
 .link-title { font-size: 11px; letter-spacing: 0.04em; }
 .link-url { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
 .link-block:hover .link-title { color: #444; }
+
+/* ---------- Karakters: uitleg onder de beelden ---------- */
+.cell figcaption a:hover, .char-src a:hover, .char-src button:hover { color: #444; }
+.char-section { padding-top: calc(var(--gap-y) * 1.5); }
+.char-section h3 {
+  margin: 0;
+  font-weight: 700;
+  font-size: clamp(14px, 0.3vw + 12px, 17px);
+  line-height: 1.35;
+}
+.char-intro { margin: 6px 0 0; max-width: 560px; font-weight: 300; line-height: 1.4; }
+.char-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: clamp(24px, 2.4vw, 40px) var(--gap-x);
+  padding-top: clamp(20px, 2vw, 32px);
+}
+.char, .char-note { max-width: 420px; }
+.char { scroll-margin-top: 64px; }
+.char p, .char-note { margin: 0; font-weight: 300; line-height: 1.4; }
+.char-note b { font-weight: 700; }
+.char h4 { margin: 0; font-size: 13px; font-weight: 700; }
+.char h4 span { font-weight: 300; font-variant-numeric: tabular-nums; }
+.char .char-by { margin-bottom: 6px; font-size: 11px; letter-spacing: 0.04em; }
+.char .char-src {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding-top: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+.char-src button { letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.char:target h4, .char:target h4 span { color: #444; }
+.lb-cap b { font-weight: 700; }
+.lb-cap a { margin-left: 8px; }
+.lb-cap a:hover { color: #444; }
 
 /* ---------- Glue, Replace en Fly: de beelden komen los van het raster ---------- */
 .link-preview.floating {

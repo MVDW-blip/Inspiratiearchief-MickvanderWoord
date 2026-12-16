@@ -29,6 +29,20 @@ const imgLinkTag = (c, f) => {
   return u ? ` <a class="img-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(domain(u))}</a>` : "";
 };
 
+/* ---------- Karakters ---------- */
+// Bij "sections" staat per karakter de uitleg met zijn beelden (zie data.js). Hier krijgt elk karakter zijn nummer
+// en onthouden we welk beeld bij wie hoort.
+const charOf = new Map(); // beeld → { k: karakter, b: beeld met credit en url }
+all.filter(c => c.sections).forEach(c => {
+  let nr = 0;
+  c.sections.forEach(s => s.characters.forEach(k => {
+    k.nr = ++nr;
+    (k.images || []).forEach(b => charOf.set(c.folder + "/" + b.file, { k, b }));
+  }));
+});
+const charHit = (c, f) => charOf.get(c.folder + "/" + f);
+const out = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>`;
+
 /* ---------- Eigen bewerkingen (opgeslagen in deze browser) ---------- */
 const EDIT_KEY = "inspiratiearchief-edits";
 // De Edit-knop is van de site gehaald: oude bewerkingen uit de browser worden niet meer toegepast,
@@ -136,20 +150,22 @@ function makeImageBlock(c, f, i, items) {
   const cell = document.createElement("figure");
   cell.className = imageLink(c, f) ? "cell has-link" : "cell";
   cell.dataset.order = i; // de oorspronkelijke plek, voor Reset
+  // op de karakterpagina staat de naam onder het beeld; een klik erop gaat naar de uitleg
+  const hit = current === "karakters" && charHit(c, f);
   cell.innerHTML = `
     <div class="cell-img">${isHtml(f)
       ? `<iframe class="floater" src="${src(c, f)}${c.page === "code" ? "#tegel" : ""}" title="${esc(c.title)} – ${pad(i + 1, 3)}" loading="lazy" scrolling="no"></iframe>`
       : isVideo(f)
       ? `<video class="floater" src="${src(c, f)}" muted loop playsinline preload="none" draggable="false"></video>`
       : `<img class="floater" src="${view(c, f)}" alt="" loading="lazy" draggable="false">`}</div>
-    <figcaption>${c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}${imgLinkTag(c, f)}</figcaption>`;
+    <figcaption>${hit ? `<a href="#karakter-${hit.k.nr}">${pad(hit.k.nr)} ${esc(hit.k.name)}</a>` : c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}${imgLinkTag(c, f)}</figcaption>`;
   // een html-tegel laat de klik door (pointer-events: none), dus die vangen we op het vak eromheen
   const target = isHtml(f) ? cell.querySelector(".cell-img") : cell.querySelector(".floater");
   target.addEventListener("click", () => openLightbox(items, i));
   // ook met het toetsenbord: Tab om erheen te gaan, Enter om te openen
   target.tabIndex = 0;
   target.setAttribute("role", "button");
-  target.setAttribute("aria-label", `${c.title} ${isHtml(f) && c.page === "code" ? testName(f) : pad(i + 1, 3)} – open groot`);
+  target.setAttribute("aria-label", hit ? `${hit.k.name} – open groot` : `${c.title} ${isHtml(f) && c.page === "code" ? testName(f) : pad(i + 1, 3)} – open groot`);
   target.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(items, i); } });
   if (isVideo(f)) whenVisible.observe(target);
   // een html-tegel voelt de muis niet zelf: geef door waar hij is
@@ -197,6 +213,47 @@ function makeLinkBlock(c, link, i) {
     if (document.body.classList.contains("editing")) e.preventDefault();
   });
   return a;
+}
+
+/* ---------- Uitleg bij de karakters, onder de beelden ---------- */
+function makeCharacters(c, items) {
+  const info = document.createElement("div");
+  info.className = "chars";
+  if (c.notes) {
+    info.insertAdjacentHTML("beforeend", `
+      <section class="char-section">
+        <h3>${esc(c.notes.title)}</h3>
+        <div class="char-grid">${c.notes.items.map(([b, t]) => `<p class="char-note"><b>${esc(b)}</b> ${esc(t)}</p>`).join("")}</div>
+      </section>`);
+  }
+  c.sections.forEach(s => {
+    const sec = document.createElement("section");
+    sec.className = "char-section";
+    sec.innerHTML = `<h3>${esc(s.title)}</h3><p class="char-intro">${esc(s.text)}</p><div class="char-grid"></div>`;
+    const grid = sec.querySelector(".char-grid");
+    s.characters.forEach(k => {
+      const el = document.createElement("article");
+      el.className = "char";
+      el.id = "karakter-" + k.nr;
+      el.innerHTML = `
+        <h4><span>${pad(k.nr)}</span> ${esc(k.name)}</h4>
+        <p class="char-by">${esc(k.by)}</p>
+        <p>${esc(k.text)}</p>
+        <p class="char-src">${(k.sources || []).map(([label, url]) => out(url, label)).join("")}</p>`;
+      // is er beeld? dan opent "beeld" het groot
+      const at = items.findIndex(it => (k.images || []).some(b => b.file === it.f));
+      if (at >= 0) {
+        const b = document.createElement("button");
+        b.textContent = "beeld";
+        b.setAttribute("aria-label", "beeld van " + k.name);
+        b.onclick = () => openLightbox(items, at);
+        el.querySelector(".char-src").prepend(b);
+      }
+      grid.appendChild(el);
+    });
+    info.appendChild(sec);
+  });
+  return info;
 }
 
 /* ---------- Index: één vierkant, beelden die na elkaar opploppen ---------- */
@@ -542,6 +599,7 @@ function buildArchief() {
       });
       sec.appendChild(eg);
     }
+    if (c.sections) sec.appendChild(makeCharacters(c, items));
     // websites onderaan het thema, in een eigen rij
     if (links.length) {
       const linkGrid = document.createElement("div");
@@ -983,7 +1041,10 @@ function showLightbox() {
   lbImg.classList.toggle("lb-pdf", pages > 1);
   // volgende pagina alvast laden
   if (pages && lbP < pages) new Image().src = pageSrc(it.c, it.f, lbP + 1);
-  lbCap.innerHTML = esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f) + imgLinkTag(it.c, it.f)
+  const hit = charHit(it.c, it.f);
+  lbCap.innerHTML = hit
+    ? `<b>${esc(hit.k.name)}</b> ${esc(hit.k.by)}<br>beeld: ${esc(hit.b.credit)} ${out(hit.b.url, "origineel")}`
+    : esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f) + imgLinkTag(it.c, it.f)
     + (html ? ` <a class="pdf-link" href="${src(it.c, it.f)}" target="_blank" rel="noopener">open los ↗</a>` : "");
   // de buren alvast laden, zodat bladeren meteen gaat
   [1, -1].forEach(d => {
@@ -1041,7 +1102,7 @@ const HEAT_R = 36;        // px: straal van een warme vlek
 const HEAT_SCALE = 0.5;   // tekenresolutie; wazig is juist goed
 const heatPage = location.pathname.split("/").pop() || "index.html";
 const heatNames = { "index.html": "index", "themas.html": "thema's", "connectors.html": "overige connecties",
-  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden", "code.html": "code tests",
+  "24days.html": "24 days challenge", "presearch.html": "presearch", "alles.html": "alle beelden", "code.html": "code tests", "karakters.html": "karakters",
   "notities.html": "notities" };
 
 let heatStore = {};
@@ -1208,6 +1269,8 @@ if (current === "index") {
 if (current && !["index", "alles", "notities"].includes(current)) {
   buildArchief();
   buildChrome();
+  // de blokken worden pas hier gemaakt: een link als karakters.html#karakter-12 alsnog opzoeken
+  if (current === "karakters" && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 if (current === "alles") {
   buildAlles();

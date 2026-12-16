@@ -17,6 +17,8 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
 - `alles.html` — alle beelden van de hele site op één pagina.
 - `code.html` — code tests: honderddertien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
+- `karakters.html` — de karakters achter AI: bovenaan alle beelden, daaronder per karakter de uitleg met bronnen, en
+  onderaan een leeslijst (ingang: het gezichtje op de index, dat naar je muis kijkt). De naam onder een beeld springt naar de uitleg.
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
 - `presearch.html` — presearch 2 en daaronder presearch 1, op datum genummerd. Pdf's en .ai-bestanden
@@ -120,7 +122,10 @@ Pas titel, vraag en tekst van het thema aan in `data.js` en push de wijziging.
 2. Een link: voeg `{ "title": "...", "url": "...", "image": "images/links/....jpg" }`
    toe aan `links`. Het voorbeeldplaatje mag je weglaten.
 3. Video: gebruik `.mp4` (H.264). Pdf: zet elke pagina als beeld in `pages/` (zie data.js).
-4. Push de wijziging met GitHub Desktop — binnen een paar minuten staat hij live.
+4. Een karakter: kopieer in `data.js` bij `"slug": "karakters"` een karakter (`name`, `by`, `text`, `images`, `sources`).
+   Het beeld zet je in `images/karakters/` en ook in de lijst `images`; de nummers maakt de site zelf. De teksten van de
+   karakters pas je in `data.js` aan, niet in de Archief Editor.
+5. Push de wijziging met GitHub Desktop — binnen een paar minuten staat hij live.
 
 ## Zonder GitHub, lokaal testen
 

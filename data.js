@@ -2,13 +2,15 @@
 // - title / question / text / links[].title kun je hier aanpassen, of op de site via de knop "Edit"
 //   (daarna "Save" en vervang dit bestand door de download).
 // - Nieuwe afbeelding? Zet hem in de map ("folder") en voeg de bestandsnaam toe aan "images".
-// - page: op welke pagina het staat ("themas", "connectors", "24days" of "presearch").
+// - page: op welke pagina het staat ("themas", "connectors", "24days", "presearch", "karakters" …).
 // - Pdf? Zet elke pagina als beeld in de map "pages" (naam-1.jpg, naam-2.jpg, ...) en het aantal bij "pages".
 // - Nieuwe link? Voeg { title, url, image } toe aan "links" (image mag leeg blijven).
 //   Een bestand om te downloaden (bijv. een script)? Zet het in de map en voeg { title, url: "images/...", image: "", download: true } toe.
 // - Eigen html (een test-out)? Voeg { title, url } toe aan "embeds": hij draait dan in de pagina, tussen beelden en links.
 //   Onder de test-out staat alleen "open ↗"; de title is niet zichtbaar (alleen voor schermlezers).
 // - Link op een beeld (bijv. naar het werk van de kunstenaar)? Zet { "bestandsnaam": "https://…" } bij "imageLinks": het beeld wordt blauw.
+// - Karakters (pagina "karakters"): per karakter { name, by, text, images, sources } onder "sections"; de nummers maakt de site zelf.
+//   Een beeld staat op twee plekken: bij het karakter (file, credit, url naar het origineel) en in "images" (het raster).
 // - In "text" en "question" maakt \n een nieuwe regel.
 // - Een .html-bestand in "images" (bijv. iets in code) draait als vierkant tegeltje in het raster; een klik opent hem groot.
 // - 24 days: nieuwe dagen (vanaf dag 15) komen tussen "24days-2" (de nieuwe vraag) en "24days" (dag 1 t/m 14), nieuwste bovenaan.
@@ -1239,6 +1241,1927 @@ window.COLLECTIONS = [
       "27_tienstappen_mick.pdf": 1,
       "28_mewethey_MickvanderWoord.pdf": 1
     }
+  },
+  {
+    "slug": "karakters",
+    "page": "karakters",
+    "title": "De karakters achter AI",
+    "question": "",
+    "text": "89 mascottes, companions, robots en monsters die kunstmatige intelligentie een gezicht geven, van 1770 tot december 2026. Klik op een beeld voor de maker en het origineel, of op de naam eronder voor de uitleg.",
+    "links": [
+      {
+        "title": "Big tech is weaponising cuteness (Dazed)",
+        "url": "https://www.dazeddigital.com/life-culture/article/71256/1/meta-jolly-openai-jolly-big-tech-is-weaponising-cuteness",
+        "image": "images/karakters/jolly-muse-closeup.jpg"
+      },
+      {
+        "title": "From killbots to cuddly little guys (Business Insider)",
+        "url": "https://tech.yahoo.com/ai/meta-ai/articles/killbots-cuddly-little-guys-why-084301928.html",
+        "image": "images/karakters/openai-dots-group.jpg"
+      },
+      {
+        "title": "The psychology behind AI’s cuteness cult (The Drum)",
+        "url": "https://www.thedrum.com/opinion/sian-conway-wood-the-psychology-behind-ai-s-cuteness-offensive",
+        "image": "images/karakters/clawd-claude-code.png"
+      },
+      {
+        "title": "AI’s cute mascots want your data (Jasmin Aziz)",
+        "url": "https://jasminaziz.substack.com/p/ais-cute-mascots-want-your-data",
+        "image": "images/karakters/muse-charm.jpg"
+      },
+      {
+        "title": "Adorable interactions: onderzoek naar schattige spraakassistenten (Frontiers in Communication)",
+        "url": "https://www.frontiersin.org/journals/communication/articles/10.3389/fcomm.2024.1380775/epub",
+        "image": ""
+      },
+      {
+        "title": "Applied Cuteness Research – Angela Fan (scriptie, UC Santa Cruz)",
+        "url": "https://escholarship.org/uc/item/2pq071g3",
+        "image": ""
+      },
+      {
+        "title": "Are fluffy AI avatars the new Corporate Memphis? (Marcel’s lab)",
+        "url": "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate",
+        "image": "images/karakters/flufs.jpg"
+      },
+      {
+        "title": "What if the interface is a character? (Marcel’s lab)",
+        "url": "https://labmarcel.substack.com/p/what-if-the-interface-is-a-character",
+        "image": "images/karakters/openai-dot-todd.jpg"
+      },
+      {
+        "title": "Why AI pivoted to cute (Open Source CEO)",
+        "url": "https://www.opensourceceo.com/p/ai-cute-mascots",
+        "image": "images/karakters/grok-bot-characters.jpg"
+      },
+      {
+        "title": "How Chinese AI found its persona (Recode China AI)",
+        "url": "https://www.recodechinaai.com/p/chinese-ai-has-a-persona",
+        "image": "images/karakters/doubao.jpg"
+      },
+      {
+        "title": "Characters & mascots – beeldverzameling (Memorables)",
+        "url": "https://memorabl.es/inspiration/character-mascot-design",
+        "image": "images/karakters/devin-bots.jpg"
+      },
+      {
+        "title": "ELIZA-effect – Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/ELIZA_effect",
+        "image": "images/karakters/eliza.jpg"
+      },
+      {
+        "title": "Kindchenschema, Konrad Lorenz – Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Cuteness",
+        "image": ""
+      },
+      {
+        "title": "Uncanny valley, Masahiro Mori – Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Uncanny_valley",
+        "image": "images/karakters/uncanny-valley-graph.jpg"
+      },
+      {
+        "title": "Animisme – Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Animism",
+        "image": ""
+      },
+      {
+        "title": "Humanizing Machines: menselijke trekken in taalmodellen (arXiv)",
+        "url": "https://arxiv.org/html/2508.17573v2",
+        "image": ""
+      },
+      {
+        "title": "Shoggoth with Smiley Face – Goujon & Ricci (Hybrid)",
+        "url": "https://journals.openedition.org/hybrid/4880",
+        "image": "images/karakters/shoggoth-mask-anthrupad.jpg"
+      }
+    ],
+    "folder": "images/karakters",
+    "images": [
+      "jolly-muse-scene.jpg",
+      "jolly-muse-closeup.jpg",
+      "muse-charm.jpg",
+      "openai-dots-group.jpg",
+      "openai-dot-todd.jpg",
+      "openai-dot-alfred.jpg",
+      "openai-dot-felipe.jpg",
+      "openai-dot-jojo-poster.jpg",
+      "openai-dot-iggy.jpg",
+      "openai-dot-jojo.jpg",
+      "grok-bot-characters.jpg",
+      "grok-bot-sphere-las-vegas.jpg",
+      "grok-companion-ani.jpg",
+      "grok-companion-rudi.jpg",
+      "mico-copilot.jpg",
+      "clawd-claude-code.png",
+      "molty-openclaw.png",
+      "moltbook.png",
+      "flufs.jpg",
+      "berd-gloopies.jpg",
+      "devin-bots.jpg",
+      "finn-vwala.jpg",
+      "github-copilot.png",
+      "hugging-face.png",
+      "ollama-llama.png",
+      "duolingo-duo.jpg",
+      "deepseek-whale-girl.jpg",
+      "deepseek-whale-girl-chibi.jpg",
+      "deepseek-whale-logo.png",
+      "doubao.jpg",
+      "qwen-capybara.jpg",
+      "qwen-capybara-variations.jpg",
+      "qwen-xiaojiuwo.jpg",
+      "ant-afu.jpg",
+      "xiaoice.jpg",
+      "tolan.jpg",
+      "friend-ad-defaced.jpg",
+      "neuro-sama.jpg",
+      "tilly-norwood.jpg",
+      "lil-miquela.jpg",
+      "shudu.jpg",
+      "lu-do-magalu.jpg",
+      "noonoouri.jpg",
+      "kizuna-ai.jpg",
+      "hatsune-miku.jpg",
+      "shoggoth-tetraspace-2022.jpg",
+      "shoggoth-mask-anthrupad.jpg",
+      "shoggoth-nottsuo.jpg",
+      "loab.jpg",
+      "tay.jpg",
+      "mechanical-turk.jpg",
+      "eliza.jpg",
+      "hal-9000.jpg",
+      "microsoft-bob.jpg",
+      "clippy.jpg",
+      "microsoft-agent-peedy.jpg",
+      "bonzibuddy.jpg",
+      "ananova.jpg",
+      "cortana.jpg",
+      "tamagotchi.jpg",
+      "furby.jpg",
+      "kismet.jpg",
+      "aibo.jpg",
+      "paro.jpg",
+      "moflin.jpg",
+      "mirumi.jpg",
+      "labubu.jpg",
+      "pepper.jpg",
+      "sophia.jpg",
+      "ameca.jpg",
+      "ai-da.jpg",
+      "nothing-forever.jpg"
+    ],
+    "notes": {
+      "title": "Wat opvalt",
+      "items": [
+        [
+          "Vacht voor iets zonder lijf.",
+          "Jolly, de dots en de Flufs bestaan alleen op een scherm, en toch hebben ze een vacht. Die nodigt uit tot een aanraking die niet kan."
+        ],
+        [
+          "Steeds minder gezicht.",
+          "Grok Bot, Clawd en de Devin Bots zijn weinig meer dan twee ogen. De rest vult de kijker zelf in."
+        ],
+        [
+          "De truc is omgedraaid.",
+          "De Schaakturk verstopte een mens in een machine. De Shoggoth laat een lachend masker zien op iets dat geen mens is."
+        ],
+        [
+          "Het publiek tekent mee.",
+          "Het walvismeisje, Groklet en de Shoggoth zijn door gebruikers gemaakt, als commentaar naast de officiële gezichten."
+        ],
+        [
+          "Ze kunnen uit.",
+          "Tay hield het 16 uur vol. Mico werd binnen een jaar weggestopt."
+        ]
+      ]
+    },
+    "sections": [
+      {
+        "title": "AI-agents en assistenten van nu",
+        "text": "De golf van 2025 en 2026. De meeste grote AI-bedrijven geven hun agent nu een klein lijf.",
+        "characters": [
+          {
+            "name": "Jolly",
+            "by": "Meta, standaardfiguur van de Muse-agent, 2026",
+            "text": "Crèmekleurige vacht, twee kraaloogjes, een klein lachje. Gebruikers kunnen hem inruilen voor elk uiterlijk dat ze beschrijven. Critici wijzen erop dat hij op speelgoed lijkt, terwijl de app alleen voor volwassenen is.",
+            "images": [
+              {
+                "file": "jolly-muse-scene.jpg",
+                "credit": "State of Brand / Meta",
+                "url": "https://www.thestateofbrand.com/media/uploads/4682d09828c8b88ddba8071936190242d0a6db9009b06c72f3d7ed6a12382377.webp"
+              },
+              {
+                "file": "jolly-muse-closeup.jpg",
+                "credit": "PC Gamer / Meta",
+                "url": "https://cdn.mos.cms.futurecdn.net/CYgDbZBmW2NiCqdiS9b54o.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "NBC News",
+                "https://www.nbcnews.com/tech/tech-news/meta-muse-ai-agent-response-animated-avatar-cute-rcna599736"
+              ],
+              [
+                "PC Gamer",
+                "https://www.pcgamer.com/software/ai/i-want-to-punt-metas-muse-ai-mascot-back-into-the-cursed-void-from-whence-it-came/"
+              ],
+              [
+                "Memeburn",
+                "https://memeburn.com/meta-muse-mascot/"
+              ],
+              [
+                "State of Brand",
+                "https://www.thestateofbrand.com/news/meta-muse-jolly-mascot-rollout"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Muse_(AI_agent)"
+              ]
+            ]
+          },
+          {
+            "name": "Muse Charm",
+            "by": "Meta, 2026",
+            "text": "Jolly in een sleutelhanger waar je mee kunt praten. Fast Company vergelijkt hem met een Tamagotchi uit de toekomst.",
+            "images": [
+              {
+                "file": "muse-charm.jpg",
+                "credit": "Meta",
+                "url": "https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit/wp-cms-2/2026/09/p-91612532-meta-muse-charm.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Fast Company",
+                "https://www.fastcompany.com/91612532/with-metas-muse-charm-ai-enters-its-kawaii-era"
+              ]
+            ]
+          },
+          {
+            "name": "dots",
+            "by": "OpenAI, agents in ChatGPT, 2026",
+            "text": "Een hele cast in plaats van één mascotte, gelanceerd op 29 september. Vacht, accessoires, ogen, geen mond. Iedere gebruiker geeft zijn eigen dot een naam en een uiterlijk.",
+            "images": [
+              {
+                "file": "openai-dots-group.jpg",
+                "credit": "OpenAI, via Tom's Guide",
+                "url": "https://cdn.mos.cms.futurecdn.net/8VTccbXzN6iSXcm5UXhMGY.png"
+              }
+            ],
+            "sources": [
+              [
+                "OpenAI",
+                "https://openai.com/nl-NL/index/introducing-dots/"
+              ],
+              [
+                "Fast Company",
+                "https://www.fastcompany.com/91615068/openai-dots-agent-crew-of-friendly-mascots"
+              ],
+              [
+                "TechCrunch",
+                "https://techcrunch.com/2026/09/29/openai-launches-dots-its-bubbly-agentic-avatar/"
+              ],
+              [
+                "Artificially Intimidating",
+                "https://artificiallyintimidating.com/p/what-is-chatgpt-dots"
+              ]
+            ]
+          },
+          {
+            "name": "Todd, Alfred en Felipe",
+            "by": "OpenAI-dots, 2026",
+            "text": "Een kikker met een vlinderdas, een gele driehoek met een bril en een blauwe wolk met een baret. De pagina van OpenAI laadt ze als 3D-model (.glb).",
+            "images": [
+              {
+                "file": "openai-dot-todd.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/8su2tbn87fck/4YflfkDn7xUsAN4No5LsNf/92ae64f016cfc1efc70745c73029ce6c/poster-todd.webp"
+              },
+              {
+                "file": "openai-dot-alfred.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/8su2tbn87fck/1kV9mVs6c09GY7Fd6Kqe0Y/4cd80b14db0c087697481458a833005e/poster-alfred.webp"
+              },
+              {
+                "file": "openai-dot-felipe.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/8su2tbn87fck/5c6KF403NZydjgJI4JRL6V/a51c63d6e728559d5c6069fa3169e0ff/poster-felipe.webp"
+              }
+            ],
+            "sources": [
+              [
+                "Todd .glb",
+                "https://cdn.openai.com/ctf-cdn/dots/models/todd-73781744bc386699.glb"
+              ],
+              [
+                "Alfred .glb",
+                "https://cdn.openai.com/ctf-cdn/dots/models/alfred-df429dc42e999f02.glb"
+              ],
+              [
+                "Felipe .glb",
+                "https://cdn.openai.com/ctf-cdn/dots/models/felipe-765ba0598bb36a16.glb"
+              ]
+            ]
+          },
+          {
+            "name": "Jojo en Iggy",
+            "by": "OpenAI-dots, 2026",
+            "text": "Jojo is het hart met de zonnebril, Iggy de roze met de koptelefoon. In de bestanden van OpenAI zelf heet het hart ook wel ‘iggy’.",
+            "images": [
+              {
+                "file": "openai-dot-jojo-poster.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/8su2tbn87fck/7CWQv0rfN2pMgFb84Q2bC3/f58361d25e71dbaaf21aa91ff1ffa459/poster-iggy.webp"
+              },
+              {
+                "file": "openai-dot-iggy.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/kftzwdyauwt9/1xROyxcQu9wVqdHbbOjetz/4598e195e1e8acb11b66dd7f340fde12/introducing-dots-carousel-feedback.png?w=1920&q=90&fm=webp"
+              },
+              {
+                "file": "openai-dot-jojo.jpg",
+                "credit": "OpenAI",
+                "url": "https://images.ctfassets.net/kftzwdyauwt9/2Fkq1Gdj9qCPROo9D0OcYV/b0f10d9782bad4c8fe13545441a38a30/introducing-dots-carousel-content.png?w=1920&q=90&fm=webp"
+              }
+            ],
+            "sources": [
+              [
+                "OpenAI",
+                "https://openai.com/nl-NL/index/introducing-dots/"
+              ],
+              [
+                "Iggy .glb",
+                "https://cdn.openai.com/ctf-cdn/dots/models/iggy-11a0f7f1f7040577.glb"
+              ]
+            ]
+          },
+          {
+            "name": "Grok Bot",
+            "by": "xAI / SpaceXAI, 2026",
+            "text": "Platte vormen met twee pilvormige ogen. Van Benji Taylor; de acht nieuwere zijn getekend en geanimeerd door Luke Barker en Kenneth Kuh. In november werd de Sphere in Las Vegas zijn gezicht.",
+            "images": [
+              {
+                "file": "grok-bot-characters.jpg",
+                "credit": "Memorables / xAI",
+                "url": "https://media.memorabl.es/works/new-grok-bot-characters-1920.webp"
+              },
+              {
+                "file": "grok-bot-sphere-las-vegas.jpg",
+                "credit": "Memorables / xAI",
+                "url": "https://memorabl.es/work/grok-bot-on-the-sphere"
+              }
+            ],
+            "sources": [
+              [
+                "Memorables",
+                "https://memorabl.es/work/new-grok-bot-characters"
+              ],
+              [
+                "The Sphere",
+                "https://memorabl.es/work/grok-bot-on-the-sphere"
+              ],
+              [
+                "Novra",
+                "https://www.novra.design/case-studies/grokbot"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Grok_(chatbot)"
+              ]
+            ]
+          },
+          {
+            "name": "Ani",
+            "by": "xAI, Grok-companion, 2025",
+            "text": "Gothic animemeisje dat gemaakt is om te flirten, met niveaus van genegenheid. Gelanceerd in juli 2025. Volgens Layer3 Labs kondigde xAI op 24 juli 2026 het einde van de 3D-companions aan.",
+            "images": [
+              {
+                "file": "grok-companion-ani.jpg",
+                "credit": "Tom's Guide / xAI",
+                "url": "https://cdn.mos.cms.futurecdn.net/9K5gSAUpYwEUTnTDVxRzng.png"
+              }
+            ],
+            "sources": [
+              [
+                "Tom's Guide",
+                "https://www.tomsguide.com/ai/i-tried-groks-new-companion-feature-and-ive-never-felt-so-uncomfortable"
+              ],
+              [
+                "NBC News",
+                "https://www.nbcnews.com/tech/internet/grok-companions-include-flirty-anime-waifu-anti-religion-panda-rcna218797"
+              ],
+              [
+                "Layer3 Labs",
+                "https://www.layer3labs.io/guides/grok-companions-explained"
+              ]
+            ]
+          },
+          {
+            "name": "Rudi en Bad Rudi",
+            "by": "xAI, Grok-companion, 2025",
+            "text": "Een rode panda in een hoodie die lieve verhaaltjes vertelt. In hetzelfde lijf zit een tweede, grofgebekt karakter: Bad Rudi.",
+            "images": [
+              {
+                "file": "grok-companion-rudi.jpg",
+                "credit": "Tom's Guide / xAI",
+                "url": "https://cdn.mos.cms.futurecdn.net/agVATsZnYYmtJfkL94SKkk.png"
+              }
+            ],
+            "sources": [
+              [
+                "Tom's Guide",
+                "https://www.tomsguide.com/ai/i-tried-groks-new-companion-feature-and-ive-never-felt-so-uncomfortable"
+              ],
+              [
+                "NBC News",
+                "https://www.nbcnews.com/tech/internet/grok-companions-include-flirty-anime-waifu-anti-religion-panda-rcna218797"
+              ]
+            ]
+          },
+          {
+            "name": "Mico",
+            "by": "Microsoft Copilot, 2025",
+            "text": "Een gloeiende druppel die van kleur verandert terwijl je praat. Wordt gezien als de erfgenaam van Clippy. Binnen een jaar haalde Microsoft hem uit de spraakstand; als leraar in Learn Live bestaat hij nog.",
+            "images": [
+              {
+                "file": "mico-copilot.jpg",
+                "credit": "Microsoft, via Tom's Guide",
+                "url": "https://cdn.mos.cms.futurecdn.net/YpZyDsrWgjuxfGRRjNxRoc.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Tom's Guide",
+                "https://www.tomsguide.com/ai/copilot/forget-clippy-meet-mico-microsofts-friendlier-face-for-copilots-fall-release"
+              ],
+              [
+                "Yahoo Tech",
+                "https://tech.yahoo.com/ai/copilot/articles/microsoft-sidelines-clippy-replacement-mico-171311271.html"
+              ]
+            ]
+          },
+          {
+            "name": "Clawd",
+            "by": "Anthropic, Claude Code, 2025",
+            "text": "Een pixelkrab die in de terminal woont. The Drum vindt hem op een computerspel uit de jaren negentig lijken. De naam is een woordgrap op Claude en claw.",
+            "images": [
+              {
+                "file": "clawd-claude-code.png",
+                "credit": "Anthropic, via Lobe Icons",
+                "url": "https://www.npmjs.com/package/@lobehub/icons-static-png"
+              }
+            ],
+            "sources": [
+              [
+                "The Drum",
+                "https://www.thedrum.com/opinion/sian-conway-wood-the-psychology-behind-ai-s-cuteness-offensive"
+              ],
+              [
+                "Future Party",
+                "https://www.futureparty.com/p/meta-and-openai-roll-out-cute-mascots-for-their-ai-agents"
+              ]
+            ]
+          },
+          {
+            "name": "Molty",
+            "by": "OpenClaw, van Peter Steinberger, 2025",
+            "text": "Een ruimtekreeft. Hij begon als ‘Clawd’, moest na een merkklacht van Anthropic anders gaan heten en werd zo de kreeft die van schaal wisselt (to molt).",
+            "images": [
+              {
+                "file": "molty-openclaw.png",
+                "credit": "OpenClaw, MIT-licentie",
+                "url": "https://github.com/openclaw/openclaw"
+              }
+            ],
+            "sources": [
+              [
+                "IBM",
+                "https://www.ibm.com/think/news/clawdbot-ai-agent-testing-limits-vertical-integration"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/OpenClaw"
+              ],
+              [
+                "Thread over de symboliek",
+                "https://www.threads.com/@sakeeb.rahman/post/DUKKfwUjBXm/a-few-thoughts-on-the-imagery-and-symbolism-of-open-claw-being-the-lobster"
+              ]
+            ]
+          },
+          {
+            "name": "Moltbook",
+            "by": "Matt Schlicht, 2026",
+            "text": "Mascotte van een internetforum waar alleen AI-agents mogen schrijven en mensen alleen mogen meekijken.",
+            "images": [
+              {
+                "file": "moltbook.png",
+                "credit": "Moltbook",
+                "url": "https://en.wikipedia.org/wiki/Moltbook"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Moltbook"
+              ]
+            ]
+          },
+          {
+            "name": "Flufs",
+            "by": "Fluf, 2026",
+            "text": "Vijftig pluizenbollen in vier families: Pom, Peach, Owlet en Duo. Elke AI-agent die je inhuurt, is er één.",
+            "images": [
+              {
+                "file": "flufs.jpg",
+                "credit": "Fluf, via Marcel's lab",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F72a1ec13-3c97-47cf-8114-6b20f790405f_2048x1152.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ]
+            ]
+          },
+          {
+            "name": "Gloopies",
+            "by": "Berd, 2026",
+            "text": "Dingen met een gezicht: een tulp, een typemachine, een hand, een steen, een zakmes, een gelatinepudding. Elk staat voor een manier van werken, zoals Pushback of Tinker.",
+            "images": [
+              {
+                "file": "berd-gloopies.jpg",
+                "credit": "Berd, via Marcel's lab",
+                "url": "https://pbs.substack.com/media/HQDkMpkbQAAaZzl.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Laura Burkhauser op X",
+                "https://x.com/burkenstocks/status/2089921137564344513"
+              ],
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ]
+            ]
+          },
+          {
+            "name": "Devin Bots",
+            "by": "Cognition, ontwerp Eric Hu, 2026",
+            "text": "Robotgezichten als gefreesde platen, met schroefgaten en lichtgevende ogen die knipperen. Eerder een onderdeel dan speelgoed.",
+            "images": [
+              {
+                "file": "devin-bots.jpg",
+                "credit": "Memorables / Cognition",
+                "url": "https://memorabl.es/work/devin-bots"
+              }
+            ],
+            "sources": [
+              [
+                "Memorables",
+                "https://memorabl.es/work/devin-bots"
+              ]
+            ]
+          },
+          {
+            "name": "Finn",
+            "by": "Vwala, ontwerp Stef Hamerlinck, 2026",
+            "text": "Een zwarte vogel met bril en gekruiste armen, die ziet waar je te veel voor betaalt. Bewust geen pluizige look.",
+            "images": [
+              {
+                "file": "finn-vwala.jpg",
+                "credit": "Vwala, via Marcel's lab",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Ffe3078c3-4aea-49b7-8142-4ed7aa548019_3002x1250.png"
+              }
+            ],
+            "sources": [
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ],
+              [
+                "Vwala",
+                "https://vwala.be"
+              ]
+            ]
+          },
+          {
+            "name": "GitHub Copilot",
+            "by": "GitHub, 2021",
+            "text": "Een hoofd met vliegbril en twee spleetjes als ogen: het teken van de programmeerhulp van GitHub.",
+            "images": [
+              {
+                "file": "github-copilot.png",
+                "credit": "GitHub, via Lobe Icons",
+                "url": "https://www.npmjs.com/package/@lobehub/icons-static-png"
+              }
+            ],
+            "sources": [
+              [
+                "GitHub",
+                "https://github.com/features/copilot"
+              ]
+            ]
+          },
+          {
+            "name": "Hugging Face",
+            "by": "Hugging Face, 2016",
+            "text": "Een heel AI-bedrijf dat naar een emoji is genoemd.",
+            "images": [
+              {
+                "file": "hugging-face.png",
+                "credit": "Hugging Face, via Lobe Icons",
+                "url": "https://www.npmjs.com/package/@lobehub/icons-static-png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Hugging_Face"
+              ]
+            ]
+          },
+          {
+            "name": "De lama van Ollama",
+            "by": "Ollama, 2023",
+            "text": "Een lama in lijntjes, voor taalmodellen op je eigen computer. Past bij de naam van Meta’s Llama-modellen.",
+            "images": [
+              {
+                "file": "ollama-llama.png",
+                "credit": "Ollama, via Lobe Icons",
+                "url": "https://www.npmjs.com/package/@lobehub/icons-static-png"
+              }
+            ],
+            "sources": [
+              [
+                "Ollama",
+                "https://ollama.com"
+              ]
+            ]
+          },
+          {
+            "name": "Duo en Lily",
+            "by": "Duolingo",
+            "text": "De uil Duo is het gezicht van het merk. Met Lily kun je videobellen: een AI stuurt haar aan, met meer dan 64 bewegingen voor als ze niets doet.",
+            "images": [
+              {
+                "file": "duolingo-duo.jpg",
+                "credit": "Duolingo, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Duo_from_Duolingo.svg"
+              }
+            ],
+            "sources": [
+              [
+                "Rive",
+                "https://rive.app/blog/duolingo-s-ai-powered-video-call-brings-lily-to-life"
+              ],
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ]
+            ]
+          },
+          {
+            "name": "Valentine",
+            "by": "xAI, Grok-companion, 2025",
+            "text": "Romantische mannelijke companion. Volgens Aixploria gebaseerd op Twilight en Fifty Shades.",
+            "sources": [
+              [
+                "Aixploria",
+                "https://www.aixploria.com/en/ai-companion-grok/"
+              ]
+            ]
+          },
+          {
+            "name": "Mika",
+            "by": "xAI, Grok-companion, 2025",
+            "text": "Later toegevoegd: avontuurlijk, kort blauw haar, vliegeniersjack.",
+            "sources": [
+              [
+                "WikiDocs",
+                "https://wikidocs.net/330919"
+              ]
+            ]
+          },
+          {
+            "name": "Groklet",
+            "by": "gemaakt door Grok-gebruikers, 2026",
+            "text": "Een kleine blauwgroene alien die gebruikers zelf hebben geadopteerd.",
+            "sources": [
+              [
+                "Business Insider via Yahoo",
+                "https://tech.yahoo.com/ai/meta-ai/articles/killbots-cuddly-little-guys-why-084301928.html"
+              ]
+            ]
+          },
+          {
+            "name": "Agent-karakters van Microsoft",
+            "by": "Microsoft, 2026",
+            "text": "Paarse wolk, roze bloem, blauwe ruit, gele ster: platte vormen met een gezicht van één lijn, die veranderen in icoontjes voor hun taak.",
+            "sources": [
+              [
+                "Andrea Copellino op X",
+                "https://x.com/AndreaCopellino/status/2127452078159155486"
+              ],
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ]
+            ]
+          },
+          {
+            "name": "De kreeft van Genspark",
+            "by": "Genspark, 2026",
+            "text": "Een pluizige kreeft, uit dezelfde schaaldierentrend.",
+            "sources": [
+              [
+                "Business Insider via Yahoo",
+                "https://tech.yahoo.com/ai/meta-ai/articles/killbots-cuddly-little-guys-why-084301928.html"
+              ]
+            ]
+          },
+          {
+            "name": "De agent van Notion",
+            "by": "Notion",
+            "text": "Een persoonlijke agent die je met accessoires kunt aankleden.",
+            "sources": [
+              [
+                "Notion",
+                "https://www.notion.com/help/personal-agent"
+              ]
+            ]
+          },
+          {
+            "name": "Gemini Live Avatar",
+            "by": "Google, 24 september 2026",
+            "text": "Geen vast karakter, maar gereedschap dat elke agent een pratend gezicht geeft: cartoon of levensecht.",
+            "sources": [
+              [
+                "heise",
+                "https://www.heise.de/en/news/Google-gives-Gemini-voice-agents-a-face-11465836.html"
+              ],
+              [
+                "The Register",
+                "https://www.theregister.com/ai-and-ml/2026/09/25/google-gemini-can-present-cartoon-or-lifelike-avatars-to-lip-sync-generative-chatter/5299016"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "China",
+        "text": "Een eigen traditie: jonge vrouwen, dieren en één mascotte die helemaal door fans is gemaakt.",
+        "characters": [
+          {
+            "name": "Het walvismeisje van DeepSeek",
+            "by": "gemaakt door fans, 2025–26",
+            "text": "Een walvis in een dienstmeisjesjurk, die van rijst houdt en de kantjes eraf loopt. Bijnaam: Grote Dikke Blauwe Vis, omdat het model zijn eigen logo niet herkende. DeepSeek heeft haar nooit erkend.",
+            "images": [
+              {
+                "file": "deepseek-whale-girl.jpg",
+                "credit": "blog.grayzhao.com, via Recode China AI",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F0de681ab-8ff5-49f9-a0ff-4a4ced12f803_1024x680.png"
+              },
+              {
+                "file": "deepseek-whale-girl-chibi.jpg",
+                "credit": "sticker van fans, via Recode China AI",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8e4a3dec-d779-407a-b221-3bf63c18fe49_1024x1024.jpeg"
+              },
+              {
+                "file": "deepseek-whale-logo.png",
+                "credit": "officieel logo: DeepSeek",
+                "url": "https://en.wikipedia.org/wiki/File:DeepSeek_logo.svg"
+              }
+            ],
+            "sources": [
+              [
+                "Recode China AI",
+                "https://www.recodechinaai.com/p/chinese-ai-has-a-persona"
+              ],
+              [
+                "X.PIN",
+                "https://www.thexpin.com/p/deepseek-chan-ai-anime-girl"
+              ]
+            ]
+          },
+          {
+            "name": "Doubao",
+            "by": "ByteDance, 2023",
+            "text": "‘Bonenbroodje’: kort haar, rode sjaal, zachte glimlach. Volgens oud-medewerkers gemaakt met een avatar-tool van Douyin. Naam en gezicht moesten voelen als een goede vriendin.",
+            "images": [
+              {
+                "file": "doubao.jpg",
+                "credit": "VCG, via Recode China AI",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Faf8e750c-b79e-43e5-a6be-4cb717714d10_1200x720.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Recode China AI",
+                "https://www.recodechinaai.com/p/chinese-ai-has-a-persona"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Doubao"
+              ]
+            ]
+          },
+          {
+            "name": "De capibara van Qwen",
+            "by": "Alibaba, 2024",
+            "text": "Terug te vinden tot oktober 2024. Officieel een capibara, maar in de eigen prompts van Alibaba heet hij nog een beer.",
+            "images": [
+              {
+                "file": "qwen-capybara.jpg",
+                "credit": "Alibaba, via Lilting Channel",
+                "url": "https://lilting.ch/images/tech/2026/08/27/qwen-capybara-qwen25-vl-banner-2025-01.webp"
+              },
+              {
+                "file": "qwen-capybara-variations.jpg",
+                "credit": "Alibaba, via Lilting Channel",
+                "url": "https://lilting.ch/images/tech/2026/08/27/qwen-capybara-image-edit-ip-slide-2025-08.webp"
+              }
+            ],
+            "sources": [
+              [
+                "Lilting Channel",
+                "https://lilting.ch/en/articles/qwen-capybara-mascot-timeline"
+              ]
+            ]
+          },
+          {
+            "name": "Qwen Xiaojiuwo",
+            "by": "Alibaba",
+            "text": "‘Qwen Kuiltje’: een realistische jonge vrouw als gezicht van een agent die boekt, bestelt en plant.",
+            "images": [
+              {
+                "file": "qwen-xiaojiuwo.jpg",
+                "credit": "Alibaba, via Recode China AI",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fa24d4bb0-b6f7-4325-ab93-a5e5687e3883_1280x720.webp"
+              }
+            ],
+            "sources": [
+              [
+                "Recode China AI",
+                "https://www.recodechinaai.com/p/chinese-ai-has-a-persona"
+              ]
+            ]
+          },
+          {
+            "name": "Afu",
+            "by": "Ant Group, 2025",
+            "text": "Gezondheidsassistent in de vorm van een lachende jonge dokter in witte jas, ontworpen om meteen medisch vertrouwen op te roepen.",
+            "images": [
+              {
+                "file": "ant-afu.jpg",
+                "credit": "Ant Group, via Recode China AI",
+                "url": "https://substackcdn.com/image/fetch/f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Ff6f1a0f6-ee0e-4b68-8717-53b521c0757a_1170x842.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Recode China AI",
+                "https://www.recodechinaai.com/p/chinese-ai-has-a-persona"
+              ]
+            ]
+          },
+          {
+            "name": "Xiaoice",
+            "by": "Microsoft China, 2014",
+            "text": "Sociale chatbot met het karakter van een tienermeisje; in 2020 naar verluidt 660 miljoen gebruikers. Het logo is een ijsje: haar naam betekent ‘klein ijs’.",
+            "images": [
+              {
+                "file": "xiaoice.jpg",
+                "credit": "Microsoft, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Xiaoice_logo.png"
+              }
+            ],
+            "sources": [
+              [
+                "Digital Trends",
+                "https://www.digitaltrends.com/?p=2232722"
+              ],
+              [
+                "Computerworld",
+                "https://www.computerworld.com/article/3502814/apples-planned-chatbot-should-have-no-personality.html"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Xiaoice"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Companions en virtuele mensen",
+        "text": "Karakters om vrienden mee te worden, te volgen of te geloven.",
+        "characters": [
+          {
+            "name": "Tolan",
+            "by": "Tolan",
+            "text": "Je eigen alien van de planeet Portola. Met opzet duidelijk geen mens, en voor iedereen anders.",
+            "images": [
+              {
+                "file": "tolan.jpg",
+                "credit": "Tolan",
+                "url": "https://cdn.prod.website-files.com/668499ce7cef6042b2f1a2bc/6ad4cde07791e5c807718641_tolan-og-image.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Tolan",
+                "https://www.tolans.com"
+              ],
+              [
+                "Marcel's lab",
+                "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate"
+              ],
+              [
+                "Interview met Quinten Farmer",
+                "https://creativeconviction.ai/interviews/quinten-farmer/"
+              ]
+            ]
+          },
+          {
+            "name": "Friend",
+            "by": "Friend, van Avi Schiffmann, 2023",
+            "text": "Een hanger zonder gezicht die met je meeluistert. De 11.000 advertenties in New York riepen in 2025 veel weerstand op; op deze hebben voorbijgangers geschreven.",
+            "images": [
+              {
+                "file": "friend-ad-defaced.jpg",
+                "credit": "Engrigg22, CC0",
+                "url": "https://en.wikipedia.org/wiki/File:Friend.com_subway_ad_defaced.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Friend_(product)"
+              ]
+            ]
+          },
+          {
+            "name": "Neuro-sama",
+            "by": "Vedal, 2022",
+            "text": "Een AI die als animemeisje streamt op Twitch: taalmodel, stem en bewegende avatar in één.",
+            "images": [
+              {
+                "file": "neuro-sama.jpg",
+                "credit": "Vedal, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Neuro-sama_V3.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Neuro-sama"
+              ],
+              [
+                "TechRadar",
+                "https://www.techradar.com/ai-platforms-assistants/ive-spent-months-tracking-ai-personalities-like-twitch-streamer-neuro-sama-and-it-feels-like-acceptance-but-i-think-were-reading-it-wrong"
+              ]
+            ]
+          },
+          {
+            "name": "Tilly Norwood",
+            "by": "Xicoia / Particle6, 2025",
+            "text": "Met AI gemaakte ‘actrice’. Het nieuws dat agentschappen interesse in haar hadden, maakte Hollywood woedend.",
+            "images": [
+              {
+                "file": "tilly-norwood.jpg",
+                "credit": "Particle6, publiek domein volgens Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Tilly_Norwood_on_Instagram_(6_May_2025).jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Tilly_Norwood"
+              ],
+              [
+                "VML",
+                "https://www.vml.com/insight/synthetic-humans"
+              ]
+            ]
+          },
+          {
+            "name": "Lil Miquela",
+            "by": "Brud (T. McFedries en S. DeCou), 2016",
+            "text": "CGI-‘robot’ op Instagram die werkte voor merken als Calvin Klein. Geschreven door mensen, gepresenteerd als machine.",
+            "images": [
+              {
+                "file": "lil-miquela.jpg",
+                "credit": "Brud, via Virtual Humans",
+                "url": "https://cdn.prod.website-files.com/5d7e8885cad5174a2fcb98d7/64933f9c0c7c9d517168b331_5eddd9f5af2fbd3c05bffc66_virtual-influencer-lil-miquela.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Miquela"
+              ],
+              [
+                "Virtual Humans",
+                "https://www.virtualhumans.org/human/miquela-sousa"
+              ]
+            ]
+          },
+          {
+            "name": "Shudu",
+            "by": "Cameron-James Wilson, 2017",
+            "text": "Het eerste digitale supermodel genoemd. Omstreden, omdat de maker van deze zwarte vrouw een witte man is.",
+            "images": [
+              {
+                "file": "shudu.jpg",
+                "credit": "C.-J. Wilson, via Virtual Humans",
+                "url": "https://cdn.prod.website-files.com/5d7e8885cad5174a2fcb98d7/64933f9f1b3a40104cb1da67_5edddbc1aa517581ac8880f6_virtual-influencer-shudu-gram.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Shudu_Gram"
+              ],
+              [
+                "Virtual Humans",
+                "https://www.virtualhumans.org/human/shudu"
+              ]
+            ]
+          },
+          {
+            "name": "Lu do Magalu",
+            "by": "Magazine Luiza, 2009",
+            "text": "Hulp in een Braziliaanse webwinkel, uitgegroeid tot de meest gevolgde virtuele influencer.",
+            "images": [
+              {
+                "file": "lu-do-magalu.jpg",
+                "credit": "Magalu, via Virtual Humans",
+                "url": "https://cdn.prod.website-files.com/5d7e8885cad5174a2fcb98d7/64933f9a7552ee4b034d4f98_5eddd9cac99df98be7b00c8e_virtual-influencer-lu-do-magalu.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Influencer Marketing Hub",
+                "https://influencermarketinghub.com/virtual-influencers/"
+              ],
+              [
+                "Virtual Humans",
+                "https://www.virtualhumans.org/human/lu-do-magalu"
+              ]
+            ]
+          },
+          {
+            "name": "Noonoouri",
+            "by": "uit München, 2018",
+            "text": "Mode-influencer met de verhoudingen van een pop: enorme ogen, piepkleine mond.",
+            "images": [
+              {
+                "file": "noonoouri.jpg",
+                "credit": "Virtual Humans",
+                "url": "https://cdn.prod.website-files.com/5d7e8885cad5174a2fcb98d7/64933f9d5ac24012720d4bea_5eddda6b255e446d17a740f1_virtual-influencer-noonoouri.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Virtual Humans",
+                "https://www.virtualhumans.org/human/noonoouri"
+              ]
+            ]
+          },
+          {
+            "name": "Kizuna AI",
+            "by": "Activ8, 2016",
+            "text": "Vroege virtuele youtuber die een AI speelt. Het omgekeerde van Neuro-sama: een mens achter een zogenaamde machine.",
+            "images": [
+              {
+                "file": "kizuna-ai.jpg",
+                "credit": "A.I.Channel, CC BY-SA 3.0",
+                "url": "https://en.wikipedia.org/wiki/File:Kizuna_AI_-_SCP_Foundation_2.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Kizuna_AI"
+              ]
+            ]
+          },
+          {
+            "name": "Hatsune Miku",
+            "by": "Crypton Future Media, 2007",
+            "text": "Een stemsynthesizer met een getekende mascotte op de doos, die een popster met concerten werd.",
+            "images": [
+              {
+                "file": "hatsune-miku.jpg",
+                "credit": "Crypton, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Hatsune_Miku_cover.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Hatsune_Miku"
+              ]
+            ]
+          },
+          {
+            "name": "Replika",
+            "by": "Luka, 2017",
+            "text": "Een AI-vriend of -partner die je zelf opbouwt.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Replika"
+              ],
+              [
+                "The Verge (PDF)",
+                "https://scalar.usc.edu/works/simulated-worlds/media/The_confusing_reality_of_AI_friends.pdf"
+              ]
+            ]
+          },
+          {
+            "name": "Character.ai",
+            "by": "N. Shazeer en D. de Freitas, 2022",
+            "text": "Karakters gemaakt door gebruikers, van filmhelden tot beroemdheden.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Character.ai"
+              ]
+            ]
+          },
+          {
+            "name": "Razer AVA",
+            "by": "Razer, 2026",
+            "text": "Een hologram van 14 cm in een glazen buis op je bureau, met verschillende karakters om uit te kiezen.",
+            "sources": [
+              [
+                "Razer",
+                "https://www.razer.com/mena-en/razer-ava"
+              ],
+              [
+                "Engadget",
+                "https://www.engadget.com/gaming/pc/razer-put-a-waifu-in-a-bottle-at-ces-2026-205315908.html"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Het monster achter het masker",
+        "text": "Karakters waar niemand om vroeg: hoe gebruikers en onderzoekers zich voorstellen wat eronder zit.",
+        "characters": [
+          {
+            "name": "Shoggoth met smiley",
+            "by": "@TetraspaceWest, 2022",
+            "text": "Twee tekeningen van 30 december 2022: GPT-3 als monster, en hetzelfde monster na de training, met een klein lachend masker omhoog.",
+            "images": [
+              {
+                "file": "shoggoth-tetraspace-2022.jpg",
+                "credit": "@TetraspaceWest, via RLHF Book",
+                "url": "https://rlhfbook.com/teach/extras/01-shoggoths/assets/tetraspace-shoggoth-2022.png"
+              }
+            ],
+            "sources": [
+              [
+                "Know Your Meme",
+                "https://knowyourmeme.com/memes/shoggoth-with-smiley-face-artificial-intelligence"
+              ],
+              [
+                "RLHF Book",
+                "https://rlhfbook.com/teach/extras/01-shoggoths/"
+              ],
+              [
+                "Essay van Goujon en Ricci",
+                "https://journals.openedition.org/hybrid/4880"
+              ]
+            ]
+          },
+          {
+            "name": "Shoggoth met bijschriften",
+            "by": "@anthrupad, 2023",
+            "text": "De meest gedeelde versie. Elke trainingsstap legt er een menselijker laag op: monster, gezicht, smiley.",
+            "images": [
+              {
+                "file": "shoggoth-mask-anthrupad.jpg",
+                "credit": "@anthrupad, via RLHF Book",
+                "url": "https://rlhfbook.com/teach/extras/01-shoggoths/assets/shoggoth-meme-mask.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "RLHF Book",
+                "https://rlhfbook.com/teach/extras/01-shoggoths/"
+              ],
+              [
+                "New York Times",
+                "https://www.nytimes.com/2023/05/30/technology/shoggoth-meme-ai.html"
+              ]
+            ]
+          },
+          {
+            "name": "De oorspronkelijke Shoggoth",
+            "by": "H. P. Lovecraft, 1936",
+            "text": "Vormeloze dienaren die zich tegen hun makers keren. Hier komt het monster uit de meme vandaan.",
+            "images": [
+              {
+                "file": "shoggoth-nottsuo.jpg",
+                "credit": "Nottsuo, CC BY 3.0",
+                "url": "https://en.wikipedia.org/wiki/File:Shoggoth_by_Nottsuo.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Shoggoth"
+              ]
+            ]
+          },
+          {
+            "name": "Loab",
+            "by": "Steph Maj Swanson, 2022",
+            "text": "Een vrouw die steeds terugkwam in een beeldmodel nadat het tegenovergestelde van een prompt was gevraagd. Volgens de kunstenaar gevonden, niet ontworpen.",
+            "images": [
+              {
+                "file": "loab.jpg",
+                "credit": "met AI gemaakt, publiek domein",
+                "url": "https://en.wikipedia.org/wiki/File:AI_generated_image_of_Loab_character.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Loab"
+              ]
+            ]
+          },
+          {
+            "name": "Tay",
+            "by": "Microsoft, 2016",
+            "text": "Een meisjesgezicht met storing, op Twitter. Gebruikers leerden haar beledigende berichten te plaatsen; na 16 uur ging ze offline.",
+            "images": [
+              {
+                "file": "tay.jpg",
+                "credit": "Microsoft, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Tay_bot_logo.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Tay_(chatbot)"
+              ]
+            ]
+          },
+          {
+            "name": "Sydney",
+            "by": "Microsoft Bing, 2023",
+            "text": "Geen ontwerp, maar een persoonlijkheid die per ongeluk uit een zoekmachine glipte.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Sydney_(Microsoft)"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Vóór ChatGPT",
+        "text": "Tweeënhalve eeuw machines een gezicht geven.",
+        "characters": [
+          {
+            "name": "De Schaakturk",
+            "by": "Wolfgang von Kempelen, 1770",
+            "text": "Een ‘denkende’ schaakmachine met een schaakmeester erin verstopt. Met deze gravure probeerde Racknitz de truc uit te leggen.",
+            "images": [
+              {
+                "file": "mechanical-turk.jpg",
+                "credit": "Joseph Racknitz, publiek domein",
+                "url": "https://en.wikipedia.org/wiki/File:Racknitz_-_The_Turk_3.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Mechanical_Turk"
+              ]
+            ]
+          },
+          {
+            "name": "ELIZA",
+            "by": "Joseph Weizenbaum, MIT, 1966",
+            "text": "Een therapeut die alleen uit tekst bestaat. Mensen voelden zich begrepen, terwijl het programma niets begreep: het ELIZA-effect.",
+            "images": [
+              {
+                "file": "eliza.jpg",
+                "credit": "publiek domein",
+                "url": "https://en.wikipedia.org/wiki/File:ELIZA_conversation.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/ELIZA"
+              ],
+              [
+                "ELIZA-effect",
+                "https://en.wikipedia.org/wiki/ELIZA_effect"
+              ]
+            ]
+          },
+          {
+            "name": "HAL 9000",
+            "by": "Kubrick en Clarke, 1968",
+            "text": "Eén rood oog in een paneel. Het tegenovergestelde van schattig.",
+            "images": [
+              {
+                "file": "hal-9000.jpg",
+                "credit": "Tom Cowap, CC BY-SA 4.0",
+                "url": "https://en.wikipedia.org/wiki/File:Hal_9000_Panel.svg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/HAL_9000"
+              ]
+            ]
+          },
+          {
+            "name": "Microsoft Bob",
+            "by": "Microsoft, 1995",
+            "text": "Je computer als huis, met de hond Rover als gids. Binnen een jaar verdwenen.",
+            "images": [
+              {
+                "file": "microsoft-bob.jpg",
+                "credit": "Microsoft, CC BY-SA 4.0 volgens Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Microsoft_Bob_Logo.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Microsoft_Bob"
+              ]
+            ]
+          },
+          {
+            "name": "Clippy",
+            "by": "Kevan Atteberry voor Microsoft, 1996",
+            "text": "Heet officieel Clippit. Gehaat toen hij er was, geliefd sinds hij weg is.",
+            "images": [
+              {
+                "file": "clippy.jpg",
+                "credit": "Microsoft, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Clippy-letter.PNG"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Office_Assistant"
+              ],
+              [
+                "Neowin",
+                "https://www.neowin.net/news/a-quick-look-back-at-microsofts-original-copilot-clippy/"
+              ],
+              [
+                "Fast Company",
+                "https://www.fastcompany.com/90853179/clippy-bing-generative-ai"
+              ]
+            ]
+          },
+          {
+            "name": "Peedy en Microsoft Agent",
+            "by": "Microsoft, 1997",
+            "text": "Een pakket waarmee iedereen een pratende papegaai, tovenaar of geest op een website kon zetten.",
+            "images": [
+              {
+                "file": "microsoft-agent-peedy.jpg",
+                "credit": "Microsoft, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Microsoft_Agent_test_page.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Microsoft_Agent"
+              ]
+            ]
+          },
+          {
+            "name": "BonziBuddy",
+            "by": "Joe en Jay Bonzi, 1999",
+            "text": "Een vriendelijke paarse gorilla die spyware en adware bleek te zijn. Gestopt in 2004, na rechtszaken en boetes.",
+            "images": [
+              {
+                "file": "bonzibuddy.jpg",
+                "credit": "Bonzi, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Bonzi_Buddy.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/BonziBuddy"
+              ]
+            ]
+          },
+          {
+            "name": "Ananova",
+            "by": "Press Association, 2000",
+            "text": "Nieuwslezeres uit de computer, dag en nacht beschikbaar. Met pensioen in 2004.",
+            "images": [
+              {
+                "file": "ananova.jpg",
+                "credit": "Ananova, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Ananova.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Ananova"
+              ]
+            ]
+          },
+          {
+            "name": "Cortana",
+            "by": "Microsoft, 2014",
+            "text": "Genoemd naar de AI uit de game Halo, maar teruggebracht tot een ademende blauwe ring.",
+            "images": [
+              {
+                "file": "cortana.jpg",
+                "credit": "Microsoft, publiek domein volgens Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Microsoft_Cortana_transparent.svg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Cortana_(virtual_assistant)"
+              ]
+            ]
+          },
+          {
+            "name": "Max Headroom",
+            "by": "Stone, Jankel en Morton, 1985",
+            "text": "Verkocht als de eerste presentator uit de computer. In werkelijkheid een acteur met plastic make-up.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Max_Headroom"
+              ]
+            ]
+          },
+          {
+            "name": "Ask Jeeves",
+            "by": "Gruener en Warthen, 1997",
+            "text": "Een zoekmachine in de vorm van een butler. De site sloot op 1 mei 2026.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Ask.com"
+              ]
+            ]
+          },
+          {
+            "name": "SmarterChild",
+            "by": "ActiveBuddy, 2001",
+            "text": "Een brutale chatbot op MSN en AOL, bekend bij 30 miljoen mensen zonder ooit een gezicht te hebben.",
+            "sources": [
+              [
+                "Dazed",
+                "https://www.dazeddigital.com/science-tech/article/56084/1/smarterchild-aibo-furby-bots-00s-msn-love-letter"
+              ]
+            ]
+          },
+          {
+            "name": "Ms. Dewey",
+            "by": "Microsoft, 2006",
+            "text": "Een gefilmde actrice die commentaar gaf op je zoekopdracht. Zonder beeld, want zij is een echt persoon.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Ms._Dewey"
+              ]
+            ]
+          },
+          {
+            "name": "Samantha",
+            "by": "Her, Spike Jonze, 2013",
+            "text": "Een besturingssysteem dat alleen een stem is, en waar iemand verliefd op wordt.",
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Her_(2013_film)"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Met een lijf",
+        "text": "Robots en speelgoed. Schattig, zacht of bijna menselijk.",
+        "characters": [
+          {
+            "name": "Tamagotchi",
+            "by": "Bandai, 1996",
+            "text": "Het bewijs dat een paar pixels genoeg zijn om voor iets te gaan zorgen.",
+            "images": [
+              {
+                "file": "tamagotchi.jpg",
+                "credit": "Tomasz Sienicki, CC BY-SA 3.0",
+                "url": "https://en.wikipedia.org/wiki/File:Tamagotchi_0124_ubt.jpeg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Tamagotchi"
+              ]
+            ]
+          },
+          {
+            "name": "Furby",
+            "by": "Tiger Electronics, 1998",
+            "text": "Een uilachtig wezen dat jouw taal leek te leren. Meer dan 40 miljoen verkocht in drie jaar.",
+            "images": [
+              {
+                "file": "furby.jpg",
+                "credit": "Hydra1979, CC0",
+                "url": "https://en.wikipedia.org/wiki/File:1998_Furby_yayyyy.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Furby"
+              ]
+            ]
+          },
+          {
+            "name": "Kismet",
+            "by": "Cynthia Breazeal, MIT, jaren negentig",
+            "text": "Een hoofd dat emoties herkent en naspeelt. Pure mechaniek, maar de ogen en oren doen het werk.",
+            "images": [
+              {
+                "file": "kismet.jpg",
+                "credit": "Rama, CC BY-SA 3.0 fr",
+                "url": "https://en.wikipedia.org/wiki/File:Kismet-IMG_6007-gradient.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Kismet_(robot)"
+              ]
+            ]
+          },
+          {
+            "name": "Aibo",
+            "by": "Sony, 1999",
+            "text": "Robothond, gestopt in 2006 en teruggehaald in 2018.",
+            "images": [
+              {
+                "file": "aibo.jpg",
+                "credit": "KKPCW, CC BY-SA 4.0",
+                "url": "https://en.wikipedia.org/wiki/File:Aibo_ERS-1000_-_1.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/AIBO"
+              ]
+            ]
+          },
+          {
+            "name": "Paro",
+            "by": "AIST, Japan, 2001",
+            "text": "Therapeutisch zeehondje voor ziekenhuizen en verpleeghuizen.",
+            "images": [
+              {
+                "file": "paro.jpg",
+                "credit": "Aaron Biggs, CC BY-SA 2.0",
+                "url": "https://en.wikipedia.org/wiki/File:Paro_robot.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Paro_(robot)"
+              ]
+            ]
+          },
+          {
+            "name": "Moflin",
+            "by": "Casio, 2024",
+            "text": "Een bol vacht met twee kleine oogjes, zo groot als een cavia. Zijn karakter verandert door hoe je met hem omgaat.",
+            "images": [
+              {
+                "file": "moflin.jpg",
+                "credit": "Nippon.com",
+                "url": "https://nippon.ismcdn.jp/mwimgs/1/9/619m/img_19b0e62c80240d79f97a5fe69b8442fb2066202.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Nippon.com",
+                "https://www.nippon.com/en/japan-topics/g02620/"
+              ],
+              [
+                "TechRepublic",
+                "https://www.techrepublic.com/article/news-best-robot-companions-2026/"
+              ]
+            ]
+          },
+          {
+            "name": "Mirumi",
+            "by": "Yukai Engineering, 2025",
+            "text": "Hangt aan je tas en kijkt naar voorbijgangers. Meer doet hij niet.",
+            "images": [
+              {
+                "file": "mirumi.jpg",
+                "credit": "Yukai Engineering, via Nippon.com",
+                "url": "https://nippon.ismcdn.jp/mwimgs/e/e/619m/img_ee7bfc8edab5fe5d39444ac7cfe9b6458652173.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Nippon.com",
+                "https://www.nippon.com/en/japan-topics/g02620/"
+              ],
+              [
+                "TechRepublic",
+                "https://www.techrepublic.com/article/news-best-robot-companions-2026/"
+              ]
+            ]
+          },
+          {
+            "name": "Labubu",
+            "by": "Kasing Lung / Pop Mart, 2015",
+            "text": "Geen AI, maar Jolly wordt er steeds mee vergeleken. Een pluchen monster om te verzamelen, verkocht in blinde dozen.",
+            "images": [
+              {
+                "file": "labubu.jpg",
+                "credit": "Pop Mart, via Wikipedia",
+                "url": "https://en.wikipedia.org/wiki/File:Pop_Mart_Labubu_The_Monsters_Exciting_Macaron.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Labubu"
+              ],
+              [
+                "Forbes",
+                "https://www.forbes.com/sites/kianbakhtiari/2026/10/26/metas-muse-and-the-cutification-of-ai-agents/"
+              ]
+            ]
+          },
+          {
+            "name": "Pepper",
+            "by": "SoftBank / Aldebaran, 2014",
+            "text": "Kinderlijke ontvangstrobot met een scherm op zijn borst. Sinds 2020 niet meer gemaakt.",
+            "images": [
+              {
+                "file": "pepper.jpg",
+                "credit": "Tokumeigakarinoaoshima, CC0",
+                "url": "https://en.wikipedia.org/wiki/File:SoftBank_pepper.JPG"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Pepper_(robot)"
+              ]
+            ]
+          },
+          {
+            "name": "Sophia",
+            "by": "Hanson Robotics, 2016",
+            "text": "Menselijk gezicht, open schedel. Kreeg in 2017 het staatsburgerschap van Saoedi-Arabië.",
+            "images": [
+              {
+                "file": "sophia.jpg",
+                "credit": "ITU Pictures, CC BY 2.0",
+                "url": "https://en.wikipedia.org/wiki/File:Sophia_at_the_AI_for_Good_Global_Summit_2018_(27254369347)_(cropped).jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Sophia_(robot)"
+              ]
+            ]
+          },
+          {
+            "name": "Ameca",
+            "by": "Engineered Arts, 2021",
+            "text": "Grijze rubberen huid op gezicht en handen, en ontworpen om geen gender te hebben.",
+            "images": [
+              {
+                "file": "ameca.jpg",
+                "credit": "Willy Jackson, CC BY-SA 4.0",
+                "url": "https://en.wikipedia.org/wiki/File:Ameca_Generation_1.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Ameca_(robot)"
+              ]
+            ]
+          },
+          {
+            "name": "Ai-Da",
+            "by": "genoemd naar Ada Lovelace, 2019",
+            "text": "Een robot die als kunstenaar wordt gepresenteerd, met kale metalen armen en een menselijk gezicht.",
+            "images": [
+              {
+                "file": "ai-da.jpg",
+                "credit": "Leemurz, CC BY-SA 4.0",
+                "url": "https://en.wikipedia.org/wiki/File:Ai-Da.jpg"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Ai-Da"
+              ]
+            ]
+          },
+          {
+            "name": "Lovot",
+            "by": "Groove X",
+            "text": "Een robot die met opzet nutteloos is: hij wil alleen vastgehouden worden.",
+            "sources": [
+              [
+                "The Gadgeteer",
+                "https://the-gadgeteer.com/2026-05-17/emotional-ai-companion-robots"
+              ]
+            ]
+          },
+          {
+            "name": "Ropet",
+            "by": "Ropet, 2025",
+            "text": "Een warme pluchen robot met schermpjes als ogen, die zelf een baasje kiest.",
+            "sources": [
+              [
+                "China Daily",
+                "https://www.chinadaily.com.cn/a/202511/28/WS6928f33ea310d6866eb2bd23.html"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Dicht bij huis",
+        "text": "Karakters van Nederlandse en Vlaamse klantenservices, nog zonder beeld.",
+        "characters": [
+          {
+            "name": "Billie",
+            "by": "bol, sinds 2008",
+            "text": "De blauwe mascotte uit de reclames werd de chatbot van de klantenservice.",
+            "sources": [
+              [
+                "Emerce",
+                "https://www.emerce.nl/achtergrond/hoe-passen-chatbots-in-je-klantenstrategie"
+              ]
+            ]
+          },
+          {
+            "name": "Gem",
+            "by": "Nederlandse gemeenten",
+            "text": "Virtuele assistent, gemaakt met onder andere Tilburg, Utrecht en Dongen.",
+            "sources": [
+              [
+                "Computable",
+                "https://www.computable.nl/?p=293040"
+              ],
+              [
+                "Binnenlands Bestuur",
+                "https://www.binnenlandsbestuur.nl/digitaal/grootse-plannen-voor-de-gemeente-chatbot-gem"
+              ]
+            ]
+          },
+          {
+            "name": "Anna",
+            "by": "IKEA, vanaf 2003",
+            "text": "Eén getekende assistent voor 20 landen en 18 talen.",
+            "sources": [
+              [
+                "Chatbots.org",
+                "https://chatbots.org/virtual_assistant"
+              ],
+              [
+                "Engageware",
+                "https://engageware.com/blog/virtual-agents"
+              ]
+            ]
+          },
+          {
+            "name": "Billie",
+            "by": "IKEA",
+            "text": "De latere chatbot van IKEA, genoemd naar de boekenkast.",
+            "sources": [
+              [
+                "Yahoo News",
+                "https://news.yahoo.com/ai-chatbot-billie-takes-over-094110946.html"
+              ]
+            ]
+          },
+          {
+            "name": "Penneveer",
+            "by": "Efteling",
+            "text": "De chatbot van het park, door VRT genoemd als bekend voorbeeld.",
+            "sources": [
+              [
+                "VRT NWS",
+                "https://www.vrt.be/vrtnws/nl/2024/11/21/chatbot-klantendiensten/"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Kunstenaars die AI-karakters maakten",
+        "text": "Het karakter als onderwerp van het werk, in plaats van als manier om iets te verkopen.",
+        "characters": [
+          {
+            "name": "Nothing, Forever",
+            "by": "Mismatch Media, 2022",
+            "text": "Een eindeloze sitcom met AI-scripts en onhandige 3D-figuren, gestreamd op Twitch.",
+            "images": [
+              {
+                "file": "nothing-forever.jpg",
+                "credit": "Mismatch Media, publiek domein",
+                "url": "https://en.wikipedia.org/wiki/File:Nothing_Forever_logo.png"
+              }
+            ],
+            "sources": [
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Nothing,_Forever"
+              ]
+            ]
+          },
+          {
+            "name": "AnnLee, No Ghost Just a Shell",
+            "by": "Pierre Huyghe en Philippe Parreno, 1999–2002",
+            "text": "Zij kochten de rechten op een goedkoop mangafiguur, lieten andere kunstenaars haar gebruiken en droegen de rechten ten slotte over aan AnnLee zelf. Poster van M/M (Paris).",
+            "sources": [
+              [
+                "Robot Love",
+                "https://robotlove.nl/en/Pierre-Huyghe-Philippe-Parreno"
+              ],
+              [
+                "SFMOMA",
+                "https://www.sfmoma.org/exhibition/no-ghost-just-a-shell/"
+              ],
+              [
+                "Artikel op Project MUSE",
+                "https://muse.jhu.edu/article/423015"
+              ]
+            ]
+          },
+          {
+            "name": "Agent Ruby",
+            "by": "Lynn Hershman Leeson, 1998–2002",
+            "text": "Een vroege chatbot op internet met een vrouwelijk karakter, in opdracht van SFMOMA.",
+            "sources": [
+              [
+                "Lynn Hershman Leeson",
+                "https://www.lynnhershman.com/25-essential-ai-artworks-agent-ruby"
+              ],
+              [
+                "Wikipedia",
+                "https://en.wikipedia.org/wiki/Agent_Ruby"
+              ]
+            ]
+          },
+          {
+            "name": "BOB (Bag of Beliefs)",
+            "by": "Ian Cheng, 2018–19",
+            "text": "Een kunstmatig, slangachtig wezen dat bezoekers kunnen beïnvloeden.",
+            "sources": [
+              [
+                "Elephant",
+                "https://elephant.art/art-ai-tell-us"
+              ],
+              [
+                "De Young Museum",
+                "https://uncanny.famsf.org"
+              ]
+            ]
+          }
+        ]
+      }
+    ]
   },
   {
     "slug": "code",
