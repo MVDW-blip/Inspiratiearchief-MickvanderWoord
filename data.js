@@ -37,11 +37,6 @@ window.COLLECTIONS = [
         "image": "images/links/osiris-ai.jpg"
       },
       {
-        "title": "Simon Denny",
-        "url": "https://simondenny.net/",
-        "image": "images/links/simon-denny.jpg"
-      },
-      {
         "title": "Peim van der Sloot",
         "url": "https://peim.cargo.site/",
         "image": "images/links/peim-van-der-sloot.jpg"
@@ -60,11 +55,6 @@ window.COLLECTIONS = [
         "title": "McDonald's in 2002 – Web Design Museum",
         "url": "https://www.webdesignmuseum.org/gallery/mcdonalds-in-2002",
         "image": "images/links/mcdonalds-2002.jpg"
-      },
-      {
-        "title": "Éamonn Freel",
-        "url": "https://eamonnfreel.com/",
-        "image": "images/links/eamonn-freel.jpg"
       },
       {
         "title": "Supernormal stimulus",
@@ -95,16 +85,6 @@ window.COLLECTIONS = [
         "title": "Silvia Dal Dosso – The Deep Mellow Valley",
         "url": "https://networkcultures.org/longform/2024/01/11/the-deep-mellow-valley/",
         "image": "images/links/deep-mellow-valley.jpg"
-      },
-      {
-        "title": "Jordan Wolfson – Eye Contact (Design Milk)",
-        "url": "https://design-milk.com/eye-contact-jordan-wolfsons-high-tech-sculpture/",
-        "image": "images/links/jordan-wolfson-eye-contact.jpg"
-      },
-      {
-        "title": "Stine Deja",
-        "url": "https://www.stinedeja.com/",
-        "image": "images/links/stine-deja.jpg"
       },
       {
         "title": "Stine Deja – Last Resort (Refresh, ZHdK)",
@@ -200,16 +180,6 @@ window.COLLECTIONS = [
         "title": "The Media Equation – Byron Reeves & Clifford Nass (CSLI Publications)",
         "url": "https://web.stanford.edu/group/cslipublications/cslipublications/site/1575860538.shtml",
         "image": "images/links/media-equation.jpg"
-      },
-      {
-        "title": "Ian Cheng – BOB (Bag Of Beliefs)",
-        "url": "https://iancheng.com/BOB",
-        "image": "images/links/ian-cheng-bob.jpg"
-      },
-      {
-        "title": "Patricia Piccinini",
-        "url": "https://patriciapiccinini.net/",
-        "image": "images/links/patricia-piccinini.jpg"
       },
       {
         "title": "Intieme gesprekken van miljoenen chatbotgebruikers dreigen verkocht te worden (NOS Nieuwsuur)",
@@ -347,6 +317,7 @@ window.COLLECTIONS = [
       "0b9e945a48066a02958c541b1ffcce54.jpg",
       "300d29c33eec6cea88ae7de87fa93e17.jpg",
       "c0bef35ed58c1ffa52684ee6e098c42e.jpg",
+      "large_3f371c81b1d07205a49d5616781c1746.jpg",
       "274d52338f976494e689fca92dda0d8d.jpg",
       "6259b04a7c3c9b182350fc2499ba31d1.jpg",
       "3ec2bc60ae93fb8e0fb2cf5bb28f098b.jpg",
@@ -375,6 +346,8 @@ window.COLLECTIONS = [
       "670ac9e1f28153ca29c5b579c3196a2b.jpg",
       "69fefa1143d0f97c41b2f24f_1909 Kraupa Tuskany Zeidler4633 photo__def_image-web.jpg",
       "a6676da070cc64c31ee908159558e0e5.jpg",
+      "SD_SecretPower_InstallationView_MarcianaLibrary_PhotoJensZiehe_024.jpg",
+      "sd-24_xxx2.jpg",
       "60312ca914e5e0b2de99bce2_Katja Novitskova Approximation (2jk40 chimera surface ligand, fruit fly).jpg",
       "60312f8a56323c3bac691bf6_Katja Novitskova approximation (trail camera vision, hyena).jpg",
       "60313625bbbc281759ff3dc6_Katja Novitskova Approximation (C elegans dendrite endings AWA, AWB, AWC, AFD).jpg",
@@ -384,6 +357,7 @@ window.COLLECTIONS = [
       "IMG_0947.mp4",
       "IMG_0948.jpeg",
       "IMG_0949.jpeg",
+      "Jordan_Wolfson_David_Zwirner_1.jpg",
       "IMG_0967.jpeg",
       "schermopname-2026-11-04.mp4",
       "20_tomputman_thisartfair2022.jpg",
@@ -462,7 +436,11 @@ window.COLLECTIONS = [
       "steentijdtransparancy_bot.png": "https://www.europeana.eu/nl/item/181/share3d_1188",
       "24hrs+of+photos_Festival+d'image_1.jpg": "https://www.erikkessels.com/24hrs-in-photos",
       "24hrs+of+photos_Festival+d'image_2.jpg": "https://www.erikkessels.com/24hrs-in-photos",
-      "priest+arles.jpg": "https://www.erikkessels.com/24hrs-in-photos"
+      "priest+arles.jpg": "https://www.erikkessels.com/24hrs-in-photos",
+      "SD_SecretPower_InstallationView_MarcianaLibrary_PhotoJensZiehe_024.jpg": "https://simondenny.net/",
+      "sd-24_xxx2.jpg": "https://simondenny.net/",
+      "Jordan_Wolfson_David_Zwirner_1.jpg": "https://design-milk.com/eye-contact-jordan-wolfsons-high-tech-sculpture/",
+      "large_3f371c81b1d07205a49d5616781c1746.jpg": "https://iancheng.com/BOB"
     }
   },
   {
