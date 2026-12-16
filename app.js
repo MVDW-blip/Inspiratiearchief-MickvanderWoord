@@ -41,7 +41,11 @@ all.filter(c => c.sections).forEach(c => {
   }));
 });
 const charHit = (c, f) => charOf.get(c.folder + "/" + f);
-const out = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>`;
+// een blauwe link naar buiten (zonder pijltje, net als de links onder de beelden)
+const out = (url, label) => `<a class="ext-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+// tekst met links: [deelvraag 1](karakters.html) wordt een blauwe link; de rest blijft gewone tekst
+const richText = t => esc(t).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (m, label, url) =>
+  `<a class="text-link" href="${url}"${/^https?:/i.test(url) ? ' target="_blank" rel="noopener"' : ""}>${label}</a>`);
 
 /* ---------- Eigen bewerkingen (opgeslagen in deze browser) ---------- */
 const EDIT_KEY = "inspiratiearchief-edits";
@@ -150,22 +154,20 @@ function makeImageBlock(c, f, i, items) {
   const cell = document.createElement("figure");
   cell.className = imageLink(c, f) ? "cell has-link" : "cell";
   cell.dataset.order = i; // de oorspronkelijke plek, voor Reset
-  // op de karakterpagina staat de naam onder het beeld; een klik erop gaat naar de uitleg
-  const hit = current === "karakters" && charHit(c, f);
   cell.innerHTML = `
     <div class="cell-img">${isHtml(f)
       ? `<iframe class="floater" src="${src(c, f)}${c.page === "code" ? "#tegel" : ""}" title="${esc(c.title)} – ${pad(i + 1, 3)}" loading="lazy" scrolling="no"></iframe>`
       : isVideo(f)
       ? `<video class="floater" src="${src(c, f)}" muted loop playsinline preload="none" draggable="false"></video>`
       : `<img class="floater" src="${view(c, f)}" alt="" loading="lazy" draggable="false">`}</div>
-    <figcaption>${hit ? `<a href="#karakter-${hit.k.nr}">${pad(hit.k.nr)} ${esc(hit.k.name)}</a>` : c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}${imgLinkTag(c, f)}</figcaption>`;
+    <figcaption>${c.page === "code" ? esc(testName(f)) : pad(i + 1, 3)}${pdfLink(c, f)}${imgLinkTag(c, f)}</figcaption>`;
   // een html-tegel laat de klik door (pointer-events: none), dus die vangen we op het vak eromheen
   const target = isHtml(f) ? cell.querySelector(".cell-img") : cell.querySelector(".floater");
   target.addEventListener("click", () => openLightbox(items, i));
   // ook met het toetsenbord: Tab om erheen te gaan, Enter om te openen
   target.tabIndex = 0;
   target.setAttribute("role", "button");
-  target.setAttribute("aria-label", hit ? `${hit.k.name} – open groot` : `${c.title} ${isHtml(f) && c.page === "code" ? testName(f) : pad(i + 1, 3)} – open groot`);
+  target.setAttribute("aria-label", `${c.title} ${isHtml(f) && c.page === "code" ? testName(f) : pad(i + 1, 3)} – open groot`);
   target.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(items, i); } });
   if (isVideo(f)) whenVisible.observe(target);
   // een html-tegel voelt de muis niet zelf: geef door waar hij is
@@ -215,45 +217,63 @@ function makeLinkBlock(c, link, i) {
   return a;
 }
 
-/* ---------- Uitleg bij de karakters, onder de beelden ---------- */
-function makeCharacters(c, items) {
-  const info = document.createElement("div");
-  info.className = "chars";
+/* ---------- Karakters: per groep een raster, zoals bij de thema's ---------- */
+// Onder elk beeld de naam met een blauwe link naar de bron, en daaronder de uitleg. Een karakter zonder beeld
+// krijgt een grijs vak met zijn naam. Heeft een karakter meer beelden, dan staat de uitleg onder het eerste.
+function makeCharacters(c) {
+  const box = document.createElement("div");
+  box.className = "chars";
+  // alle beelden in de volgorde van de pagina: daarmee blader je in het grote beeld
+  const items = c.sections.flatMap(s => s.characters.flatMap(k => (k.images || []).map(b => ({ c, f: b.file }))));
   if (c.notes) {
-    info.insertAdjacentHTML("beforeend", `
+    box.insertAdjacentHTML("beforeend", `
       <section class="char-section">
         <h3>${esc(c.notes.title)}</h3>
         <div class="char-grid">${c.notes.items.map(([b, t]) => `<p class="char-note"><b>${esc(b)}</b> ${esc(t)}</p>`).join("")}</div>
       </section>`);
   }
+  let order = 0;
   c.sections.forEach(s => {
     const sec = document.createElement("section");
     sec.className = "char-section";
-    sec.innerHTML = `<h3>${esc(s.title)}</h3><p class="char-intro">${esc(s.text)}</p><div class="char-grid"></div>`;
-    const grid = sec.querySelector(".char-grid");
+    sec.innerHTML = `<h3>${esc(s.title)}</h3><p class="char-intro">${esc(s.text)}</p><div class="gallery"></div>`;
+    const grid = sec.querySelector(".gallery");
     s.characters.forEach(k => {
-      const el = document.createElement("article");
-      el.className = "char";
-      el.id = "karakter-" + k.nr;
-      el.innerHTML = `
-        <h4><span>${pad(k.nr)}</span> ${esc(k.name)}</h4>
+      const imgs = k.images || [];
+      if (!imgs.length) grid.appendChild(charCell(c, k, null, items, order++));
+      imgs.forEach((b, n) => grid.appendChild(charCell(c, k, n === 0 ? b : null, items, order++, b.file)));
+    });
+    box.appendChild(sec);
+  });
+  return box;
+}
+
+// first: het (eerste) beeld met de uitleg eronder; file zonder first: een extra beeld van hetzelfde karakter
+function charCell(c, k, first, items, order, file = first && first.file) {
+  const [src0, ...more] = k.sources || [];
+  let cell;
+  if (file) {
+    cell = makeImageBlock(c, file, items.findIndex(it => it.f === file), items);
+    cell.querySelector(".floater").setAttribute("aria-label", `${k.name} – open groot`);
+  } else {
+    cell = document.createElement("figure");
+    cell.className = "cell";
+    cell.innerHTML = `<div class="cell-img"><div class="floater char-empty">${esc(k.name)}</div></div><figcaption></figcaption>`;
+  }
+  cell.dataset.order = order;
+  cell.classList.add("has-link");
+  cell.querySelector("figcaption").innerHTML = `${pad(k.nr)} ${esc(k.name)}${src0 ? ` <a class="img-link" href="${esc(src0[1])}" target="_blank" rel="noopener">${esc(domain(src0[1]))}</a>` : ""}`;
+  if (first || !file) {
+    cell.id = "karakter-" + k.nr;
+    cell.classList.add("char");
+    cell.insertAdjacentHTML("beforeend", `
+      <div class="char-text">
         <p class="char-by">${esc(k.by)}</p>
         <p>${esc(k.text)}</p>
-        <p class="char-src">${(k.sources || []).map(([label, url]) => out(url, label)).join("")}</p>`;
-      // is er beeld? dan opent "beeld" het groot
-      const at = items.findIndex(it => (k.images || []).some(b => b.file === it.f));
-      if (at >= 0) {
-        const b = document.createElement("button");
-        b.textContent = "beeld";
-        b.setAttribute("aria-label", "beeld van " + k.name);
-        b.onclick = () => openLightbox(items, at);
-        el.querySelector(".char-src").prepend(b);
-      }
-      grid.appendChild(el);
-    });
-    info.appendChild(sec);
-  });
-  return info;
+        ${more.length ? `<p class="char-src">${more.map(([label, url]) => out(url, label)).join("")}</p>` : ""}
+      </div>`);
+  }
+  return cell;
 }
 
 /* ---------- Index: één vierkant, beelden die na elkaar opploppen ---------- */
@@ -575,15 +595,16 @@ function buildArchief() {
     const h = sec.querySelector(".theme-title");
     const p = sec.querySelector(".theme-text");
     h.textContent = c.title;
-    p.textContent = c.text || "";
+    p.innerHTML = richText(c.text || "");
     const q = sec.querySelector(".theme-q");
-    q.textContent = c.question || "";
+    q.innerHTML = richText(c.question || "");
     editable(q, c.slug + ".question", v => (c.question = v));
     editable(h, c.slug + ".title", v => (c.title = v));
     editable(p, c.slug + ".text", v => (c.text = v));
 
     const grid = sec.querySelector(".gallery");
-    items.forEach((it, i) => grid.appendChild(makeImageBlock(c, it.f, i, items)));
+    if (c.sections) grid.replaceWith(makeCharacters(c)); // de karakters: per groep een raster met uitleg
+    else items.forEach((it, i) => grid.appendChild(makeImageBlock(c, it.f, i, items)));
     // eigen html-werk (bijv. een test-out): draait gewoon in de pagina, na de beelden.
     // Geen tekst eronder, alleen "open ↗"; de titel is er alleen voor schermlezers.
     if (c.embeds && c.embeds.length) {
@@ -599,7 +620,6 @@ function buildArchief() {
       });
       sec.appendChild(eg);
     }
-    if (c.sections) sec.appendChild(makeCharacters(c, items));
     // websites onderaan het thema, in een eigen rij
     if (links.length) {
       const linkGrid = document.createElement("div");

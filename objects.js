@@ -3,7 +3,6 @@
 // - start: beginplek als deel van de breedte en hoogte van het scherm (0–1).
 // - glass: true maakt het object van glas in plaats van metaal.
 // - sway: true laat het wiegen in plaats van ronddraaien.
-// - face: true maakt het gezichtje: dat heeft geen model nodig (laat "model" leeg), zie makeFace in object.js.
 // Je kunt dit ook doen in de Archief Editor: "index" → "+ Pagina" (sleep een .stl of .obj).
 
 window.OBJECTS = [
@@ -44,16 +43,6 @@ window.OBJECTS = [
     "start": [
       0.1,
       0.08
-    ]
-  },
-  {
-    "model": "",
-    "face": true,
-    "link": "karakters.html",
-    "label": "de karakters achter AI",
-    "start": [
-      0.05,
-      0.76
     ]
   }
 ];

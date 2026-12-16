@@ -12,6 +12,7 @@
 // - Karakters (pagina "karakters"): per karakter { name, by, text, images, sources } onder "sections"; de nummers maakt de site zelf.
 //   Een beeld staat op twee plekken: bij het karakter (file, credit, url naar het origineel) en in "images" (het raster).
 // - In "text" en "question" maakt \n een nieuwe regel.
+//   Een link in de tekst? Schrijf [tekst](adres), bijv. [deelvraag 1](karakters.html): die wordt blauw en klikbaar.
 // - Een .html-bestand in "images" (bijv. iets in code) draait als vierkant tegeltje in het raster; een klik opent hem groot.
 // - 24 days: nieuwe dagen (vanaf dag 15) komen tussen "24days-2" (de nieuwe vraag) en "24days" (dag 1 t/m 14), nieuwste bovenaan.
 
@@ -21,7 +22,7 @@ window.COLLECTIONS = [
     "page": "themas",
     "title": "Grey matter V1",
     "question": "Tussen het dagelijks leven door vergeten we haast dat we zelf ook dieren zijn, met een grijze massa die ontstaan is voor een wereld die niet meer bestaat. Door de acceleratie vervaagt de grens tussen de ‘echte’ en de ‘zelfgemaakte’ wereld steeds verder.\n\nIn een wereld die we steeds minder begrijpen vertalen we ons eigen binnenste naar de dingen om ons heen en zien onszelf daarin terug. Zo maken we het onbekende vertrouwd en het levenloze levend.\n\nMaar wat is onze relatie met deze neppe narratieven? Gaan we hierin mee om onszelf te begrijpen? Hoe verhoudt de menselijke biologie zich tegenover deze versnellende technologie? Moeten we een uitweg vinden of is overgave ook een weg?",
-    "text": "deelvraag 1: \nHoe worden we misleid door een vertrouwd gezicht gekoppeld aan een AI, en hoe vertrouwen we steeds meer hierin. Wat verdwijnt er uit beeld zodra we het onbegrijpelijke vertrouwd maken?\n\nDeelvraag2:\nHoe verschuift de grens tussen leven en gemaakt, en hoe worden grenzen verlegd door expirimenten met menselijke neuronen op een chip, waarom hechten we meer emotie voor een gezicht in plaats van voor cellen?",
+    "text": "[deelvraag 1](karakters.html): \nHoe worden we misleid door een vertrouwd gezicht gekoppeld aan een AI, en hoe vertrouwen we steeds meer hierin. Wat verdwijnt er uit beeld zodra we het onbegrijpelijke vertrouwd maken?\n\nDeelvraag2:\nHoe verschuift de grens tussen leven en gemaakt, en hoe worden grenzen verlegd door expirimenten met menselijke neuronen op een chip, waarom hechten we meer emotie voor een gezicht in plaats van voor cellen?",
     "links": [
       {
         "title": "Library of Alexandria",
@@ -1247,7 +1248,7 @@ window.COLLECTIONS = [
     "page": "karakters",
     "title": "De karakters achter AI",
     "question": "",
-    "text": "89 mascottes, companions, robots en monsters die kunstmatige intelligentie een gezicht geven, van 1770 tot december 2026. Klik op een beeld voor de maker en het origineel, of op de naam eronder voor de uitleg.",
+    "text": "89 mascottes, companions, robots en monsters die kunstmatige intelligentie een gezicht geven, van 1770 tot december 2026. Onder elk beeld staat wie het karakter is en waarom het zo kijkt; de blauwe link gaat naar de bron. Klik op een beeld voor de maker en het origineel.",
     "links": [
       {
         "title": "Big tech is weaponising cuteness (Dazed)",

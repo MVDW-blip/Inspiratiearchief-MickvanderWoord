@@ -17,8 +17,8 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
 - `alles.html` — alle beelden van de hele site op één pagina.
 - `code.html` — code tests: honderddertien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
-- `karakters.html` — de karakters achter AI: bovenaan alle beelden, daaronder per karakter de uitleg met bronnen, en
-  onderaan een leeslijst (ingang: het gezichtje op de index, dat naar je muis kijkt). De naam onder een beeld springt naar de uitleg.
+- `karakters.html` — de karakters achter AI: per groep een raster zoals bij de thema's, onder elk beeld de naam met een
+  blauwe link naar de bron en de uitleg, en onderaan een leeslijst (ingang: "deelvraag 1" in de tekst van Grey matter V1).
 - `connectors.html` — overige connecties.
 - `24days.html` — de 24 days challenge, per dag.
 - `presearch.html` — presearch 2 en daaronder presearch 1, op datum genummerd. Pdf's en .ai-bestanden
