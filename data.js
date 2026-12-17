@@ -21,8 +21,8 @@ window.COLLECTIONS = [
     "slug": "greymatterv1",
     "page": "themas",
     "title": "Grey matter V1",
-    "question": "Tussen het dagelijks leven door vergeten we haast dat we zelf ook dieren zijn, met een grijze massa die ontstaan is voor een wereld die niet meer bestaat. Door de acceleratie vervaagt de grens tussen de ‘echte’ en de ‘zelfgemaakte’ wereld steeds verder.\n\nIn een wereld die we steeds minder begrijpen vertalen we ons eigen binnenste naar de dingen om ons heen en zien onszelf daarin terug. Zo maken we het onbekende vertrouwd en het levenloze levend.\n\nMaar wat is onze relatie met deze neppe narratieven? Gaan we hierin mee om onszelf te begrijpen? Hoe verhoudt de menselijke biologie zich tegenover deze versnellende technologie? Moeten we een uitweg vinden of is overgave ook een weg?",
-    "text": "[deelvraag 1](karakters.html): \nHoe worden we misleid door een vertrouwd gezicht gekoppeld aan een AI, en hoe vertrouwen we steeds meer hierin. Wat verdwijnt er uit beeld zodra we het onbegrijpelijke vertrouwd maken?\n\nDeelvraag2:\nHoe verschuift de grens tussen leven en gemaakt, en hoe worden grenzen verlegd door expirimenten met menselijke neuronen op een chip, waarom hechten we meer emotie voor een gezicht in plaats van voor cellen?",
+    "question": "Tussen het dagelijks leven door vergeten we haast dat we zelf ook dieren zijn, met een grijze massa die ontstaan is voor een wereld die niet meer bestaat. Door de acceleratie vervaagt de grens tussen de ‘echte’ en de ‘zelfgemaakte’ wereld steeds verder.\n\nBeginnen we deze wereld steeds minder te begrijpen en vertalen we daarom ons eigen binnenste naar vertrouwde dingen om ons heen? Is dit een manier om het onbekende vertrouwd te maken en het levenloze levend?\n\nWat is onze relatie met deze narratieven, Gaan we hierin mee om onszelf te begrijpen? Hoe verhoudt de menselijke biologie zich tegenover deze versnellende technologie? Moeten we een uitweg vinden of is overgave ook een weg?",
+    "text": "deelvraag 1: \nHoe worden we misleid door een vertrouwd gezicht gekoppeld aan een AI?\n wat zijn redenen van bedrijven om iets ongrijpbaars vertrouwd eruit te laten zien? \nwat verdwijnt hier uit beeld zodra we het onbegrijpelijke vertrouwd maken?\n----------------------------------------\nHoe kan ik meer bewustwording creeeren rond het inzetten van big tech van een betrouwbaar masker aan een ongewaakt beest?\n\n[check onderzoek](karakters.html)\n\nDeelvraag2:\nHoe kan ik de grens vinden tussen 'echt' leven en ‘gemaakt leven’. Hoe worden grenzen verlegd door expirimenten met menselijke neuronen op een chip en wat zijn de beweegredenen hiervoor (efficientie? energie besparing? minder dierenleed?). Hoe ver kunnen we dit rekken en waneer gaat het te ver? \n\nVervolgvraag / overkoepelende vraag voor beide thema's: waarom hechten we meer emotie voor een gezicht/karakter in plaats van voor cellen/het grote AI beest?",
     "links": [
       {
         "title": "Library of Alexandria",
@@ -247,6 +247,8 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "Scherm_afbeelding 2026-12-16 om 13.08.25.jpg",
+      "Friend.com_subway_ad_defaced.jpg",
       "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg",
       "rectangle_large_type_2_74cbf2d003036166ca02d68feb2260df-2581231915.jpg",
       "0829d3a1d4ddd48990c23066e9816fcef5d65219-4124x2749.jpg",
@@ -447,7 +449,9 @@ window.COLLECTIONS = [
       "Jordan_Wolfson_David_Zwirner_1.jpg": "https://design-milk.com/eye-contact-jordan-wolfsons-high-tech-sculpture/",
       "large_3f371c81b1d07205a49d5616781c1746.jpg": "https://iancheng.com/BOB",
       "rectangle_large_type_2_74cbf2d003036166ca02d68feb2260df-2581231915.jpg": "https://note.com/google_gemini/n/n4bc7c828daff?hl=en",
-      "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg": "https://openai.com/nl-NL/index/introducing-dots/"
+      "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg": "https://openai.com/nl-NL/index/introducing-dots/",
+      "Scherm_afbeelding 2026-12-16 om 13.08.25.jpg": "https://friend.com/",
+      "Friend.com_subway_ad_defaced.jpg": "https://friend.com/"
     }
   },
   {
@@ -1246,9 +1250,9 @@ window.COLLECTIONS = [
   {
     "slug": "karakters",
     "page": "karakters",
-    "title": "De karakters achter AI",
+    "title": "het masker op AI",
     "question": "",
-    "text": "89 mascottes, companions, robots en monsters die kunstmatige intelligentie een gezicht geven, van 1770 tot december 2026. Onder elk beeld staat wie het karakter is en waarom het zo kijkt; de blauwe link gaat naar de bron. Klik op een beeld voor de maker en het origineel.",
+    "text": "Bronnen voor onderzoek",
     "links": [
       {
         "title": "Big tech is weaponising cuteness (Dazed)",
