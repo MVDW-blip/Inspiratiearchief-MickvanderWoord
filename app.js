@@ -3,6 +3,10 @@
 
 const all = window.COLLECTIONS || [];
 const current = document.body.dataset.page; // "index", "themas", "connectors", "24days", "presearch" of "alles"
+// telefoon of tablet: geen muis om ergens "overheen te gaan" of te volgen. Dan geen zwevende objecten op de index
+// maar tekstlinks, en geen Glue en Heatmap (zie ook object.js en html.touch in style.css)
+const TOUCH = matchMedia("(hover: none) and (pointer: coarse)").matches;
+document.documentElement.classList.toggle("touch", TOUCH);
 const pad = (n, l = 2) => String(n).padStart(l, "0");
 const src = (c, f) => encodeURI(c.folder + "/" + f);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
@@ -131,14 +135,16 @@ function buildChrome() {
   document.getElementById("archief").before(nav);
   const bar = document.createElement("div");
   bar.className = "toolbar";
-  if (current === "notities") bar.append(heatBtn); // geen beelden om mee te spelen
-  else bar.append(glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn);
+  const tools = current === "notities" ? [heatBtn] // geen beelden om mee te spelen
+    : [glueBtn, replaceBtn, flyBtn, transBtn, invertBtn, resetBtn, heatBtn];
+  // op een aanraakscherm geen Glue en Heatmap: die volgen de muis
+  bar.append(...tools.filter(b => !TOUCH || (b !== glueBtn && b !== heatBtn)));
   // rechtsonder: het schuifje (even breed als de werkbalk) met de werkbalk eronder
   const dock = document.createElement("div");
   dock.className = "dock";
   if (document.querySelector(".gallery:not(.link-gallery)")) dock.append(acrossSlider());
-  dock.append(bar);
-  document.body.append(dock);
+  if (bar.children.length) dock.append(bar);
+  if (dock.children.length) document.body.append(dock);
 }
 
 function tool(label, icon, onclick) {
@@ -327,9 +333,27 @@ function buildIndex() {
   // wie rust wil (systeeminstelling "verminder beweging") krijgt geen geflikker
   setInterval(next, matchMedia("(prefers-reduced-motion: reduce)").matches ? 2500 : INTERVAL);
 
+  // op een telefoon: gewone tekstlinks onder het vierkant (pas als objects.js er ook is)
+  if (TOUCH) return document.addEventListener("DOMContentLoaded", indexLinks);
   // zwevende tekstlinks naar losse pagina's
   // presearch (1 en 2): een wazig stoplicht, rood; groen zodra je erover gaat
   drift("presearch", "presearch.html", 0.9, true);
+}
+
+/* ---------- Index op een telefoon: tekstlinks in plaats van zwevende dingen ---------- */
+// De 3D-objecten, het stoplicht en het gele briefje vragen om een muis (en de 3D-objecten verschijnen niet op
+// elke iPhone). Op een aanraakscherm staan dezelfde pagina's daarom als tekst onder het vierkant.
+function indexLinks() {
+  const list = [
+    ...(window.OBJECTS || []).map(o => [o.label, o.link]),
+    ["presearch", "presearch.html"],
+    ...(window.NOTES ? [["notities", "notities.html"]] : []),
+  ];
+  const nav = document.createElement("nav");
+  nav.className = "index-links";
+  nav.setAttribute("aria-label", "pagina's");
+  nav.innerHTML = list.map(([label, href]) => `<a href="${encodeURI(href)}">${esc(label)}</a>`).join("");
+  document.querySelector(".pop").append(nav);
 }
 
 /* ---------- Notities (notities.html) ---------- */
@@ -1275,7 +1299,9 @@ const heatBtn = tool("Heatmap", "◉", () => setHeat(!heatStore.on));
 /* ---------- Start ---------- */
 if (current === "index") {
   buildIndex();
-  indexNote();
+  if (!TOUCH) indexNote();
+}
+if (current === "index" && !TOUCH) {
   // op de index alleen de Heatmap-knop (er is daar geen raster om mee te spelen)
   const bar = document.createElement("div");
   bar.className = "toolbar";
@@ -1302,4 +1328,4 @@ if (current === "notities") {
 }
 
 // stond de heatmap aan op de vorige pagina, dan staat hij hier ook aan
-setHeat(!!heatStore.on);
+setHeat(!TOUCH && !!heatStore.on);

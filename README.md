@@ -14,6 +14,8 @@ Wijzigingen pushen met GitHub Desktop → **Push origin**; na 1–3 minuten staa
 - `index.html` — de index: een vierkant met willekeurig opploppende beelden uit de thema's,
   zwevende 3D-objecten (metaal: overige connecties; glas: 24 days challenge en alle beelden)
   en een zwevend, wazig rood stoplicht naar presearch (wordt groen als je erover gaat).
+  Op een telefoon of tablet (geen muis) staan die pagina's als tekstlinks onder het vierkant, zonder 3D;
+  op code tests wordt het object dan een knop "verras me", en de werkbalk heeft daar geen Glue en Heatmap.
 - `alles.html` — alle beelden van de hele site op één pagina.
 - `code.html` — code tests: honderddertien effecten in code, als proef voor een portfolio (ingang: de zwevende `</>` op de index).
 - `themas.html` — het thema Grey matter V1: titel, tekst, alle beelden uit `images/greymatterv1/` en onderaan de websites.
