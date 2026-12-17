@@ -816,3 +816,36 @@ body[data-page="code"] .heat-route :is(span, b, a:hover) { color: #fff; }
   .toolbar { grid-auto-columns: 1fr; grid-auto-rows: 50px; }
   .tool { padding: 5px; font-size: 9px; }
 }
+
+/* ---------- Telefoon en tablet (html.touch, zie app.js): geen muis ---------- */
+/* index: geen zwevende objecten, stoplicht en briefje, maar tekstlinks onder het vierkant */
+.touch body[data-page="index"] { overflow: auto; }
+.touch #home { min-height: 100vh; min-height: 100svh; padding: calc(var(--pad) + 36px) var(--pad); }
+.touch .pop { width: min(78vmin, 560px); }
+.index-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  padding-top: 18px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.index-links a { padding: 6px 0; }
+.index-links a:active { color: #444; }
+/* code tests: het zwevende object wordt een tekstknop */
+.surprise {
+  position: fixed;
+  z-index: 9999;
+  left: var(--pad);
+  bottom: var(--pad);
+  padding: 10px 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  background: var(--soft);
+  color: var(--ink);
+}
+/* de werkbalk (zonder Glue en Heatmap) blijft klein rechtsonder, in plaats van de hele onderkant te bedekken */
+@media (max-width: 560px) {
+  .touch .dock { left: auto; }
+  .touch .toolbar { grid-auto-columns: 48px; grid-auto-rows: 48px; }
+}

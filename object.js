@@ -8,11 +8,6 @@
 
 // Gewoon script (geen module), zodat het ook werkt als je index.html direct vanuit de map opent.
 (async () => {
-const THREE = await import("three");
-const { STLLoader } = await import("three/addons/loaders/STLLoader.js");
-const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js");
-const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
-
 const here = document.body.dataset.page;
 const own = here !== "index"; // op een andere pagina dan de index zweeft alleen het eigen object van die pagina
 // grootte van een object op het scherm (px); op een telefoon kleiner, anders zitten ze in de weg
@@ -21,6 +16,31 @@ const SPEED = 1.6;   // drijfsnelheid (px per frame)
 
 // de lijst staat in objects.js (ook aan te passen in de Archief Editor)
 const OBJECTS = (window.OBJECTS || []).filter(o => !own || o.link === here + ".html");
+
+// een klik op het eigen object (code tests) opent een willekeurige test
+const surprise = () => {
+  const tiles = document.querySelectorAll(".cell-img:has(> iframe)");
+  if (tiles.length) tiles[Math.floor(Math.random() * tiles.length)].click();
+};
+
+// Telefoon of tablet: geen 3D (verschijnt niet op elke iPhone, en je kunt er niet overheen gaan).
+// Op de index staan de pagina's dan als tekstlinks onder het vierkant (app.js); hier wordt het eigen object
+// een tekstknop.
+if (matchMedia("(hover: none) and (pointer: coarse)").matches) {
+  if (own && OBJECTS.length) {
+    const b = document.createElement("button");
+    b.className = "surprise";
+    b.textContent = "verras me";
+    b.onclick = surprise;
+    document.body.appendChild(b);
+  }
+  return;
+}
+
+const THREE = await import("three");
+const { STLLoader } = await import("three/addons/loaders/STLLoader.js");
+const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js");
+const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
 
 // Model laden. Stl: online via het bestand, direct vanuit de map via de kopie in .stl.js
 async function loadBuffer(o) {
@@ -121,8 +141,7 @@ function makeFloater(o, i) {
   // op de eigen pagina: een klik opent een willekeurige test
   if (own) box.addEventListener("click", e => {
     e.preventDefault();
-    const tiles = document.querySelectorAll(".cell-img:has(> iframe)");
-    if (tiles.length) tiles[Math.floor(Math.random() * tiles.length)].click();
+    surprise();
   });
   document.body.appendChild(box);
 
