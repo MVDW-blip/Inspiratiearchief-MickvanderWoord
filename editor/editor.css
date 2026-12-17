@@ -424,3 +424,58 @@ body.on-index .nav { max-height: calc(100vh - 3 * var(--pad) - 96px); }
 .junk-t { outline: none; cursor: text; }
 .junk-new time { color: #c8c8c8; }
 .junk-ta::placeholder, .note-src::placeholder { color: #c8c8c8; }
+
+/* ---------------------------------------------------------------- karakters (karakters.html) */
+/* zoals op de site: per groep een raster, onder elk beeld de naam, de uitleg en de bronnen */
+.chars [data-ph]:empty::before { content: attr(data-ph); color: #c8c8c8; }
+.chars [contenteditable] { outline-offset: 2px; }
+/* niet alle velden tegelijk omlijnen: alleen het veld onder je muis */
+.theme:hover .chars [contenteditable] { outline-color: transparent; }
+.theme:hover .chars [contenteditable]:hover { outline-color: var(--mid); }
+.chars [contenteditable]:focus, .theme:hover .chars [contenteditable]:focus { outline-color: var(--ink); }
+
+.grp-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 18px; }
+.grp-head h3 { min-width: 60px; }
+.grp-tools { display: flex; gap: 14px; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); opacity: 0; transition: opacity 0.15s ease; }
+.char-section:hover > .grp-head .grp-tools, .grp-tools:focus-within { opacity: 1; }
+.grp-tools button:hover, .char-tools button:hover, .src-add:hover, .char-url:hover, .char-link:hover { color: #444; }
+.grp-tools .del:hover, .char-tools .del:hover, .src-x:hover { color: var(--red); }
+
+.char-note { position: relative; }
+.char-note .note-x { margin-left: 4px; }
+.char-note:hover .note-x { opacity: 1; }
+
+.chars .cell figcaption { white-space: normal; overflow: visible; }
+.char-link { color: var(--link); }
+.char-link:hover { text-decoration: underline; }
+.chars .cell-img[draggable="true"] img, .chars .cell-img[draggable="true"] video { cursor: grab; }
+.chars .char-empty { flex-direction: column; gap: 6px; color: var(--ink); cursor: pointer; }
+.chars .char-empty i { font-style: normal; font-weight: 400; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.chars .char-empty:hover i { color: #444; }
+.chars .char-missing .cell-img { background: var(--soft); }
+
+.char-credit { display: flex; flex-wrap: wrap; column-gap: 6px; margin: 4px 0 0; font-size: 11px; letter-spacing: 0.04em; color: #b9b9b9; }
+.char-credit [data-field] { color: var(--muted); }
+.char-url { color: #b9b9b9; }
+
+.char-src .src { display: inline-flex; align-items: baseline; gap: 5px; }
+.src-label { color: var(--link); }
+.src-url, .src-up, .src-x { display: none; color: #b9b9b9; }
+.src:hover .src-url, .src:hover .src-up, .src:hover .src-x, .src:focus-within .src-url { display: inline; }
+.src-add { color: #b9b9b9; }
+.char-tools { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 10px; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.chars .src-add, .char-tools { opacity: 0; transition: opacity 0.15s ease; }
+.chars .char:hover .src-add, .chars .char:hover .char-tools, .char-tools:focus-within { opacity: 1; }
+
+/* nieuw karakter: een leeg vak aan het eind van elke groep */
+.char-add {
+  align-self: start;
+  min-height: 120px;
+  border: 1px dashed var(--mid);
+  color: var(--muted);
+  font-size: 12px;
+  opacity: 0.6;
+  transition: opacity 0.15s ease;
+}
+.char-section:hover .char-add { opacity: 1; }
+.char-add:hover { color: var(--ink); border-color: var(--ink); }

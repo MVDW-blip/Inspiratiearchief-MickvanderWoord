@@ -261,7 +261,7 @@ function charCell(c, k, first, items, order, file = first && first.file) {
     cell.innerHTML = `<div class="cell-img"><div class="floater char-empty">${esc(k.name)}</div></div><figcaption></figcaption>`;
   }
   cell.dataset.order = order;
-  cell.classList.add("has-link");
+  if (src0) cell.classList.add("has-link");
   cell.querySelector("figcaption").innerHTML = `${pad(k.nr)} ${esc(k.name)}${src0 ? ` <a class="img-link" href="${esc(src0[1])}" target="_blank" rel="noopener">${esc(domain(src0[1]))}</a>` : ""}`;
   if (first || !file) {
     cell.id = "karakter-" + k.nr;
@@ -1063,7 +1063,7 @@ function showLightbox() {
   if (pages && lbP < pages) new Image().src = pageSrc(it.c, it.f, lbP + 1);
   const hit = charHit(it.c, it.f);
   lbCap.innerHTML = hit
-    ? `<b>${esc(hit.k.name)}</b> ${esc(hit.k.by)}<br>beeld: ${esc(hit.b.credit)} ${out(hit.b.url, "origineel")}`
+    ? `<b>${esc(hit.k.name)}</b> ${esc(hit.k.by)}${hit.b.credit || hit.b.url ? `<br>beeld: ${esc(hit.b.credit || "")} ${hit.b.url ? out(hit.b.url, "origineel") : ""}` : ""}`
     : esc(it.c.page === "code" && html ? testName(it.f) : it.c.title) + pdfLink(it.c, it.f) + imgLinkTag(it.c, it.f)
     + (html ? ` <a class="pdf-link" href="${src(it.c, it.f)}" target="_blank" rel="noopener">open los ↗</a>` : "");
   // de buren alvast laden, zodat bladeren meteen gaat

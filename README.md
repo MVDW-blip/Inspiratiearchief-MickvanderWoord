@@ -109,6 +109,15 @@ klik op een titel, vraag of tekst om hem direct aan te passen.
   archief hebt gehaald gaan dan naar de prullenbak. Staat er op GitHub een nieuwere versie, dan wordt die eerst
   samengevoegd; lukt dat niet vanzelf, dan verandert er niets en zegt de editor wat er aan de hand is.
 - **Ophalen:** is er op GitHub iets nieuws, dan staat onderin de kolom "nieuwe versie op GitHub: ophalen".
+- **Karakters (het onderzoek):** op de pagina "karakters" in de kolom bewerk je alles zoals het op de site staat.
+  Klik op een tekst om hem aan te passen: de notities bij "Wat opvalt", de naam en uitleg van een groep, en per
+  karakter de naam, wie het maakte, de uitleg, de namen van de bronnen en onder elk beeld van wie het is.
+  Ga met de muis over een karakter voor "+ beeld · + bron · ← → · verwijder karakter"; ← → schuift het een plek op
+  (aan het begin of eind van een groep naar de groep ervoor of erna). Bij een bron: klik op het adres om het te
+  veranderen, ↑ maakt hem de eerste (de blauwe link onder het beeld), × haalt hem weg. Sleep een beeld uit de Finder
+  of je browser op een karakter (of op het grijze vak) om het toe te voegen, sleep een beeld naar een ander
+  karakter om het te verhuizen, of sleep een webpagina erop om er een bron van te maken; ⌘V doet hetzelfde bij het
+  karakter onder je muis. "+ karakter" staat aan het eind van elke groep, "+ groep" en "+ notities" boven de sectie.
 - Zonder app: `python3 editor/server.py --open` (opent de editor in je browser).
 
 ## Teksten aanpassen
@@ -122,9 +131,9 @@ Pas titel, vraag en tekst van het thema aan in `data.js` en push de wijziging.
 2. Een link: voeg `{ "title": "...", "url": "...", "image": "images/links/....jpg" }`
    toe aan `links`. Het voorbeeldplaatje mag je weglaten.
 3. Video: gebruik `.mp4` (H.264). Pdf: zet elke pagina als beeld in `pages/` (zie data.js).
-4. Een karakter: kopieer in `data.js` bij `"slug": "karakters"` een karakter (`name`, `by`, `text`, `images`, `sources`).
-   Het beeld zet je in `images/karakters/` en ook in de lijst `images`; de nummers maakt de site zelf. De teksten van de
-   karakters pas je in `data.js` aan, niet in de Archief Editor.
+4. Een karakter: het makkelijkst in de Archief Editor (zie hierboven). Met de hand: kopieer in `data.js` bij
+   `"slug": "karakters"` een karakter (`name`, `by`, `text`, `images`, `sources`). Het beeld zet je in
+   `images/karakters/` en ook in de lijst `images`; de nummers maakt de site zelf.
 5. Push de wijziging met GitHub Desktop — binnen een paar minuten staat hij live.
 
 ## Zonder GitHub, lokaal testen
