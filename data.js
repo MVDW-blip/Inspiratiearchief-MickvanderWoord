@@ -1257,87 +1257,104 @@ window.COLLECTIONS = [
       {
         "title": "Big tech is weaponising cuteness (Dazed)",
         "url": "https://www.dazeddigital.com/life-culture/article/71256/1/meta-jolly-openai-jolly-big-tech-is-weaponising-cuteness",
-        "image": "images/karakters/jolly-muse-closeup.jpg"
+        "image": "images/karakters/jolly-muse-closeup.jpg",
+        "tag": "artikel"
       },
       {
         "title": "From killbots to cuddly little guys (Business Insider)",
         "url": "https://tech.yahoo.com/ai/meta-ai/articles/killbots-cuddly-little-guys-why-084301928.html",
-        "image": "images/karakters/openai-dots-group.jpg"
+        "image": "images/karakters/openai-dots-group.jpg",
+        "tag": "artikel"
       },
       {
         "title": "The psychology behind AI’s cuteness cult (The Drum)",
         "url": "https://www.thedrum.com/opinion/sian-conway-wood-the-psychology-behind-ai-s-cuteness-offensive",
-        "image": "images/karakters/clawd-claude-code.png"
+        "image": "images/karakters/clawd-claude-code.png",
+        "tag": "artikel"
       },
       {
         "title": "AI’s cute mascots want your data (Jasmin Aziz)",
         "url": "https://jasminaziz.substack.com/p/ais-cute-mascots-want-your-data",
-        "image": "images/karakters/muse-charm.jpg"
+        "image": "images/karakters/muse-charm.jpg",
+        "tag": "artikel"
       },
       {
         "title": "Adorable interactions: onderzoek naar schattige spraakassistenten (Frontiers in Communication)",
         "url": "https://www.frontiersin.org/journals/communication/articles/10.3389/fcomm.2024.1380775/epub",
-        "image": ""
+        "image": "",
+        "tag": "theorie"
       },
       {
         "title": "Applied Cuteness Research – Angela Fan (scriptie, UC Santa Cruz)",
         "url": "https://escholarship.org/uc/item/2pq071g3",
-        "image": ""
+        "image": "",
+        "tag": "theorie"
       },
       {
         "title": "Are fluffy AI avatars the new Corporate Memphis? (Marcel’s lab)",
         "url": "https://labmarcel.substack.com/p/are-fluffy-ai-avatars-the-new-corporate",
-        "image": "images/karakters/flufs.jpg"
+        "image": "images/karakters/flufs.jpg",
+        "tag": "artikel"
       },
       {
         "title": "What if the interface is a character? (Marcel’s lab)",
         "url": "https://labmarcel.substack.com/p/what-if-the-interface-is-a-character",
-        "image": "images/karakters/openai-dot-todd.jpg"
+        "image": "images/karakters/openai-dot-todd.jpg",
+        "tag": "artikel"
       },
       {
         "title": "Why AI pivoted to cute (Open Source CEO)",
         "url": "https://www.opensourceceo.com/p/ai-cute-mascots",
-        "image": "images/karakters/grok-bot-characters.jpg"
+        "image": "images/karakters/grok-bot-characters.jpg",
+        "tag": "artikel"
       },
       {
         "title": "How Chinese AI found its persona (Recode China AI)",
         "url": "https://www.recodechinaai.com/p/chinese-ai-has-a-persona",
-        "image": "images/karakters/doubao.jpg"
+        "image": "images/karakters/doubao.jpg",
+        "tag": "artikel"
       },
       {
         "title": "Characters & mascots – beeldverzameling (Memorables)",
         "url": "https://memorabl.es/inspiration/character-mascot-design",
-        "image": "images/karakters/devin-bots.jpg"
+        "image": "images/karakters/devin-bots.jpg",
+        "tag": "verzameling"
       },
       {
         "title": "ELIZA-effect – Wikipedia",
         "url": "https://en.wikipedia.org/wiki/ELIZA_effect",
-        "image": "images/karakters/eliza.jpg"
+        "image": "images/karakters/eliza.jpg",
+        "tag": "theorie"
       },
       {
         "title": "Kindchenschema, Konrad Lorenz – Wikipedia",
         "url": "https://en.wikipedia.org/wiki/Cuteness",
-        "image": ""
+        "image": "",
+        "tag": "theorie"
       },
       {
         "title": "Uncanny valley, Masahiro Mori – Wikipedia",
         "url": "https://en.wikipedia.org/wiki/Uncanny_valley",
-        "image": "images/karakters/uncanny-valley-graph.jpg"
+        "image": "images/karakters/uncanny-valley-graph.jpg",
+        "tag": "theorie"
       },
       {
         "title": "Animisme – Wikipedia",
         "url": "https://en.wikipedia.org/wiki/Animism",
-        "image": ""
+        "image": "",
+        "tag": "theorie"
       },
       {
         "title": "Humanizing Machines: menselijke trekken in taalmodellen (arXiv)",
         "url": "https://arxiv.org/html/2508.17573v2",
-        "image": ""
+        "image": "",
+        "tag": "theorie"
       },
       {
         "title": "Shoggoth with Smiley Face – Goujon & Ricci (Hybrid)",
         "url": "https://journals.openedition.org/hybrid/4880",
-        "image": "images/karakters/shoggoth-mask-anthrupad.jpg"
+        "image": "images/karakters/shoggoth-mask-anthrupad.jpg",
+        "tag": "theorie"
       }
     ],
     "folder": "images/karakters",
@@ -1345,7 +1362,6 @@ window.COLLECTIONS = [
       "jolly-muse-scene.jpg",
       "jolly-muse-closeup.jpg",
       "muse-charm.jpg",
-      "openai-dots-group.jpg",
       "openai-dot-todd.jpg",
       "openai-dot-alfred.jpg",
       "openai-dot-felipe.jpg",
@@ -1379,8 +1395,6 @@ window.COLLECTIONS = [
       "xiaoice.jpg",
       "tolan.jpg",
       "friend-ad-defaced.jpg",
-      "neuro-sama.jpg",
-      "tilly-norwood.jpg",
       "lil-miquela.jpg",
       "shudu.jpg",
       "lu-do-magalu.jpg",
@@ -1433,16 +1447,12 @@ window.COLLECTIONS = [
         [
           "Het publiek tekent mee.",
           "Het walvismeisje, Groklet en de Shoggoth zijn door gebruikers gemaakt, als commentaar naast de officiële gezichten."
-        ],
-        [
-          "Ze kunnen uit.",
-          "Tay hield het 16 uur vol. Mico werd binnen een jaar weggestopt."
         ]
       ]
     },
     "sections": [
       {
-        "title": "AI-agents en assistenten van nu",
+        "title": "Algemene eerste bronnen characters aan big tech",
         "text": "De golf van 2025 en 2026. De meeste grote AI-bedrijven geven hun agent nu een klein lijf.",
         "characters": [
           {
@@ -1506,13 +1516,7 @@ window.COLLECTIONS = [
             "name": "dots",
             "by": "OpenAI, agents in ChatGPT, 2026",
             "text": "Een hele cast in plaats van één mascotte, gelanceerd op 29 september. Vacht, accessoires, ogen, geen mond. Iedere gebruiker geeft zijn eigen dot een naam en een uiterlijk.",
-            "images": [
-              {
-                "file": "openai-dots-group.jpg",
-                "credit": "OpenAI, via Tom's Guide",
-                "url": "https://cdn.mos.cms.futurecdn.net/8VTccbXzN6iSXcm5UXhMGY.png"
-              }
-            ],
+            "images": [],
             "sources": [
               [
                 "OpenAI",
@@ -2203,51 +2207,7 @@ window.COLLECTIONS = [
             "sources": [
               [
                 "Wikipedia",
-                "https://en.wikipedia.org/wiki/Friend_(product)"
-              ]
-            ]
-          },
-          {
-            "name": "Neuro-sama",
-            "by": "Vedal, 2022",
-            "text": "Een AI die als animemeisje streamt op Twitch: taalmodel, stem en bewegende avatar in één.",
-            "images": [
-              {
-                "file": "neuro-sama.jpg",
-                "credit": "Vedal, via Wikipedia",
-                "url": "https://en.wikipedia.org/wiki/File:Neuro-sama_V3.png"
-              }
-            ],
-            "sources": [
-              [
-                "Wikipedia",
-                "https://en.wikipedia.org/wiki/Neuro-sama"
-              ],
-              [
-                "TechRadar",
-                "https://www.techradar.com/ai-platforms-assistants/ive-spent-months-tracking-ai-personalities-like-twitch-streamer-neuro-sama-and-it-feels-like-acceptance-but-i-think-were-reading-it-wrong"
-              ]
-            ]
-          },
-          {
-            "name": "Tilly Norwood",
-            "by": "Xicoia / Particle6, 2025",
-            "text": "Met AI gemaakte ‘actrice’. Het nieuws dat agentschappen interesse in haar hadden, maakte Hollywood woedend.",
-            "images": [
-              {
-                "file": "tilly-norwood.jpg",
-                "credit": "Particle6, publiek domein volgens Wikipedia",
-                "url": "https://en.wikipedia.org/wiki/File:Tilly_Norwood_on_Instagram_(6_May_2025).jpg"
-              }
-            ],
-            "sources": [
-              [
-                "Wikipedia",
-                "https://en.wikipedia.org/wiki/Tilly_Norwood"
-              ],
-              [
-                "VML",
-                "https://www.vml.com/insight/synthetic-humans"
+                "https://friend.com/"
               ]
             ]
           },

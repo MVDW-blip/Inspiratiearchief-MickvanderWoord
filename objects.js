@@ -7,8 +7,7 @@
 
 window.OBJECTS = [
   {
-    "model": "images/connectors/connectors.stl",
-    "fallback": "images/connectors/connectors.stl.js",
+    "model": "images/connectors/coaster.glb",
     "link": "connectors.html",
     "label": "overige connecties",
     "start": [
