@@ -344,9 +344,13 @@ function renderNav() {
       });
       const add = document.createElement("div");
       add.className = "nav-item add";
-      add.textContent = "+ nieuwe pagina (.stl / .obj)";
+      add.textContent = "+ nieuwe pagina (.stl / .obj / .glb)";
       add.onclick = pickModel;
       list.appendChild(add);
+      return;
+    }
+    if (onPage().length === 1 && isChars(onPage()[0])) {
+      charsNav(list, onPage()[0]);
       return;
     }
     onPage().forEach(c => {
@@ -361,7 +365,8 @@ function renderNav() {
     });
   });
   list.scrollTop = scroll;
-  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : page === NOTES_PAGE ? (NOTES_STRUCTUUR ? "Blok" : "Schrijf") : "Sectie";
+  const oneChar = onPage().length === 1 && isChars(onPage()[0]);
+  $("#addLabel").textContent = page === "24days" ? "Dag" : page === "index" ? "Pagina" : page === NOTES_PAGE ? (NOTES_STRUCTUUR ? "Blok" : "Schrijf") : oneChar ? "Groep" : "Sectie";
 }
 
 function setPage(p) {
@@ -380,6 +385,15 @@ function scrollToSection(slug) {
 
 // welke sectie is in beeld? → die regel in de kolom licht op
 function markCurrent() {
+  const charSecs = [...document.querySelectorAll("#archief .char-section[data-nav]")];
+  if (charSecs.length) {
+    let cur = charSecs[0];
+    for (const s of charSecs) {
+      if (s.getBoundingClientRect().top < window.innerHeight * 0.35) cur = s;
+    }
+    document.querySelectorAll(".nav-item[data-nav]").forEach(it => it.classList.toggle("on", !!cur && it.dataset.nav === cur.dataset.nav));
+    return;
+  }
   const secs = [...document.querySelectorAll("#archief .theme")];
   let cur = secs[0];
   for (const s of secs) {
@@ -671,8 +685,8 @@ function slugify(s) {
 
 // een 3D-model wordt een nieuwe pagina, met het model als zwevend object op de index
 async function createPage(file) {
-  if (!/\.(stl|obj)$/i.test(file.name)) return toast("Sleep een .stl of .obj (een 3D-model) om een pagina te maken.", true);
-  const base = file.name.replace(/\.(stl|obj)$/i, "").replace(/[_]+/g, " ");
+  if (!/\.(stl|obj|glb)$/i.test(file.name)) return toast("Sleep een .stl, .obj of .glb (een 3D-model) om een pagina te maken.", true);
+  const base = file.name.replace(/\.(stl|obj|glb)$/i, "").replace(/[_]+/g, " ");
   const label = (prompt("Naam van de nieuwe pagina:", base) || "").trim();
   if (!label) return;
   let slug = slugify(label) || "pagina";
@@ -773,8 +787,13 @@ function renderSection(c) {
     if (!act) return;
     if (act === "files") pickFiles(files => uploadFiles(c.slug, files, null));
     if (act === "link") {
-      const url = prompt("Plak het webadres (https://…):");
-      if (url && url.trim()) addLink(c.slug, url.trim());
+      if (isChars(c)) {
+        const qd = sec.querySelector(".qd-url");
+        if (qd) { qd.scrollIntoView({ behavior: "smooth", block: "center" }); qd.focus(); }
+      } else {
+        const url = prompt("Plak het webadres (https://…):");
+        if (url && url.trim()) addLink(c.slug, url.trim());
+      }
     }
     if (act === "question" || act === "text") {
       shown.add(c.slug + "." + act);
@@ -850,9 +869,9 @@ function renderSection(c) {
     sec.appendChild(eg);
   }
 
-  // links onderaan, in een eigen rij (zoals op de site)
+  // links onderaan, in een eigen rij (zoals op de site; bij karakters staat de leeslijst al in renderChars)
   const links = c.links || [];
-  if (links.length) {
+  if (links.length && !isChars(c)) {
     const lg = document.createElement("div");
     lg.className = "gallery link-gallery";
     lg.dataset.kind = "links";
@@ -871,7 +890,10 @@ function renderSection(c) {
     const files = await filesFromDrop(e.dataTransfer);
     if (files.length) return uploadFiles(c.slug, files, null);
     const url = urlFromDrop(e.dataTransfer);
-    if (url) addLink(c.slug, url);
+    if (url) {
+      if (isChars(c)) quickAddLinks(c.slug, url, "", getQuickTarget(c));
+      else addLink(c.slug, url);
+    }
   });
   return sec;
 }
@@ -918,6 +940,232 @@ const charFiles = c => c.sections.flatMap(g => (g.characters || []).flatMap(k =>
 const syncChars = c => { c.images = charFiles(c); };
 const fixUrl = v => { v = (v || "").trim(); return v && !/^[a-z][a-z0-9+.-]*:/i.test(v) ? "https://" + v : v; };
 let mouseChar = null; // het karakter onder je muis (voor plakken): { slug, key }
+let mouseGroup = null; // de groep (of leeslijst) onder je muis: { slug, gi?, reading? }
+
+// inklapstand, weergave en filter voor karakters bewaren tussen het opnieuw tekenen door
+let charFold = new Set();
+try { charFold = new Set(JSON.parse(localStorage.getItem("archief-char-fold") || "[]")); } catch { /* leeg */ }
+let charView = localStorage.getItem("archief-char-view") || "grid";
+let charFilter = "";
+let charReadingTag = "";
+
+function saveCharFold() {
+  try { localStorage.setItem("archief-char-fold", JSON.stringify([...charFold])); } catch { /* stil */ }
+}
+function getQuickTarget(c) {
+  const saved = localStorage.getItem("archief-char-target") || "reading";
+  if (saved === "reading") return "reading";
+  const m = /^g:(\d+)$/.exec(saved);
+  if (m && c.sections[+m[1]]) return saved;
+  return "reading";
+}
+function setQuickTarget(v) {
+  try { localStorage.setItem("archief-char-target", v); } catch { /* stil */ }
+}
+
+// haalt een of meer webadressen uit geplakte of getypte tekst; losse tekst ervoor/erna wordt titel of notitie
+function parseQuickInput(raw) {
+  const text = (raw || "").trim();
+  if (!text) return { urls: [], rest: "" };
+  const urlRe = /(?:https?:\/\/[^\s<>"']+|(?:www\.|[a-z0-9-]+\.(?:com|nl|be|org|net|io|ai|co|uk|de|fr|ch|edu|gov|app|dev|design|art|news|substack\.com|medium\.com|wikipedia\.org)\b)[^\s<>"']*)/gi;
+  const found = [];
+  let rest = text;
+  for (const m of text.matchAll(urlRe)) {
+    const clean = m[0].replace(/[),.;:!?]+$/, "");
+    if (!clean) continue;
+    found.push(fixUrl(clean));
+    rest = rest.replace(m[0], " ");
+  }
+  rest = rest.replace(/\s+/g, " ").trim().replace(/^[-–—:|]+|[-–—:|]+$/g, "").trim();
+  return { urls: [...new Set(found)], rest };
+}
+
+// haalt op de achtergrond de paginatitel op, zonder iets te blokkeren of bestanden op schijf te maken
+function fetchMetaInBg(url, onTitle) {
+  api("link", { url, metaOnly: true }).then(r => {
+    const t = (r && r.title || "").trim();
+    if (t) onTitle(t);
+  }).catch(() => { /* stil: het domein staat er al */ });
+}
+
+// zet een link snel bij de leeslijst of in een groep, en haalt op de achtergrond de paginatitel op
+function quickAddLinks(slug, rawUrl, extraNote = "", target = "reading", tag = "") {
+  const c = bySlug(slug);
+  if (!c) return 0;
+  const { urls, rest } = parseQuickInput(rawUrl);
+  if (!urls.length) {
+    toast("Plak of typ een geldig webadres (bijv. https://… of site.nl/artikel).", true);
+    return 0;
+  }
+  const customNote = (extraNote || "").trim();
+  const useCustomAsTitle = urls.length === 1 && !customNote && !!rest;
+  const addedRefs = [];
+
+  if (target === "reading") {
+    charFold.delete("reading");
+    saveCharFold();
+    change(() => {
+      const s = bySlug(slug);
+      s.links ||= [];
+      urls.forEach(url => {
+        const placeholder = useCustomAsTitle ? rest : domain(url);
+        const item = { title: placeholder, url, image: "" };
+        if (tag) item.tag = tag;
+        if (customNote) item.note = customNote;
+        else if (rest && !useCustomAsTitle) item.note = rest;
+        s.links.unshift(item);
+        addedRefs.push({ item, url, placeholder, needsTitle: !useCustomAsTitle });
+      });
+    });
+    toast(urls.length === 1 ? "Link toegevoegd aan Bronnen & leeslijst" : `${urls.length} links toegevoegd aan Bronnen & leeslijst`);
+  } else {
+    const gi = +target.slice(2);
+    if (!c.sections[gi]) return 0;
+    charFold.delete("g:" + gi);
+    saveCharFold();
+    const gTitle = c.sections[gi].title || `groep ${gi + 1}`;
+    change(() => {
+      const s = bySlug(slug);
+      const g = s.sections[gi];
+      g.links ||= [];
+      urls.forEach(url => {
+        const placeholder = useCustomAsTitle ? rest : domain(url);
+        const item = { title: placeholder, url };
+        if (customNote) item.note = customNote;
+        else if (rest && !useCustomAsTitle) item.note = rest;
+        g.links.push(item);
+        addedRefs.push({ item, url, placeholder, needsTitle: !useCustomAsTitle });
+      });
+    });
+    toast(urls.length === 1 ? `Link toegevoegd aan “${gTitle}”` : `${urls.length} links toegevoegd aan “${gTitle}”`);
+  }
+
+  // paginatitel op de achtergrond invullen (als de gebruiker hem intussen niet zelf heeft aangepast)
+  addedRefs.forEach(({ item, url, placeholder, needsTitle }) => {
+    if (!needsTitle) return;
+    fetchMetaInBg(url, realTitle => {
+      if (item.title !== placeholder) return;
+      item.title = realTitle;
+      scheduleSave();
+      // bijwerken in beeld zonder de focus of scroll kwijt te raken
+      document.querySelectorAll(`[data-link-url="${CSS.escape(url)}"]`).forEach(el => {
+        if (document.activeElement !== el && el.textContent === placeholder) el.textContent = realTitle;
+      });
+    });
+  });
+  return urls.length;
+}
+
+// zijbalk voor karakters: directe sprong naar Wat opvalt, elke groep (ook sleepdoel voor links!) en de leeslijst
+function charsNav(list, c) {
+  const slug = c.slug;
+  const jump = (navKey, id) => {
+    if (charFold.has(navKey)) {
+      charFold.delete(navKey);
+      saveCharFold();
+      render();
+    }
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
+  if (c.notes) {
+    const it = document.createElement("div");
+    it.className = "nav-item";
+    it.dataset.nav = "notes";
+    it.innerHTML = `<span class="t">${esc(c.notes.title || "Wat opvalt")}</span><span class="n">${(c.notes.items || []).length || ""}</span>`;
+    it.onclick = () => jump("notes", "char-notes");
+    list.appendChild(it);
+  }
+
+  c.sections.forEach((g, gi) => {
+    const n = (g.characters || []).length + (g.links || []).length;
+    const it = document.createElement("div");
+    it.className = "nav-item";
+    it.draggable = true;
+    it.dataset.nav = "g:" + gi;
+    it.innerHTML = `<span class="t">${esc(g.title || "zonder naam")}</span><span class="n">${n || ""}</span>`;
+    it.title = `${g.title || "zonder naam"}\nKlik om erheen te gaan · sleep om groepen te ordenen · sleep een link uit je browser hierop`;
+    it.onclick = () => jump("g:" + gi, "char-grp-" + gi);
+
+    it.addEventListener("dragstart", e => {
+      dragSrc = { kind: "chargroup", slug, gi };
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(gi));
+    });
+    it.addEventListener("dragend", () => { dragSrc = null; clearMarks(); });
+    it.addEventListener("dragover", e => {
+      const hasUrl = !dragSrc && (e.dataTransfer.types.includes("text/uri-list") || e.dataTransfer.types.includes("text/plain"));
+      const isGrp = dragSrc && dragSrc.kind === "chargroup" && dragSrc.slug === slug;
+      if (!hasUrl && !isGrp) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearMarks();
+      if (isGrp) {
+        const r = it.getBoundingClientRect();
+        showCaret(it, e.clientY > r.top + r.height / 2, true);
+      } else {
+        it.classList.add("drop-into");
+      }
+    });
+    it.addEventListener("dragleave", () => it.classList.remove("drop-into"));
+    it.addEventListener("drop", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = it.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      clearMarks();
+      const src = dragSrc;
+      dragSrc = null;
+      if (src && src.kind === "chargroup") {
+        if (src.gi === gi) return;
+        let to = gi + (after ? 1 : 0);
+        if (src.gi < to) to--;
+        if (to === src.gi) return;
+        return change(() => {
+          const s = bySlug(slug);
+          const [moved] = s.sections.splice(src.gi, 1);
+          s.sections.splice(to, 0, moved);
+          syncChars(s);
+        });
+      }
+      const url = urlFromDrop(e.dataTransfer);
+      if (url) quickAddLinks(slug, url, "", "g:" + gi);
+    });
+    list.appendChild(it);
+  });
+
+  const rd = document.createElement("div");
+  rd.className = "nav-item";
+  rd.dataset.nav = "reading";
+  rd.innerHTML = `<span class="t">Bronnen &amp; leeslijst</span><span class="n">${(c.links || []).length || ""}</span>`;
+  rd.title = "Bronnen & leeslijst · sleep een link uit je browser hierop";
+  rd.onclick = () => jump("reading", "char-reading");
+  rd.addEventListener("dragover", e => {
+    if (!dragSrc && (e.dataTransfer.types.includes("text/uri-list") || e.dataTransfer.types.includes("text/plain"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      rd.classList.add("drop-into");
+    }
+  });
+  rd.addEventListener("dragleave", () => rd.classList.remove("drop-into"));
+  rd.addEventListener("drop", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    rd.classList.remove("drop-into");
+    const url = urlFromDrop(e.dataTransfer);
+    if (url) quickAddLinks(slug, url, "", "reading");
+  });
+  list.appendChild(rd);
+
+  const add = document.createElement("div");
+  add.className = "nav-item add";
+  add.textContent = "+ nieuwe groep";
+  add.onclick = () => {
+    change(() => bySlug(slug).sections.push({ title: "", text: "", characters: [], links: [] }));
+    focusField(slug, `g.${bySlug(slug).sections.length - 1}.title`);
+  };
+  list.appendChild(add);
+}
 
 // een karakter aanwijzen met groep en plek ("2.5"); de naam erbij om het terug te vinden als er intussen iets verschoof
 function charRef(c, key) {
@@ -1000,6 +1248,37 @@ function charMedia(c, f) {
   return el;
 }
 
+function applyEditorCharFilter(box) {
+  const q = charFilter.trim().toLowerCase();
+  box.querySelectorAll(".char-section").forEach(sec => {
+    if (sec.classList.contains("char-reading")) {
+      let shown = 0;
+      sec.querySelectorAll(".char-reading-item").forEach(it => {
+        const ok = (!charReadingTag || it.dataset.tag === charReadingTag) && (!q || it.dataset.search.includes(q));
+        it.classList.toggle("char-hidden", !ok);
+        if (ok) shown++;
+      });
+      sec.classList.toggle("char-hidden", !!q && !shown);
+      return;
+    }
+    if (!q) {
+      sec.classList.remove("char-hidden");
+      sec.querySelectorAll("[data-search]").forEach(el => el.classList.remove("char-hidden"));
+      return;
+    }
+    const headMatch = (sec.querySelector("h3")?.textContent || "").toLowerCase().includes(q)
+      || (sec.querySelector(".char-intro")?.textContent || "").toLowerCase().includes(q);
+    let shown = 0;
+    sec.querySelectorAll("[data-search]").forEach(el => {
+      const ok = headMatch || el.dataset.search.includes(q);
+      el.classList.toggle("char-hidden", !ok);
+      if (ok) shown++;
+    });
+    sec.classList.toggle("char-hidden", !headMatch && !shown);
+    if (headMatch || shown) sec.classList.remove("collapsed");
+  });
+}
+
 function renderChars(c) {
   const slug = c.slug;
   // klopt de lijst met beelden niet (bijv. data.js met de hand aangepast), dan wordt hij hier rechtgezet
@@ -1007,21 +1286,127 @@ function renderChars(c) {
   if (flat.length !== c.images.length || flat.some((f, i) => f !== c.images[i])) { c.images = flat; scheduleSave(); }
 
   const box = document.createElement("div");
-  box.className = "chars";
+  box.className = "chars" + (charView === "list" ? " view-list" : "");
+
+  // snelle link-balk (sticky bovenaan): link plakken → Enter, meteen opgeslagen
+  const curTarget = getQuickTarget(c);
+  const qd = document.createElement("div");
+  qd.className = "quick-drop glass";
+  qd.innerHTML = `
+    <div class="qd-row">
+      <input class="qd-url" type="text" placeholder="Plak link(s) of typ een adres… (Enter)" spellcheck="false" autocomplete="off">
+      <input class="qd-note" type="text" placeholder="korte notitie (optioneel)…" spellcheck="false" autocomplete="off">
+      <select class="qd-target" aria-label="Waar komt de link?">
+        <option value="reading"${curTarget === "reading" ? " selected" : ""}>Bronnen &amp; leeslijst</option>
+        ${c.sections.map((g, gi) => `<option value="g:${gi}"${curTarget === "g:" + gi ? " selected" : ""}>Groep: ${esc(g.title || "Groep " + (gi + 1))}</option>`).join("")}
+      </select>
+      <button type="button" class="qd-go">+ voeg toe</button>
+    </div>
+    <div class="qd-meta">
+      <div class="char-controls">
+        <input class="char-filter" type="search" value="${esc(charFilter)}" placeholder="filter op naam of bron…" aria-label="Filter karakters en bronnen">
+        <span class="char-seg" role="group" aria-label="weergave">
+          <button type="button" data-view="grid"${charView !== "list" ? ' class="on"' : ""}>Raster</button>
+          <button type="button" data-view="list"${charView === "list" ? ' class="on"' : ""}>Lijst</button>
+        </span>
+        <button type="button" class="char-ctrl-btn" data-fold="toggle">Inklappen</button>
+        <button type="button" class="char-ctrl-btn" data-add-grp="1">+ groep</button>
+      </div>
+      <span class="qd-hint">⌘V of sleep een link direct op een groep, karakter of de zijbalk</span>
+    </div>`;
+
+  const qdUrl = qd.querySelector(".qd-url");
+  const qdNote = qd.querySelector(".qd-note");
+  const qdTarget = qd.querySelector(".qd-target");
+  qdTarget.onchange = () => setQuickTarget(qdTarget.value);
+  const submitQuick = () => {
+    const raw = qdUrl.value.trim();
+    if (!raw) { qdUrl.focus(); return; }
+    const n = quickAddLinks(slug, raw, qdNote.value, qdTarget.value);
+    if (n) {
+      requestAnimationFrame(() => {
+        const fresh = document.querySelector(`#sec-${CSS.escape(slug)} .qd-url`);
+        if (fresh) fresh.focus();
+      });
+    }
+  };
+  qd.querySelector(".qd-go").onclick = submitQuick;
+  [qdUrl, qdNote].forEach(inp => inp.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); submitQuick(); }
+    if (e.key === "Escape") inp.blur();
+  }));
+  // een link direct op de balk laten vallen
+  qd.addEventListener("dragover", e => {
+    if (!dragSrc && (e.dataTransfer.types.includes("text/uri-list") || e.dataTransfer.types.includes("text/plain"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      qd.classList.add("over");
+    }
+  });
+  qd.addEventListener("dragleave", e => { if (!qd.contains(e.relatedTarget)) qd.classList.remove("over"); });
+  qd.addEventListener("drop", e => {
+    if (dragSrc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    qd.classList.remove("over");
+    const url = urlFromDrop(e.dataTransfer);
+    if (url) quickAddLinks(slug, url, qdNote.value, qdTarget.value);
+  });
+
+  qd.querySelector(".char-filter").addEventListener("input", e => {
+    charFilter = e.target.value;
+    applyEditorCharFilter(box);
+  });
+  qd.querySelectorAll("[data-view]").forEach(btn => {
+    btn.onclick = () => {
+      charView = btn.dataset.view;
+      try { localStorage.setItem("archief-char-view", charView); } catch { /* stil */ }
+      box.classList.toggle("view-list", charView === "list");
+      qd.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b === btn));
+    };
+  });
+  qd.querySelector("[data-add-grp]").onclick = () => {
+    change(() => bySlug(slug).sections.push({ title: "", text: "", characters: [], links: [] }));
+    focusField(slug, `g.${bySlug(slug).sections.length - 1}.title`);
+  };
+  box.appendChild(qd);
+
+  const allNavKeys = [];
+  const bindFold = (sec, navKey) => {
+    allNavKeys.push(navKey);
+    if (charFold.has(navKey)) sec.classList.add("collapsed");
+    const btn = sec.querySelector(".char-sec-toggle");
+    if (!btn) return;
+    btn.setAttribute("aria-expanded", !charFold.has(navKey));
+    btn.onclick = () => {
+      const closed = sec.classList.toggle("collapsed");
+      btn.setAttribute("aria-expanded", !closed);
+      if (closed) charFold.add(navKey); else charFold.delete(navKey);
+      saveCharFold();
+      syncFoldBtn();
+    };
+  };
 
   // "Wat opvalt": korte notities naast elkaar
   if (c.notes) {
     const ns = document.createElement("section");
     ns.className = "char-section char-notes";
+    ns.id = "char-notes";
+    ns.dataset.nav = "notes";
     ns.innerHTML = `
-      <div class="grp-head"><h3 data-field="notes.title" data-ph="kopje…"></h3>
-        <div class="grp-tools"><button data-act="note">+ notitie</button></div></div>
-      <div class="char-grid"></div>`;
+      <div class="grp-head">
+        <button type="button" class="char-sec-toggle" aria-label="Klap in of uit"><i>▾</i></button>
+        <h3 data-field="notes.title" data-ph="kopje…"></h3>
+        <span class="char-sec-count">${(c.notes.items || []).length}</span>
+        <div class="grp-tools"><button data-act="note">+ notitie</button></div>
+      </div>
+      <div class="char-body-wrap"><div class="char-grid"></div></div>`;
     charField(ns.querySelector("h3"), slug, s => s.notes.title, (s, v) => { s.notes.title = v; }, true);
     const grid = ns.querySelector(".char-grid");
     (c.notes.items || []).forEach((it, i) => {
       const p = document.createElement("p");
       p.className = "char-note";
+      p.dataset.search = `${it[0] || ""} ${it[1] || ""}`.toLowerCase();
       p.innerHTML = `<b data-field="note.${i}.0" data-ph="kort…"></b> <span data-field="note.${i}.1" data-ph="uitleg…"></span><button class="note-x" title="Notitie weghalen">×</button>`;
       charField(p.querySelector("b"), slug, s => s.notes.items[i][0], (s, v) => { s.notes.items[i][0] = v; }, true);
       charField(p.querySelector("span"), slug, s => s.notes.items[i][1], (s, v) => { s.notes.items[i][1] = v; });
@@ -1033,82 +1418,497 @@ function renderChars(c) {
       grid.appendChild(p);
     });
     ns.querySelector('[data-act="note"]').onclick = () => {
+      charFold.delete("notes");
+      saveCharFold();
       change(() => { (bySlug(slug).notes.items ||= []).push(["", ""]); });
       focusField(slug, `note.${bySlug(slug).notes.items.length - 1}.0`);
     };
+    bindFold(ns, "notes");
     box.appendChild(ns);
   }
 
-  // per groep een raster
+  // per groep een raster + compacte tekstkaarten + snelle groepslinks
   let nr = 0, idx = 0;
   c.sections.forEach((g, gi) => {
+    const chars = g.characters || [];
+    const glinks = g.links || [];
+    const countParts = [];
+    if (chars.length) countParts.push(`${chars.length}`);
+    if (glinks.length) countParts.push(`${glinks.length} ${glinks.length === 1 ? "link" : "links"}`);
+
     const sec = document.createElement("section");
     sec.className = "char-section";
+    sec.id = "char-grp-" + gi;
+    sec.dataset.nav = "g:" + gi;
+    sec.dataset.gi = gi;
     sec.innerHTML = `
-      <div class="grp-head"><h3 data-field="g.${gi}.title" data-ph="naam van de groep…"></h3>
+      <div class="grp-head">
+        <button type="button" class="char-sec-toggle" aria-label="Klap in of uit"><i>▾</i></button>
+        <h3 data-field="g.${gi}.title" data-ph="naam van de groep…"></h3>
+        ${countParts.length ? `<span class="char-sec-count">${esc(countParts.join(" · "))}</span>` : ""}
         <div class="grp-tools">
+          <button data-act="char">+ karakter</button>
           ${gi ? `<button data-act="up" title="Groep een plek omhoog">↑</button>` : ""}
           ${gi < c.sections.length - 1 ? `<button data-act="down" title="Groep een plek omlaag">↓</button>` : ""}
           <button data-act="group">+ groep eronder</button>
           <button data-act="del" class="del">verwijder groep</button>
-        </div></div>
+        </div>
+      </div>
       <p class="char-intro" data-field="g.${gi}.text" data-ph="uitleg bij deze groep…"></p>
-      <div class="gallery" data-kind="images"></div>`;
-    charField(sec.querySelector("h3"), slug, s => s.sections[gi].title, (s, v) => { s.sections[gi].title = v; }, true);
+      <div class="char-body-wrap"></div>`;
+
+    charField(sec.querySelector("h3"), slug, s => s.sections[gi].title, (s, v) => {
+      s.sections[gi].title = v;
+      const navT = document.querySelector(`.nav-item[data-nav="g:${gi}"] .t`);
+      if (navT) navT.textContent = v || "zonder naam";
+      const opt = qdTarget.querySelector(`option[value="g:${gi}"]`);
+      if (opt) opt.textContent = "Groep: " + (v || "Groep " + (gi + 1));
+    }, true);
     charField(sec.querySelector(".char-intro"), slug, s => s.sections[gi].text, (s, v) => { s.sections[gi].text = v; });
+
+    const addCharToGroup = () => {
+      charFold.delete("g:" + gi);
+      saveCharFold();
+      change(() => bySlug(slug).sections[gi].characters.push({ name: "", by: "", text: "", images: [], sources: [] }));
+      focusField(slug, `k.${gi}.${bySlug(slug).sections[gi].characters.length - 1}.name`);
+    };
+
     sec.querySelector(".grp-tools").onclick = e => {
       const act = e.target.dataset && e.target.dataset.act;
+      if (act === "char") addCharToGroup();
       if (act === "up" || act === "down") change(() => {
         const s = bySlug(slug), L = s.sections, j = gi + (act === "up" ? -1 : 1);
         [L[gi], L[j]] = [L[j], L[gi]];
         syncChars(s);
       });
       if (act === "group") {
-        change(() => bySlug(slug).sections.splice(gi + 1, 0, { title: "", text: "", characters: [] }));
+        change(() => bySlug(slug).sections.splice(gi + 1, 0, { title: "", text: "", characters: [], links: [] }));
         focusField(slug, `g.${gi + 1}.title`);
       }
       if (act === "del") {
-        const n = g.characters.length;
-        if (n && !confirm(`De groep “${g.title || "zonder naam"}” met ${n === 1 ? "1 karakter" : n + " karakters"} verwijderen?\n\nJe kunt dit terugzetten met ⌘Z.`)) return;
+        const n = g.characters.length + (g.links || []).length;
+        if (n && !confirm(`De groep “${g.title || "zonder naam"}” met ${n} items verwijderen?\n\nJe kunt dit terugzetten met ⌘Z.`)) return;
         change(() => { const s = bySlug(slug); s.sections.splice(gi, 1); syncChars(s); });
       }
     };
-    const grid = sec.querySelector(".gallery");
-    g.characters.forEach((k, ki) => {
+
+    const body = sec.querySelector(".char-body-wrap");
+    const withImg = [];
+    const noImg = [];
+    chars.forEach((k, ki) => {
       nr++;
       const imgs = k.images || [];
-      if (!imgs.length) grid.appendChild(charCell(c, gi, ki, nr, -1, -1));
-      imgs.forEach((b, n) => grid.appendChild(charCell(c, gi, ki, nr, n, idx++)));
-      busy.filter(b => b.slug === slug && b.ch === `${gi}.${ki}`).forEach(b => grid.appendChild(busyCell(b)));
+      if (imgs.length) {
+        imgs.forEach((b, n) => withImg.push({ ki, nr, n, idx: idx++ }));
+      } else {
+        noImg.push({ ki, nr });
+      }
     });
-    // nieuw karakter: een leeg vak aan het eind van de groep
+
+    if (withImg.length) {
+      const grid = document.createElement("div");
+      grid.className = "gallery";
+      grid.dataset.kind = "images";
+      withImg.forEach(item => {
+        grid.appendChild(charCell(c, gi, item.ki, item.nr, item.n, item.idx));
+        const k = chars[item.ki];
+        if (item.n === (k.images || []).length - 1) {
+          busy.filter(b => b.slug === slug && b.ch === `${gi}.${item.ki}`).forEach(b => grid.appendChild(busyCell(b)));
+        }
+      });
+      body.appendChild(grid);
+    }
+
+    if (noImg.length) {
+      const tgrid = document.createElement("div");
+      tgrid.className = "char-text-grid";
+      noImg.forEach(item => {
+        tgrid.appendChild(charCell(c, gi, item.ki, item.nr, -1, -1));
+        busy.filter(b => b.slug === slug && b.ch === `${gi}.${item.ki}`).forEach(b => tgrid.appendChild(busyCell(b)));
+      });
+      body.appendChild(tgrid);
+    }
+
+    // links binnen deze groep + snelle inline invoer
+    body.appendChild(renderGroupLinks(c, gi));
+
+    // nieuw karakter toevoegen aan deze groep
+    const addRow = document.createElement("div");
+    addRow.className = "char-add-row";
     const add = document.createElement("button");
     add.className = "char-add";
     add.textContent = "+ karakter";
-    add.onclick = () => {
-      change(() => bySlug(slug).sections[gi].characters.push({ name: "", by: "", text: "", images: [], sources: [] }));
-      focusField(slug, `k.${gi}.${bySlug(slug).sections[gi].characters.length - 1}.name`);
-    };
-    grid.appendChild(add);
+    add.onclick = addCharToGroup;
+    addRow.appendChild(add);
+    body.appendChild(addRow);
+
+    // een link direct op deze groep slepen → komt bij de links van deze groep
+    sec.addEventListener("dragover", e => {
+      if (dragSrc) return;
+      if (e.dataTransfer.types.includes("text/uri-list") || e.dataTransfer.types.includes("text/plain")) {
+        e.preventDefault();
+        e.stopPropagation();
+        sec.classList.add("drop-into");
+      }
+    });
+    sec.addEventListener("dragleave", e => { if (!sec.contains(e.relatedTarget)) sec.classList.remove("drop-into"); });
+    sec.addEventListener("drop", e => {
+      if (dragSrc || e.defaultPrevented) return;
+      const url = urlFromDrop(e.dataTransfer);
+      if (!url) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sec.classList.remove("drop-into");
+      quickAddLinks(slug, url, "", "g:" + gi);
+    });
+
+    bindFold(sec, "g:" + gi);
     box.appendChild(sec);
   });
+
+  // gestructureerde leeslijst & algemene bronnen (c.links)
+  const reading = renderCharReading(c, box);
+  bindFold(reading, "reading");
+  box.appendChild(reading);
+
+  // alles inklappen / uitklappen knop
+  const foldBtn = qd.querySelector('[data-fold="toggle"]');
+  const syncFoldBtn = () => {
+    const allClosed = allNavKeys.length > 0 && allNavKeys.every(k => charFold.has(k));
+    foldBtn.textContent = allClosed ? "Uitklappen" : "Inklappen";
+  };
+  foldBtn.onclick = () => {
+    const close = !allNavKeys.every(k => charFold.has(k));
+    box.querySelectorAll(".char-section[data-nav]").forEach(sec => {
+      const k = sec.dataset.nav;
+      sec.classList.toggle("collapsed", close);
+      const b = sec.querySelector(".char-sec-toggle");
+      if (b) b.setAttribute("aria-expanded", !close);
+      if (close) charFold.add(k); else charFold.delete(k);
+    });
+    saveCharFold();
+    syncFoldBtn();
+  };
+  syncFoldBtn();
+  applyEditorCharFilter(box);
+
   return box;
 }
 
-// één vak: een beeld van een karakter (n), of een grijs vak als het karakter nog geen beeld heeft (n = -1).
+// inline linklijst per groep (bijv. voor "Operatie muse" of losse artikelen bij een groep)
+function renderGroupLinks(c, gi) {
+  const slug = c.slug, g = c.sections[gi], glinks = g.links || [];
+  const wrap = document.createElement("div");
+  wrap.className = "char-glinks";
+  if (glinks.length) {
+    wrap.innerHTML = `<p class="char-glinks-head">Links (${glinks.length})</p>`;
+  }
+  glinks.forEach((l, li) => {
+    const row = document.createElement("div");
+    row.className = "char-glink editing-row";
+    row.dataset.search = `${l.title || ""} ${l.url || ""} ${l.note || ""}`.toLowerCase();
+    row.innerHTML = `
+      <span class="gl-title" data-field="gl.${gi}.${li}.title" data-link-url="${esc(l.url)}" data-ph="titel…"></span>
+      <a class="gl-open" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">${esc(domain(l.url))} ↗</a>
+      <button type="button" class="gl-url-btn" title="Webadres aanpassen">adres</button>
+      <span class="gl-actions">
+        <select class="gl-move" aria-label="Verplaats link">
+          <option value="">verplaats…</option>
+          <option value="reading">Leeslijst</option>
+          ${c.sections.map((og, oyi) => oyi === gi ? "" : `<option value="g:${oyi}">${esc(og.title || "Groep " + (oyi + 1))}</option>`).join("")}
+        </select>
+        <button type="button" data-act="promote" title="Maak hier een karakter van in deze groep">→ karakter</button>
+        <button type="button" class="gl-x" data-act="del" title="Link weghalen">×</button>
+      </span>
+      <span class="gl-note" data-field="gl.${gi}.${li}.note" data-ph="korte notitie…"></span>`;
+    charField(row.querySelector(".gl-title"), slug, s => s.sections[gi].links[li].title, (s, v) => { s.sections[gi].links[li].title = v; }, true);
+    charField(row.querySelector(".gl-note"), slug, s => s.sections[gi].links[li].note || "", (s, v) => {
+      if (v) s.sections[gi].links[li].note = v;
+      else delete s.sections[gi].links[li].note;
+    });
+    row.querySelector(".gl-url-btn").onclick = () => {
+      const v = prompt("Webadres van deze link:", l.url);
+      if (v == null || !fixUrl(v) || fixUrl(v) === l.url) return;
+      change(() => { bySlug(slug).sections[gi].links[li].url = fixUrl(v); });
+    };
+    row.querySelector(".gl-move").onchange = e => {
+      const dest = e.target.value;
+      if (!dest) return;
+      change(() => {
+        const s = bySlug(slug);
+        const [moved] = s.sections[gi].links.splice(li, 1);
+        if (!s.sections[gi].links.length) delete s.sections[gi].links;
+        if (dest === "reading") {
+          (s.links ||= []).unshift({ title: moved.title || domain(moved.url), url: moved.url, image: "", ...(moved.note ? { note: moved.note } : {}) });
+        } else {
+          const tgi = +dest.slice(2);
+          (s.sections[tgi].links ||= []).push(moved);
+        }
+      });
+      toast("Link verplaatst");
+    };
+    row.querySelector('[data-act="promote"]').onclick = () => {
+      change(() => {
+        const s = bySlug(slug);
+        const [moved] = s.sections[gi].links.splice(li, 1);
+        if (!s.sections[gi].links.length) delete s.sections[gi].links;
+        s.sections[gi].characters.push({
+          name: moved.title || domain(moved.url),
+          by: "",
+          text: moved.note || "",
+          images: [],
+          sources: [[moved.title || domain(moved.url), moved.url]],
+        });
+      });
+      toast("Omgezet naar een karakter in deze groep");
+    };
+    row.querySelector('[data-act="del"]').onclick = () => {
+      change(() => {
+        const s = bySlug(slug);
+        s.sections[gi].links.splice(li, 1);
+        if (!s.sections[gi].links.length) delete s.sections[gi].links;
+      });
+      toast("Link weggehaald", false, true);
+    };
+    wrap.appendChild(row);
+  });
+
+  // snelle inline invoer onderaan de groep (zonder popup)
+  const addBar = document.createElement("div");
+  addBar.className = "char-glink-add";
+  addBar.innerHTML = `
+    <input class="gl-in-url" type="text" placeholder="+ plak link in deze groep… (Enter)" spellcheck="false" autocomplete="off">
+    <input class="gl-in-note" type="text" placeholder="notitie (optioneel)" spellcheck="false" autocomplete="off">
+    <button type="button">+</button>`;
+  const uInp = addBar.querySelector(".gl-in-url");
+  const nInp = addBar.querySelector(".gl-in-note");
+  const go = () => {
+    if (!uInp.value.trim()) { uInp.focus(); return; }
+    const n = quickAddLinks(slug, uInp.value, nInp.value, "g:" + gi);
+    if (n) {
+      requestAnimationFrame(() => {
+        const fresh = document.querySelector(`#char-grp-${gi} .gl-in-url`);
+        if (fresh) fresh.focus();
+      });
+    }
+  };
+  addBar.querySelector("button").onclick = go;
+  [uInp, nInp].forEach(inp => inp.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); go(); }
+    if (e.key === "Escape") inp.blur();
+  }));
+  wrap.appendChild(addBar);
+  return wrap;
+}
+
+// gestructureerde leeslijst & algemene bronnen op karakters (c.links)
+function renderCharReading(c, box) {
+  const slug = c.slug, links = c.links || [];
+  const tags = [...new Set(links.map(l => (l.tag || "").trim()).filter(Boolean))];
+  if (charReadingTag && !tags.includes(charReadingTag)) charReadingTag = "";
+
+  const rs = document.createElement("section");
+  rs.className = "char-section char-reading";
+  rs.id = "char-reading";
+  rs.dataset.nav = "reading";
+  rs.innerHTML = `
+    <div class="grp-head">
+      <button type="button" class="char-sec-toggle" aria-label="Klap in of uit"><i>▾</i></button>
+      <h3>Bronnen &amp; leeslijst</h3>
+      <span class="char-sec-count">${links.length}</span>
+    </div>
+    <div class="char-body-wrap">
+      <div class="char-reading-add">
+        <input class="rl-in-url" type="text" placeholder="+ plak link in leeslijst… (Enter)" spellcheck="false" autocomplete="off">
+        <input class="rl-in-note" type="text" placeholder="korte notitie (optioneel)" spellcheck="false" autocomplete="off">
+        <select class="rl-in-tag" aria-label="Categorie">
+          <option value="">geen label</option>
+          <option value="artikel">artikel</option>
+          <option value="theorie">theorie</option>
+          <option value="verzameling">verzameling</option>
+        </select>
+        <button type="button">+ voeg toe</button>
+      </div>
+      ${tags.length ? `<div class="char-reading-tags"><button type="button" class="char-tag-btn${!charReadingTag ? " on" : ""}" data-tag="">alles (${links.length})</button>${tags.map(t => `<button type="button" class="char-tag-btn${charReadingTag === t ? " on" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
+      <div class="char-reading-list"></div>
+    </div>`;
+
+  const uInp = rs.querySelector(".rl-in-url");
+  const nInp = rs.querySelector(".rl-in-note");
+  const tSel = rs.querySelector(".rl-in-tag");
+  const addReading = () => {
+    if (!uInp.value.trim()) { uInp.focus(); return; }
+    const n = quickAddLinks(slug, uInp.value, nInp.value, "reading", tSel.value);
+    if (n) {
+      requestAnimationFrame(() => {
+        const fresh = document.querySelector("#char-reading .rl-in-url");
+        if (fresh) fresh.focus();
+      });
+    }
+  };
+  rs.querySelector(".char-reading-add button").onclick = addReading;
+  [uInp, nInp].forEach(inp => inp.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); addReading(); }
+    if (e.key === "Escape") inp.blur();
+  }));
+
+  rs.querySelectorAll(".char-tag-btn").forEach(btn => {
+    btn.onclick = () => {
+      charReadingTag = btn.dataset.tag;
+      rs.querySelectorAll(".char-tag-btn").forEach(b => b.classList.toggle("on", b === btn));
+      applyEditorCharFilter(box);
+    };
+  });
+
+  const list = rs.querySelector(".char-reading-list");
+  const knownTags = [...new Set(["artikel", "theorie", "verzameling", ...tags])];
+  links.forEach((l, i) => {
+    const item = document.createElement("article");
+    item.className = "char-reading-item ed";
+    item.draggable = true;
+    item.dataset.idx = i;
+    item.dataset.tag = (l.tag || "").trim();
+    item.dataset.search = `${l.title || ""} ${l.url || ""} ${l.tag || ""} ${l.note || ""}`.toLowerCase();
+    const where = l.download ? l.url.split("/").pop() : domain(l.url);
+    item.innerHTML = `
+      <div class="char-reading-thumb pick${l.image ? "" : " empty"}" title="${l.image ? "Klik om een ander beeld te kiezen" : "Kies een voorbeeldbeeld (of sleep er een op)"}">${l.image ? `<img src="${fileUrl(l.image)}" alt="" loading="lazy" draggable="false">` : "+"}</div>
+      <div class="char-reading-body">
+        <span class="char-reading-title" data-field="rl.${i}.title" data-link-url="${esc(l.url)}" data-ph="titel…"></span>
+        <div class="char-reading-meta">
+          <a href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">${esc(where)} ↗</a>
+          <button type="button" class="rl-url-btn" title="Webadres aanpassen">adres</button>
+          <select class="rl-tag" aria-label="Label">
+            <option value="">geen label</option>
+            ${knownTags.map(t => `<option value="${esc(t)}"${(l.tag || "") === t ? " selected" : ""}>${esc(t)}</option>`).join("")}
+          </select>
+          <span class="rl-actions">
+            <select class="gl-move" aria-label="Verplaats naar groep">
+              <option value="">→ groep…</option>
+              ${c.sections.map((g, gi) => `<option value="g:${gi}">${esc(g.title || "Groep " + (gi + 1))}</option>`).join("")}
+            </select>
+            <button type="button" class="del" title="Link weghalen">×</button>
+          </span>
+        </div>
+        <p class="char-reading-note" data-field="rl.${i}.note" data-ph="korte notitie…"></p>
+      </div>`;
+
+    const titleEl = item.querySelector(".char-reading-title");
+    const noteEl = item.querySelector(".char-reading-note");
+    charField(titleEl, slug, s => s.links[i].title, (s, v) => { s.links[i].title = v; }, true);
+    charField(noteEl, slug, s => s.links[i].note || "", (s, v) => {
+      if (v) s.links[i].note = v;
+      else delete s.links[i].note;
+    });
+    [titleEl, noteEl].forEach(el => {
+      el.addEventListener("mousedown", () => { item.draggable = false; });
+      el.addEventListener("blur", () => { item.draggable = true; });
+    });
+
+    const thumb = item.querySelector(".char-reading-thumb");
+    thumb.onclick = () => pickFiles(files => setLinkImage(slug, i, files[0]));
+    thumb.addEventListener("dragover", e => { if (!dragSrc && e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); } });
+    thumb.addEventListener("drop", async e => {
+      if (dragSrc) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const f = (await filesFromDrop(e.dataTransfer))[0];
+      if (f) setLinkImage(slug, i, f);
+    });
+
+    item.querySelector(".rl-url-btn").onclick = () => {
+      const v = prompt("Webadres van deze link:", l.url);
+      if (v == null || !fixUrl(v) || fixUrl(v) === l.url) return;
+      change(() => { bySlug(slug).links[i].url = fixUrl(v); });
+    };
+    item.querySelector(".rl-tag").onchange = e => {
+      const v = e.target.value;
+      change(() => {
+        const L = bySlug(slug).links[i];
+        if (v) L.tag = v;
+        else delete L.tag;
+      });
+    };
+    item.querySelector(".gl-move").onchange = e => {
+      if (!e.target.value) return;
+      const tgi = +e.target.value.slice(2);
+      change(() => {
+        const s = bySlug(slug);
+        const [moved] = s.links.splice(i, 1);
+        (s.sections[tgi].links ||= []).push({ title: moved.title, url: moved.url, ...(moved.note ? { note: moved.note } : {}) });
+      });
+      toast(`Verplaatst naar “${c.sections[tgi].title || "groep"}”`);
+    };
+    item.querySelector(".del").onclick = () => {
+      change(() => bySlug(slug).links.splice(i, 1));
+      toast("Link weggehaald", false, true);
+    };
+
+    // volgorde slepen binnen de leeslijst
+    item.addEventListener("dragstart", e => {
+      dragSrc = { kind: "reading", slug, idx: i };
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", l.url);
+      requestAnimationFrame(() => item.classList.add("dragging"));
+    });
+    item.addEventListener("dragend", () => { item.classList.remove("dragging"); dragSrc = null; clearMarks(); });
+    item.addEventListener("dragover", e => {
+      if (!dragSrc || dragSrc.kind !== "reading" || dragSrc.slug !== slug) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = item.getBoundingClientRect();
+      showCaret(item, e.clientY > r.top + r.height / 2, true);
+    });
+    item.addEventListener("drop", e => {
+      if (!dragSrc || dragSrc.kind !== "reading" || dragSrc.slug !== slug) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = item.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      const from = dragSrc.idx;
+      dragSrc = null;
+      clearMarks();
+      moveLink(slug, from, i + (after ? 1 : 0));
+    });
+    list.appendChild(item);
+  });
+
+  // link op de leeslijst laten vallen
+  rs.addEventListener("dragover", e => {
+    if (!dragSrc && (e.dataTransfer.types.includes("text/uri-list") || e.dataTransfer.types.includes("text/plain"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      rs.classList.add("drop-into");
+    }
+  });
+  rs.addEventListener("dragleave", e => { if (!rs.contains(e.relatedTarget)) rs.classList.remove("drop-into"); });
+  rs.addEventListener("drop", e => {
+    if (dragSrc || e.defaultPrevented) return;
+    const url = urlFromDrop(e.dataTransfer);
+    if (!url) return;
+    e.preventDefault();
+    e.stopPropagation();
+    rs.classList.remove("drop-into");
+    quickAddLinks(slug, url, "", "reading");
+  });
+
+  return rs;
+}
+
+// één vak: een beeld van een karakter (n), of een compacte tekstkaart als het karakter nog geen beeld heeft (n = -1).
 // Onder het eerste vak van een karakter staan wie het maakte, de uitleg, de bronnen en de knoppen.
 function charCell(c, gi, ki, nr, n, idx) {
   const slug = c.slug, key = `${gi}.${ki}`, ch = s => s.sections[gi].characters[ki];
   const k = ch(c), b = n >= 0 ? k.images[n] : null, first = n <= 0, src = k.sources || [];
+  const search = [k.name, k.by, k.text, ...src.flat()].join(" ").toLowerCase();
   const cell = document.createElement("figure");
-  cell.className = "cell" + (first ? " char" : "") + (src.length ? " has-link" : "");
+  cell.className = "cell" + (b ? "" : " char-card") + (first ? " char" : "") + (src.length ? " has-link" : "");
   cell.dataset.k = key;
+  cell.dataset.search = search;
   if (b) cell.dataset.idx = idx;
   cell.innerHTML = `
-    ${b ? `<button class="cell-x" title="Dit beeld weghalen bij dit karakter">×</button>` : ""}
-    <div class="cell-img"${b ? ` draggable="true" title="Sleep naar een ander karakter · dubbelklik om groot te bekijken"` : ""}>${b ? ""
-      : `<button class="floater char-empty" title="Kies een beeld, of sleep er een hierheen"><span class="k-name"></span><i>+ beeld</i></button>`}</div>
-    <figcaption><span>${pad(nr)}</span><span class="k-name"${first ? ` data-field="k.${key}.name" data-ph="naam…"` : ""}></span>${src.length
+    ${b ? `<button class="cell-x" title="Dit beeld weghalen bij dit karakter">×</button>
+    <div class="cell-img" draggable="true" title="Sleep naar een ander karakter · dubbelklik om groot te bekijken"></div>` : ""}
+    <figcaption><span class="char-nr">${pad(nr)}</span><span class="k-name"${first ? ` data-field="k.${key}.name" data-ph="naam…"` : ""}></span>${src.length
       ? `<button class="char-link" title="${esc(src[0][1])}\nDe eerste bron, de blauwe link onder het beeld. Klik om het adres te veranderen.">${esc(domain(src[0][1]))}</button>` : ""}</figcaption>
     ${b ? `<p class="char-credit">beeld: <span data-field="b.${key}.${n}" data-ph="van wie…"></span><button class="char-url" title="${esc(b.url || "Waar het beeld vandaan komt")}">${b.url ? esc(domain(b.url)) : "+ origineel"}</button></p>` : ""}`;
   cell.querySelectorAll(".k-name:not([data-field])").forEach(el => { el.textContent = k.name || "naam"; });
@@ -1141,8 +1941,6 @@ function charCell(c, gi, ki, nr, n, idx) {
       if (v == null || fixUrl(v) === (b.url || "")) return;
       change(() => { ch(bySlug(slug)).images[n].url = fixUrl(v); });
     };
-  } else {
-    cell.querySelector(".char-empty").onclick = () => pickFiles(files => addCharFiles(slug, charRef(bySlug(slug), key), files, null));
   }
 
   if (first) {
@@ -1150,13 +1948,17 @@ function charCell(c, gi, ki, nr, n, idx) {
       <div class="char-text">
         <p class="char-by" data-field="k.${key}.by" data-ph="wie, wat, wanneer…"></p>
         <p class="char-body" data-field="k.${key}.text" data-ph="uitleg…"></p>
-        <p class="char-src">${src.map(([, url], j) => `<span class="src" data-j="${j}"><span class="src-label" data-field="s.${key}.${j}" data-ph="naam…"></span><button class="src-url" title="${esc(url)}\nKlik om het adres te veranderen">${esc(domain(url))}</button>${j
-          ? `<button class="src-up" title="Maak dit de eerste bron (de blauwe link onder het beeld)">↑</button>` : ""}<button class="src-x" title="Bron weghalen">×</button></span>`).join("")}<button class="src-add">+ bron</button></p>
+        <p class="char-src">${src.map(([, url], j) => `<span class="src" data-j="${j}"><span class="src-label" data-field="s.${key}.${j}" data-link-url="${esc(url)}" data-ph="naam…"></span><a class="src-open" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">↗</a><button class="src-url" title="${esc(url)}\nKlik om het adres te veranderen">${esc(domain(url))}</button>${j
+          ? `<button class="src-up" title="Maak dit de eerste bron (de blauwe link onder het beeld)">↑</button>` : ""}<button class="src-x" title="Bron weghalen">×</button></span>`).join("")}<button type="button" class="src-add">+ bron</button></p>
         <p class="char-tools">
-          <button data-act="img">+ beeld</button>
-          <button data-act="left" title="Een plek naar voren">←</button>
-          <button data-act="right" title="Een plek naar achteren">→</button>
-          <button data-act="del" class="del">verwijder karakter</button>
+          <button type="button" data-act="img">+ beeld</button>
+          <button type="button" data-act="left" title="Een plek naar voren">←</button>
+          <button type="button" data-act="right" title="Een plek naar achteren">→</button>
+          ${c.sections.length > 1 ? `<select class="char-move" aria-label="Verplaats naar een andere groep">
+            <option value="">groep…</option>
+            ${c.sections.map((og, oyi) => oyi === gi ? "" : `<option value="${oyi}">${esc(og.title || "Groep " + (oyi + 1))}</option>`).join("")}
+          </select>` : ""}
+          <button type="button" data-act="del" class="del">verwijder</button>
         </p>
       </div>`);
     const t = cell.querySelector(".char-text");
@@ -1170,7 +1972,49 @@ function charCell(c, gi, ki, nr, n, idx) {
       const up = el.querySelector(".src-up");
       if (up) up.onclick = () => change(() => { const L = ch(bySlug(slug)).sources; L.unshift(...L.splice(j, 1)); });
     });
-    t.querySelector(".src-add").onclick = () => addSource(slug, charRef(bySlug(slug), key));
+    // inline bron toevoegen (zonder popup)
+    const addBtn = t.querySelector(".src-add");
+    addBtn.onclick = () => {
+      const inp = document.createElement("input");
+      inp.className = "src-inline";
+      inp.placeholder = "plak link… (Enter)";
+      inp.spellcheck = false;
+      addBtn.replaceWith(inp);
+      inp.focus();
+      let done = false;
+      const finish = commit => {
+        if (done) return;
+        done = true;
+        const val = commit ? inp.value.trim() : "";
+        if (val) {
+          const { urls } = parseQuickInput(val);
+          const ref = charRef(bySlug(slug), key);
+          if (urls.length) urls.forEach(u => addSource(slug, ref, u, false));
+          else addSource(slug, ref, val, false);
+        } else {
+          inp.replaceWith(addBtn);
+        }
+      };
+      inp.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+      inp.addEventListener("blur", () => finish(true));
+    };
+
+    const mv = t.querySelector(".char-move");
+    if (mv) mv.onchange = e => {
+      if (e.target.value === "") return;
+      const tg = +e.target.value;
+      change(() => {
+        const s = bySlug(slug);
+        const [moved] = s.sections[gi].characters.splice(ki, 1);
+        s.sections[tg].characters.push(moved);
+        syncChars(s);
+      });
+      toast(`Verplaatst naar “${c.sections[tg].title || "groep"}”`);
+    };
+
     t.querySelector(".char-tools").onclick = e => {
       const act = e.target.dataset && e.target.dataset.act;
       if (act === "img") pickFiles(files => addCharFiles(slug, charRef(bySlug(slug), key), files, null));
@@ -1192,13 +2036,18 @@ function charCell(c, gi, ki, nr, n, idx) {
     e.stopPropagation();
     e.dataTransfer.dropEffect = dragSrc ? "move" : "copy";
     clearMarks();
-    const r = cell.getBoundingClientRect();
-    showCaret(cell, !b || e.clientX > r.left + r.width / 2);
+    if (b) {
+      const r = cell.getBoundingClientRect();
+      showCaret(cell, e.clientX > r.left + r.width / 2);
+    } else {
+      cell.classList.add("drop-into");
+    }
   });
-  cell.addEventListener("dragleave", e => { if (!cell.contains(e.relatedTarget)) clearMarks(); });
+  cell.addEventListener("dragleave", e => { if (!cell.contains(e.relatedTarget)) { cell.classList.remove("drop-into"); clearMarks(); } });
   cell.addEventListener("drop", async e => {
     e.preventDefault();
     e.stopPropagation();
+    cell.classList.remove("drop-into");
     const r = cell.getBoundingClientRect();
     const at = b ? n + (e.clientX > r.left + r.width / 2 ? 1 : 0) : 0;
     clearMarks();
@@ -1256,19 +2105,32 @@ function editSource(slug, key, j) {
   });
 }
 
-// een bron erbij; de naam (eerst de website) staat dan geselecteerd, zodat je hem meteen kunt overtypen
-function addSource(slug, ref, url) {
+// een bron erbij; haalt op de achtergrond de echte paginatitel op
+function addSource(slug, ref, url, focus = true) {
   if (url == null) url = prompt("Adres van de bron (https://…):", "");
   url = fixUrl(url);
   if (!url) return;
   let field = "";
+  let pair = null;
+  const placeholder = domain(url);
   change(() => {
     const s = bySlug(slug), k = charAt(s, ref);
     if (!k) return;
-    (k.sources ||= []).push([domain(url), url]);
+    pair = [placeholder, url];
+    (k.sources ||= []).push(pair);
     field = `s.${keyOf(s, k)}.${k.sources.length - 1}`;
   });
-  if (field) focusField(slug, field, true);
+  if (focus && field) focusField(slug, field, true);
+  if (pair) {
+    fetchMetaInBg(url, realTitle => {
+      if (pair[0] !== placeholder) return;
+      pair[0] = realTitle;
+      scheduleSave();
+      document.querySelectorAll(`[data-link-url="${CSS.escape(url)}"]`).forEach(el => {
+        if (document.activeElement !== el && el.textContent === placeholder) el.textContent = realTitle;
+      });
+    });
+  }
 }
 
 async function addCharFiles(slug, ref, files, at) {
@@ -1708,10 +2570,26 @@ function findAll(q) {
   cols.forEach(c => {
     if (hit(c.title) || hit(c.question) || hit(c.text)) out.push({ slug: c.slug, label: c.title || c.slug, sub: pageName(pageOf(c)) });
     c.images.forEach((f, idx) => { if (hit(f.split("/").pop())) out.push({ slug: c.slug, kind: "images", idx, label: f.split("/").pop(), sub: c.title }); });
-    (c.links || []).forEach((l, idx) => { if (hit(l.title) || hit(l.url)) out.push({ slug: c.slug, kind: "links", idx, label: l.title, sub: c.title }); });
-    if (isChars(c)) c.sections.forEach((g, gi) => g.characters.forEach((k, ki) => {
-      if (hit(k.name) || hit(k.by) || hit(k.text)) out.push({ slug: c.slug, kind: "char", key: `${gi}.${ki}`, label: k.name || "naamloos", sub: c.title });
-    }));
+    (c.links || []).forEach((l, idx) => {
+      if (hit(l.title) || hit(l.url) || hit(l.note) || hit(l.tag)) {
+        out.push({ slug: c.slug, kind: isChars(c) ? "reading" : "links", idx, label: l.title || domain(l.url), sub: isChars(c) ? "Bronnen & leeslijst" : c.title });
+      }
+    });
+    if (isChars(c)) {
+      if (c.notes) (c.notes.items || []).forEach(it => {
+        if (hit(it[0]) || hit(it[1])) out.push({ slug: c.slug, kind: "charsec", id: "char-notes", nav: "notes", label: it[0] || it[1], sub: c.notes.title || "Wat opvalt" });
+      });
+      c.sections.forEach((g, gi) => {
+        if (hit(g.title) || hit(g.text)) out.push({ slug: c.slug, kind: "charsec", id: "char-grp-" + gi, nav: "g:" + gi, label: g.title || "Groep " + (gi + 1), sub: c.title });
+        (g.characters || []).forEach((k, ki) => {
+          const srcHit = (k.sources || []).some(([lb, u]) => hit(lb) || hit(u));
+          if (hit(k.name) || hit(k.by) || hit(k.text) || srcHit) out.push({ slug: c.slug, kind: "char", key: `${gi}.${ki}`, nav: "g:" + gi, label: k.name || "naamloos", sub: g.title || c.title });
+        });
+        (g.links || []).forEach(l => {
+          if (hit(l.title) || hit(l.url) || hit(l.note)) out.push({ slug: c.slug, kind: "charsec", id: "char-grp-" + gi, nav: "g:" + gi, label: l.title || domain(l.url), sub: (g.title || "Groep") + " · link" });
+        });
+      });
+    }
   });
   return out;
 }
@@ -1719,9 +2597,14 @@ function findAll(q) {
 function goTo(r) {
   const c = bySlug(r.slug);
   if (!c) return;
+  if (r.nav && charFold.has(r.nav)) { charFold.delete(r.nav); saveCharFold(); }
+  if (r.kind === "reading" && charFold.has("reading")) { charFold.delete("reading"); saveCharFold(); }
   if (page !== pageOf(c)) setPage(pageOf(c));
+  else if (r.nav || r.kind === "reading") render();
   const sec = document.getElementById("sec-" + r.slug);
   const el = sec && (r.kind === "char" ? sec.querySelector(`.char[data-k="${r.key}"]`)
+    : r.kind === "charsec" ? document.getElementById(r.id)
+    : r.kind === "reading" ? sec.querySelector(`.char-reading-item[data-idx="${r.idx}"]`)
     : r.kind ? sec.querySelector(`.gallery[data-kind="${r.kind}"] > .cell[data-idx="${r.idx}"]`) : sec.querySelector(".theme-title"));
   if (!el) return;
   el.scrollIntoView({ block: r.kind ? "center" : "start", behavior: "instant" });
@@ -1765,18 +2648,31 @@ function onPaste(e) {
   const now = new Date(), stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
   const files = [...(e.clipboardData.files || [])].map((f, i) => /^image\.\w+$/.test(f.name)
     ? new File([f], `geplakt ${stamp}${i ? " " + (i + 1) : ""}.${f.name.split(".").pop()}`, { type: f.type }) : f);
-  const urls = (e.clipboardData.getData("text/plain") || "").split(/\s+/).filter(u => /^https?:\/\/\S+$/i.test(u));
+  const rawText = e.clipboardData.getData("text/plain") || "";
+  const { urls } = parseQuickInput(rawText);
   if (!files.length && !urls.length) return;
   e.preventDefault();
-  if (isChars(bySlug(slug))) {
-    const ref = mouseChar && mouseChar.slug === slug && charRef(bySlug(slug), mouseChar.key);
-    if (!ref) return toast("Zet je muis op een karakter en plak dan: het beeld of de link komt bij dat karakter.", true);
-    toast(`Plakken bij “${ref.name || "naamloos"}”…`);
-    if (files.length) return addCharFiles(slug, ref, files, null);
-    (async () => { for (const u of urls) await fetchCharImage(slug, ref, u, null); })();
+  const c = bySlug(slug);
+  if (isChars(c)) {
+    const ref = mouseChar && mouseChar.slug === slug && charRef(c, mouseChar.key);
+    if (files.length) {
+      if (!ref) return toast("Zet je muis op een karakter en plak dan: het beeld komt bij dat karakter.", true);
+      toast(`Plakken bij “${ref.name || "naamloos"}”…`);
+      return addCharFiles(slug, ref, files, null);
+    }
+    if (ref) {
+      toast(`Plakken bij “${ref.name || "naamloos"}”…`);
+      (async () => { for (const u of urls) await fetchCharImage(slug, ref, u, null); })();
+      return;
+    }
+    // niet boven een specifiek karakter? plak de link(s) direct in de groep onder je muis, of het gekozen doel van de linkbalk
+    const target = mouseGroup && mouseGroup.slug === slug
+      ? (mouseGroup.reading ? "reading" : "g:" + mouseGroup.gi)
+      : getQuickTarget(c);
+    quickAddLinks(slug, rawText, "", target);
     return;
   }
-  toast(`Plakken in “${bySlug(slug).title}”…`);
+  toast(`Plakken in “${c.title}”…`);
   if (files.length) return uploadFiles(slug, files, null);
   (async () => { for (const u of urls) await (isImage(u.split(/[?#]/)[0]) ? fetchImage(slug, u, newFirst(bySlug(slug)) ? 0 : null) : addLink(slug, u)); })();
 }
@@ -2096,6 +2992,12 @@ function uniqueSlug(base) {
 function newSection() {
   if (page === "index") return pickModel();
   if (page === NOTES_PAGE) return addBlock();
+  if (onPage().length === 1 && isChars(onPage()[0])) {
+    const c = onPage()[0];
+    change(() => bySlug(c.slug).sections.push({ title: "", text: "", characters: [], links: [] }));
+    focusField(c.slug, `g.${bySlug(c.slug).sections.length - 1}.title`);
+    return;
+  }
   let sec;
   let at;
   if (page === "24days") {
@@ -2254,8 +3156,12 @@ function bindGlobal() {
   document.addEventListener("beforepaste", e => { if (!inField(e.target)) e.preventDefault(); });
   document.addEventListener("pointerover", e => {
     const t = e.target.closest && e.target.closest(".theme"), k = t && e.target.closest("[data-k]");
+    const grp = t && e.target.closest(".char-section[data-gi]");
+    const rdg = t && e.target.closest(".char-reading");
     if (t) mouseSec = t.dataset.slug || "";
     mouseChar = k ? { slug: t.dataset.slug, key: k.dataset.k } : null;
+    mouseGroup = grp ? { slug: t.dataset.slug, gi: +grp.dataset.gi }
+      : rdg ? { slug: t.dataset.slug, reading: true } : null;
   });
   // grootte van de tegels
   const size = $("#size"), saved = +localStorage.getItem("archief-tile");
@@ -2271,7 +3177,13 @@ function bindGlobal() {
   setNav(localStorage.getItem("archief-nav") !== "0");
   $("#viewBtn").onclick = () => {
     const cur = page !== "index" && document.querySelector(".nav-item.on");
-    window.open(`${location.origin}/${pageFile(page)}${cur ? "#" + encodeURIComponent(cur.dataset.slug) : ""}`, "_blank");
+    let hash = "";
+    if (cur && cur.dataset.slug) hash = "#" + encodeURIComponent(cur.dataset.slug);
+    else if (cur && cur.dataset.nav) {
+      const n = cur.dataset.nav;
+      hash = n === "notes" ? "#char-notes" : n === "reading" ? "#char-reading" : n.startsWith("g:") ? "#char-grp-" + n.slice(2) : "";
+    }
+    window.open(`${location.origin}/${pageFile(page)}${hash}`, "_blank");
   };
   $("#conflictReload").onclick = async () => {
     conflict = false;

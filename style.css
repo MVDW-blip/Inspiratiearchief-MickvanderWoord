@@ -338,15 +338,106 @@ body.across-tiny .gallery:not(.link-gallery) .cell figcaption { display: none; }
 .link-block:hover .link-title { color: #444; }
 
 /* ---------- Karakters: per groep een raster zoals bij de thema's, met de uitleg onder het beeld ---------- */
-.char-section { padding-top: calc(var(--gap-y) * 1.5); }
+.char-bar {
+  margin-top: clamp(20px, 2.4vw, 34px);
+  padding: 12px 0;
+  border-top: 1px solid var(--mid);
+  border-bottom: 1px solid var(--mid);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+.char-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.char-toc a { color: var(--muted); white-space: nowrap; }
+.char-toc a:hover { color: #444; }
+.char-toc a span { opacity: 0.55; margin-left: 3px; font-variant-numeric: tabular-nums; }
+.char-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.char-filter {
+  width: 150px;
+  padding: 4px 7px;
+  border: 1px solid var(--mid);
+  background: var(--bg);
+  color: #444;
+  font: inherit;
+  letter-spacing: 0.02em;
+}
+.char-filter:focus { outline: 1px solid var(--ink); border-color: var(--ink); }
+.char-filter::placeholder { color: #b5b5b5; }
+.char-seg {
+  display: inline-flex;
+  border: 1px solid var(--mid);
+}
+.char-seg button {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.char-seg button:hover { color: #444; }
+.char-seg button.on { background: var(--soft); color: #444; font-weight: 700; }
+.char-ctrl-btn { padding: 4px 6px; color: var(--muted); }
+.char-ctrl-btn:hover { color: #444; }
+
+.char-section {
+  margin-top: clamp(36px, 4.4vw, 72px);
+  padding-top: clamp(20px, 2.4vw, 34px);
+  border-top: 1px solid var(--mid);
+  scroll-margin-top: 28px;
+}
+.char-section:first-child { margin-top: clamp(24px, 3vw, 40px); border-top: 0; padding-top: 0; }
+.char-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.char-sec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 4px 2px 0;
+}
+.char-sec-toggle:hover { color: #444; }
+.char-sec-toggle i {
+  display: inline-block;
+  font-style: normal;
+  transition: transform 0.15s ease;
+}
+.char-section.collapsed .char-sec-toggle i { transform: rotate(-90deg); }
 .char-section h3 {
   margin: 0;
   font-weight: 700;
   font-size: clamp(14px, 0.3vw + 12px, 17px);
   line-height: 1.35;
+  color: #444;
 }
-.char-intro { margin: 6px 0 0; max-width: 560px; font-weight: 300; line-height: 1.4; }
-.char-section > .gallery { padding-top: clamp(20px, 2vw, 32px); }
+.char-sec-count {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #a3a3a3;
+  font-variant-numeric: tabular-nums;
+}
+.char-intro { margin: 6px 0 0; max-width: 600px; font-weight: 300; line-height: 1.4; }
+.char-section.collapsed > .char-body-wrap { display: none; }
+.char-body-wrap > .gallery { padding-top: clamp(20px, 2vw, 32px); }
 /* naam en blauwe link naast elkaar; past het niet, dan komt de link netjes op de volgende regel */
 .char-section .cell figcaption { display: flex; flex-wrap: wrap; column-gap: 8px; }
 .char-section .img-link { margin-left: 0; }
@@ -354,13 +445,39 @@ body.across-tiny .gallery:not(.link-gallery) .cell figcaption { display: none; }
 .char-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: clamp(24px, 2.4vw, 40px) var(--gap-x);
-  padding-top: clamp(20px, 2vw, 32px);
+  gap: clamp(20px, 2.2vw, 36px) var(--gap-x);
+  padding-top: clamp(16px, 1.8vw, 28px);
 }
 .char-note { max-width: 420px; margin: 0; font-weight: 300; line-height: 1.4; }
-.char-note b { font-weight: 700; }
+.char-note b { font-weight: 700; color: #444; }
 .char { scroll-margin-top: 64px; }
-/* karakter zonder beeld: een grijs vak met zijn naam (zoals een link zonder voorbeeld) */
+/* karakter zonder beeld: compacte tekstkaart in plaats van een groot grijs vlak */
+.char-text-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: clamp(18px, 2vw, 28px) var(--gap-x);
+  padding-top: clamp(20px, 2.2vw, 32px);
+}
+.char-card {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--mid);
+  min-width: 0;
+}
+.char-card figcaption {
+  padding-top: 0;
+  font-size: 12px;
+  color: #444;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.char-card figcaption .char-nr {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.char-card .img-link { font-weight: 400; font-size: 11px; }
 .char-empty {
   width: 100%;
   aspect-ratio: 1;
@@ -375,12 +492,119 @@ body.across-tiny .gallery:not(.link-gallery) .cell figcaption { display: none; }
 }
 .char-text { padding-top: 8px; max-width: 420px; }
 .char-text p { margin: 0; font-weight: 300; line-height: 1.4; }
-.char-text .char-by { margin-bottom: 4px; font-size: 11px; font-weight: 400; letter-spacing: 0.04em; }
+.char-text .char-by { margin-bottom: 4px; font-size: 11px; font-weight: 400; letter-spacing: 0.04em; color: var(--muted); }
 .char-src { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-top: 6px; font-size: 11px; letter-spacing: 0.04em; }
 body.across-tiny .gallery:not(.link-gallery) .char-text { display: none; }
 .char:target figcaption { text-decoration: underline; text-underline-offset: 3px; }
 .lb-cap b { font-weight: 700; }
 .lb-cap a { margin-left: 8px; }
+
+/* links binnen een groep */
+.char-glinks {
+  margin-top: clamp(16px, 1.8vw, 26px);
+  max-width: 900px;
+}
+.char-glinks-head {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #a3a3a3;
+  margin: 0 0 6px;
+}
+.char-glink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 7px 0;
+  border-top: 1px dotted var(--mid);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.char-glink:last-child { border-bottom: 1px dotted var(--mid); }
+.char-glink-title { color: var(--link); font-weight: 400; }
+.char-glink-title:hover { text-decoration: underline; }
+.char-glink-domain { font-size: 11px; letter-spacing: 0.03em; color: #a3a3a3; }
+.char-glink-note { flex-basis: 100%; font-size: 12px; font-weight: 300; color: var(--ink); padding-top: 2px; }
+
+/* leeslijst / algemene bronnen op karakters.html */
+.char-reading-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 12px;
+}
+.char-tag-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  border: 1px solid var(--mid);
+}
+.char-tag-btn:hover { color: #444; }
+.char-tag-btn.on { background: var(--soft); color: #444; border-color: var(--ink); font-weight: 700; }
+.char-reading-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 0 var(--gap-x);
+  padding-top: 16px;
+}
+.char-reading-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px dotted var(--mid);
+  min-width: 0;
+}
+.char-reading-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.char-reading-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.char-reading-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.char-reading-title { font-size: 13px; color: var(--link); line-height: 1.3; }
+.char-reading-title:hover { text-decoration: underline; }
+.char-reading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 11px; letter-spacing: 0.03em; color: #a3a3a3; }
+.char-reading-tag {
+  padding: 1px 5px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+.char-reading-note { margin: 2px 0 0; font-size: 12px; font-weight: 300; color: var(--ink); line-height: 1.35; }
+
+/* compacte lijstweergave voor karakters (onderzoek & links snel scannen) */
+.chars.view-list .char-body-wrap > .gallery,
+.chars.view-list .char-text-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-top: 14px;
+}
+.chars.view-list .char-body-wrap > .gallery + .char-text-grid { padding-top: 0; }
+.chars.view-list .cell {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 14px;
+  row-gap: 2px;
+  padding: 10px 0;
+  border-top: 1px dotted var(--mid);
+  align-items: start;
+}
+.chars.view-list .cell.char-card { grid-template-columns: minmax(0, 1fr); border-top: 1px dotted var(--mid); }
+.chars.view-list .cell .cell-img { grid-row: 1 / span 3; width: 56px; height: 56px; aspect-ratio: 1; background: var(--soft); }
+.chars.view-list .cell figcaption { padding-top: 0; color: #444; font-weight: 700; font-size: 12px; }
+.chars.view-list .cell figcaption .img-link { font-weight: 400; font-size: 11px; }
+.chars.view-list .cell .char-text { padding-top: 2px; max-width: 720px; }
+.chars.view-list .cell:not(.char) { display: none; } /* extra beelden van hetzelfde karakter verbergen in lijstweergave */
+.char-hidden { display: none !important; }
+.char-empty-filter { padding: 24px 0; font-size: 12px; color: var(--muted); }
 
 /* blauwe links in tekst ([tekst](url) in data.js) en naar buiten */
 .text-link, .ext-link { color: var(--link); }

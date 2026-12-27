@@ -1,7 +1,7 @@
 // De zwevende 3D-objecten op de index, in metaal.
 // Ze drijven vrij over de pagina, om het vierkant met beelden heen, botsen op elkaar,
 // en een klik erop opent hun eigen pagina.
-// Nieuw object? Voeg een regel toe in objects.js (stl of obj), of gebruik "+ Pagina" in de Archief Editor.
+// Nieuw object? Voeg een regel toe in objects.js (stl, obj of glb), of gebruik "+ Pagina" in de Archief Editor.
 
 // glass: true maakt een object van glas in plaats van metaal.
 // sway: true laat het wiegen in plaats van ronddraaien (voor iets dat je moet kunnen lezen).
@@ -61,11 +61,35 @@ async function loadBuffer(o) {
   }
 }
 
+let gltfLoader = null;
+async function getGLTFLoader() {
+  if (!gltfLoader) {
+    const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+      import("three/addons/loaders/GLTFLoader.js"),
+      import("three/addons/loaders/DRACOLoader.js"),
+    ]);
+    const draco = new DRACOLoader();
+    draco.setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/");
+    gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(draco);
+  }
+  return gltfLoader;
+}
+
 // Van bestand naar een metalen object, gecentreerd en passend in beeld
 async function loadModel(o, metal, inner) {
   const buf = await loadBuffer(o);
   let obj;
-  if (/\.obj$/i.test(o.model)) {
+  if (/\.gl(b|tf)$/i.test(o.model)) {
+    const loader = await getGLTFLoader();
+    const gltf = await new Promise((ok, fail) => loader.parse(buf, "", ok, fail));
+    obj = gltf.scene;
+    obj.traverse(m => {
+      if (!m.isMesh) return;
+      if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
+      m.material = metal;
+    });
+  } else if (/\.obj$/i.test(o.model)) {
     obj = new OBJLoader().parse(new TextDecoder().decode(buf));
     obj.traverse(m => {
       if (!m.isMesh) return;
@@ -86,6 +110,7 @@ async function loadModel(o, metal, inner) {
       m.add(body);
     });
   }
+  obj.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(obj);
   const center = bb.getCenter(new THREE.Vector3());
   const size = bb.getSize(new THREE.Vector3());

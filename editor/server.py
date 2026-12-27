@@ -262,6 +262,11 @@ def refs(cols, objs=()):
             for u in (l.get("image"), l.get("url")):
                 if is_local(u):
                     out.add(posixpath.normpath(u))
+        for g in c.get("sections", []) or []:
+            for l in g.get("links", []) or []:
+                for u in (l.get("image"), l.get("url")):
+                    if is_local(u):
+                        out.add(posixpath.normpath(u))
         for e in c.get("embeds", []) or []:
             if is_local(e.get("url")):
                 out.add(posixpath.normpath(e["url"]))
@@ -402,13 +407,13 @@ def meta_tags(doc):
     return out
 
 
-def link_preview(url):
+def link_preview(url, fetch_image=True):
     if not re.match(r"^https?://", url or "", re.I):
         raise ApiError("dat is geen webadres (begin met https://)")
     with tempfile.TemporaryDirectory() as td:
         page = Path(td) / "page.html"
-        final, ctype = curl(url, page)
-        title, img = "", ""
+        final, ctype = curl(url, page, max_time=15 if not fetch_image else 25)
+        title, desc, img = "", "", ""
         if "html" in ctype or not ctype:
             doc = page.read_bytes()[:3_000_000].decode("utf-8", "replace")
             m = meta_tags(doc)
@@ -416,32 +421,34 @@ def link_preview(url):
             if not title:
                 t = re.search(r"<title[^>]*>(.*?)</title>", doc, re.I | re.S)
                 title = html.unescape(re.sub(r"\s+", " ", t[1])).strip() if t else ""
-            img = m.get("og:image") or m.get("og:image:url") or m.get("twitter:image") or m.get("twitter:image:src") or ""
-            if not img:
-                ln = re.search(r"<link[^>]+rel=[\"']image_src[\"'][^>]*href=[\"']([^\"']+)", doc, re.I)
-                img = html.unescape(ln[1]) if ln else ""
-            wiki = re.match(r"https?://([a-z\-]+)\.(?:m\.)?wikipedia\.org/wiki/([^?#]+)", final)
-            if not img and wiki:
-                # Wikipedia heeft niet altijd og:image; de samenvatting heeft wel het hoofdbeeld
-                sj = Path(td) / "summary.json"
-                try:
-                    curl(f"https://{wiki[1]}.wikipedia.org/api/rest_v1/page/summary/{wiki[2]}", sj)
-                    info = json.loads(sj.read_text(encoding="utf-8"))
-                    img = (info.get("originalimage") or info.get("thumbnail") or {}).get("source", "")
-                except (ApiError, ValueError):
-                    pass
-            if not img:
-                # laatste redmiddel: het eerste grote beeld op de pagina
-                for tag in re.findall(r"<img\b[^>]*>", doc, re.I):
-                    w = re.search(r"\bwidth=[\"']?(\d+)", tag)
-                    s = re.search(r"\bsrc=[\"']([^\"']+)", tag)
-                    if s and w and int(w[1]) >= 300 and not s[1].startswith("data:"):
-                        img = html.unescape(s[1])
-                        break
-        elif ctype.startswith("image/"):
+            desc = m.get("og:description") or m.get("twitter:description") or m.get("description") or ""
+            if fetch_image:
+                img = m.get("og:image") or m.get("og:image:url") or m.get("twitter:image") or m.get("twitter:image:src") or ""
+                if not img:
+                    ln = re.search(r"<link[^>]+rel=[\"']image_src[\"'][^>]*href=[\"']([^\"']+)", doc, re.I)
+                    img = html.unescape(ln[1]) if ln else ""
+                wiki = re.match(r"https?://([a-z\-]+)\.(?:m\.)?wikipedia\.org/wiki/([^?#]+)", final)
+                if not img and wiki:
+                    # Wikipedia heeft niet altijd og:image; de samenvatting heeft wel het hoofdbeeld
+                    sj = Path(td) / "summary.json"
+                    try:
+                        curl(f"https://{wiki[1]}.wikipedia.org/api/rest_v1/page/summary/{wiki[2]}", sj)
+                        info = json.loads(sj.read_text(encoding="utf-8"))
+                        img = (info.get("originalimage") or info.get("thumbnail") or {}).get("source", "")
+                    except (ApiError, ValueError):
+                        pass
+                if not img:
+                    # laatste redmiddel: het eerste grote beeld op de pagina
+                    for tag in re.findall(r"<img\b[^>]*>", doc, re.I):
+                        w = re.search(r"\bwidth=[\"']?(\d+)", tag)
+                        s = re.search(r"\bsrc=[\"']([^\"']+)", tag)
+                        if s and w and int(w[1]) >= 300 and not s[1].startswith("data:"):
+                            img = html.unescape(s[1])
+                            break
+        elif ctype.startswith("image/") and fetch_image:
             img = final
         image = ""
-        if img:
+        if fetch_image and img:
             img = urllib.parse.urljoin(final, img)
             raw = Path(td) / "img"
             try:
@@ -456,7 +463,7 @@ def link_preview(url):
                     image = out.relative_to(ROOT).as_posix()
             except ApiError:
                 pass
-        return {"title": title, "image": image, "url": url}
+        return {"title": title, "description": desc[:240], "image": image, "url": url}
 
 
 # ---------------------------------------------------------------- git
@@ -888,7 +895,8 @@ class Handler(BaseHTTPRequestHandler):
         return place_file(body.get("folder", ""), body.get("sub", ""), name, write)
 
     def api_post_link(self, q):
-        return link_preview(self.read_json().get("url", "").strip())
+        b = self.read_json()
+        return link_preview(b.get("url", "").strip(), fetch_image=not b.get("metaOnly"))
 
     def api_post_move(self, q):
         """Verplaatst (of kopieert) een beeld naar de map van een andere sectie."""

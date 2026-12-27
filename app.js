@@ -223,59 +223,285 @@ function makeLinkBlock(c, link, i) {
   return a;
 }
 
-/* ---------- Karakters: per groep een raster, zoals bij de thema's ---------- */
-// Onder elk beeld de naam met een blauwe link naar de bron, en daaronder de uitleg. Een karakter zonder beeld
-// krijgt een grijs vak met zijn naam. Heeft een karakter meer beelden, dan staat de uitleg onder het eerste.
+/* ---------- Karakters: per groep een raster, overzichtelijk gegroepeerd met snelle navigatie ---------- */
+// Onder elk beeld de naam met een blauwe link naar de bron, en daaronder de uitleg. Karakters zonder beeld
+// staan als compacte tekstkaart onder het raster. Elke groep kan ook eigen links hebben, en onderaan staat
+// de leeslijst als gestructureerde bronnenlijst.
 function makeCharacters(c) {
   const box = document.createElement("div");
   box.className = "chars";
   // alle beelden in de volgorde van de pagina: daarmee blader je in het grote beeld
   const items = c.sections.flatMap(s => s.characters.flatMap(k => (k.images || []).map(b => ({ c, f: b.file }))));
-  if (c.notes) {
-    box.insertAdjacentHTML("beforeend", `
-      <section class="char-section">
-        <h3>${esc(c.notes.title)}</h3>
-        <div class="char-grid">${c.notes.items.map(([b, t]) => `<p class="char-note"><b>${esc(b)}</b> ${esc(t)}</p>`).join("")}</div>
-      </section>`);
+  const links = c.links || [];
+
+  // inhoudsopgave + filter + raster/lijst-wissel
+  const bar = document.createElement("div");
+  bar.className = "char-bar";
+  const tocParts = [];
+  if (c.notes && (c.notes.items || []).length) {
+    tocParts.push(`<a href="#char-notes">${esc(c.notes.title || "Wat opvalt")}<span>${c.notes.items.length}</span></a>`);
   }
+  c.sections.forEach((s, gi) => {
+    const n = (s.characters || []).length + (s.links || []).length;
+    tocParts.push(`<a href="#char-grp-${gi}">${esc(s.title || "Groep " + (gi + 1))}${n ? `<span>${n}</span>` : ""}</a>`);
+  });
+  if (links.length) {
+    tocParts.push(`<a href="#char-reading">Bronnen &amp; leeslijst<span>${links.length}</span></a>`);
+  }
+  bar.innerHTML = `
+    <nav class="char-toc" aria-label="onderdelen">${tocParts.join("")}</nav>
+    <div class="char-controls">
+      <input class="char-filter" type="search" placeholder="filter op naam of bron…" aria-label="Filter karakters en bronnen">
+      <span class="char-seg" role="group" aria-label="weergave">
+        <button type="button" data-view="grid" class="on">Raster</button>
+        <button type="button" data-view="list">Lijst</button>
+      </span>
+      <button type="button" class="char-ctrl-btn" data-fold="toggle">Inklappen</button>
+    </div>`;
+  box.appendChild(bar);
+
+  const sections = [];
+
+  if (c.notes && (c.notes.items || []).length) {
+    const ns = document.createElement("section");
+    ns.className = "char-section";
+    ns.id = "char-notes";
+    ns.innerHTML = `
+      <div class="char-sec-head">
+        <button type="button" class="char-sec-toggle" aria-expanded="true" aria-label="Klap in of uit"><i>▾</i></button>
+        <h3>${esc(c.notes.title)}</h3>
+        <span class="char-sec-count">${c.notes.items.length}</span>
+      </div>
+      <div class="char-body-wrap">
+        <div class="char-grid">${c.notes.items.map(([b, t]) => `<p class="char-note" data-search="${esc((b + " " + t).toLowerCase())}"><b>${esc(b)}</b> ${esc(t)}</p>`).join("")}</div>
+      </div>`;
+    box.appendChild(ns);
+    sections.push(ns);
+  }
+
   let order = 0;
-  c.sections.forEach(s => {
+  c.sections.forEach((s, gi) => {
+    const chars = s.characters || [];
+    const glinks = s.links || [];
+    const withImg = chars.filter(k => (k.images || []).length > 0);
+    const noImg = chars.filter(k => !(k.images || []).length);
+    const countParts = [];
+    if (chars.length) countParts.push(`${chars.length}`);
+    if (glinks.length) countParts.push(`${glinks.length} ${glinks.length === 1 ? "link" : "links"}`);
+
     const sec = document.createElement("section");
     sec.className = "char-section";
-    sec.innerHTML = `<h3>${esc(s.title)}</h3><p class="char-intro">${esc(s.text)}</p><div class="gallery"></div>`;
-    const grid = sec.querySelector(".gallery");
-    s.characters.forEach(k => {
-      const imgs = k.images || [];
-      if (!imgs.length) grid.appendChild(charCell(c, k, null, items, order++));
-      imgs.forEach((b, n) => grid.appendChild(charCell(c, k, n === 0 ? b : null, items, order++, b.file)));
-    });
+    sec.id = "char-grp-" + gi;
+    sec.innerHTML = `
+      <div class="char-sec-head">
+        <button type="button" class="char-sec-toggle" aria-expanded="true" aria-label="Klap in of uit"><i>▾</i></button>
+        <h3>${esc(s.title)}</h3>
+        ${countParts.length ? `<span class="char-sec-count">${esc(countParts.join(" · "))}</span>` : ""}
+      </div>
+      ${s.text ? `<p class="char-intro">${richText(s.text)}</p>` : ""}
+      <div class="char-body-wrap"></div>`;
+    const body = sec.querySelector(".char-body-wrap");
+
+    if (withImg.length) {
+      const grid = document.createElement("div");
+      grid.className = "gallery";
+      withImg.forEach(k => {
+        (k.images || []).forEach((b, n) => grid.appendChild(charCell(c, k, n === 0 ? b : null, items, order++, b.file)));
+      });
+      body.appendChild(grid);
+    }
+
+    if (noImg.length) {
+      const tgrid = document.createElement("div");
+      tgrid.className = "char-text-grid";
+      noImg.forEach(k => tgrid.appendChild(charCell(c, k, null, items, order++)));
+      body.appendChild(tgrid);
+    }
+
+    if (glinks.length) {
+      const lw = document.createElement("div");
+      lw.className = "char-glinks";
+      lw.innerHTML = `<p class="char-glinks-head">Links</p>` + glinks.map(l => {
+        const search = `${l.title || ""} ${l.url || ""} ${l.note || ""}`.toLowerCase();
+        return `<div class="char-glink" data-search="${esc(search)}">
+          <a class="char-glink-title" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title || domain(l.url))}</a>
+          <span class="char-glink-domain">${esc(domain(l.url))} ↗</span>
+          ${l.note ? `<span class="char-glink-note">${esc(l.note)}</span>` : ""}
+        </div>`;
+      }).join("");
+      body.appendChild(lw);
+    }
+
     box.appendChild(sec);
+    sections.push(sec);
   });
+
+  // gestructureerde leeslijst & algemene bronnen
+  if (links.length) {
+    const tags = [...new Set(links.map(l => (l.tag || "").trim()).filter(Boolean))];
+    const rs = document.createElement("section");
+    rs.className = "char-section char-reading";
+    rs.id = "char-reading";
+    rs.innerHTML = `
+      <div class="char-sec-head">
+        <button type="button" class="char-sec-toggle" aria-expanded="true" aria-label="Klap in of uit"><i>▾</i></button>
+        <h3>Bronnen &amp; leeslijst</h3>
+        <span class="char-sec-count">${links.length}</span>
+      </div>
+      <div class="char-body-wrap">
+        ${tags.length ? `<div class="char-reading-tags"><button type="button" class="char-tag-btn on" data-tag="">alles</button>${tags.map(t => `<button type="button" class="char-tag-btn" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
+        <div class="char-reading-list"></div>
+      </div>`;
+    const list = rs.querySelector(".char-reading-list");
+    links.forEach(l => {
+      const item = document.createElement("article");
+      item.className = "char-reading-item";
+      item.dataset.tag = (l.tag || "").trim();
+      item.dataset.search = `${l.title || ""} ${l.url || ""} ${l.tag || ""} ${l.note || ""}`.toLowerCase();
+      const where = l.download ? l.url.split("/").pop() : domain(l.url);
+      item.innerHTML = `
+        ${l.image ? `<a class="char-reading-thumb" href="${esc(l.url)}" target="_blank" rel="noopener"><img src="${encodeURI(l.image)}" alt="" loading="lazy"></a>` : ""}
+        <div class="char-reading-body">
+          <a class="char-reading-title" href="${esc(l.url)}"${l.download ? ` download="${esc(where)}"` : ` target="_blank" rel="noopener"`}>${esc(l.title || where)}</a>
+          <div class="char-reading-meta"><span>${esc(where)} ${l.download ? "↓" : "↗"}</span>${l.tag ? `<span class="char-reading-tag">${esc(l.tag)}</span>` : ""}</div>
+          ${l.note ? `<p class="char-reading-note">${esc(l.note)}</p>` : ""}
+        </div>`;
+      list.appendChild(item);
+    });
+    let activeTag = "";
+    rs.querySelectorAll(".char-tag-btn").forEach(btn => {
+      btn.onclick = () => {
+        activeTag = btn.dataset.tag;
+        rs.querySelectorAll(".char-tag-btn").forEach(b => b.classList.toggle("on", b === btn));
+        applyFilter();
+      };
+    });
+    rs._tag = () => activeTag;
+    box.appendChild(rs);
+    sections.push(rs);
+  }
+
+  // inklappen / uitklappen per groep
+  const foldBtn = bar.querySelector('[data-fold="toggle"]');
+  const syncFoldBtn = () => {
+    const allClosed = sections.every(s => s.classList.contains("collapsed"));
+    foldBtn.textContent = allClosed ? "Uitklappen" : "Inklappen";
+  };
+  sections.forEach(sec => {
+    const btn = sec.querySelector(".char-sec-toggle");
+    if (!btn) return;
+    btn.onclick = () => {
+      const closed = sec.classList.toggle("collapsed");
+      btn.setAttribute("aria-expanded", !closed);
+      syncFoldBtn();
+    };
+  });
+  foldBtn.onclick = () => {
+    const close = !sections.every(s => s.classList.contains("collapsed"));
+    sections.forEach(s => {
+      s.classList.toggle("collapsed", close);
+      const b = s.querySelector(".char-sec-toggle");
+      if (b) b.setAttribute("aria-expanded", !close);
+    });
+    syncFoldBtn();
+  };
+
+  // klik op inhoudsopgave: klap die groep automatisch open als hij ingeklapt was
+  bar.querySelectorAll(".char-toc a").forEach(a => {
+    a.addEventListener("click", () => {
+      const target = box.querySelector(a.getAttribute("href"));
+      if (target && target.classList.contains("collapsed")) {
+        target.classList.remove("collapsed");
+        const b = target.querySelector(".char-sec-toggle");
+        if (b) b.setAttribute("aria-expanded", "true");
+        syncFoldBtn();
+      }
+    });
+  });
+
+  // raster vs lijst
+  bar.querySelectorAll("[data-view]").forEach(btn => {
+    btn.onclick = () => {
+      box.classList.toggle("view-list", btn.dataset.view === "list");
+      bar.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b === btn));
+    };
+  });
+
+  // filteren op tekst en leeslijst-tag
+  const filterInp = bar.querySelector(".char-filter");
+  const emptyMsg = document.createElement("p");
+  emptyMsg.className = "char-empty-filter char-hidden";
+  emptyMsg.textContent = "Niets gevonden voor deze filter.";
+  box.appendChild(emptyMsg);
+
+  function applyFilter() {
+    const q = filterInp.value.trim().toLowerCase();
+    let anyVisible = false;
+    sections.forEach(sec => {
+      if (sec.classList.contains("char-reading")) {
+        const tag = sec._tag ? sec._tag() : "";
+        let shown = 0;
+        sec.querySelectorAll(".char-reading-item").forEach(it => {
+          const ok = (!tag || it.dataset.tag === tag) && (!q || it.dataset.search.includes(q));
+          it.classList.toggle("char-hidden", !ok);
+          if (ok) shown++;
+        });
+        sec.classList.toggle("char-hidden", !!q && !shown);
+        if (shown) anyVisible = true;
+        return;
+      }
+      const items = sec.querySelectorAll("[data-search]");
+      if (!q) {
+        items.forEach(el => el.classList.remove("char-hidden"));
+        sec.classList.remove("char-hidden");
+        anyVisible = true;
+        return;
+      }
+      let shown = 0;
+      const headMatch = (sec.querySelector("h3")?.textContent || "").toLowerCase().includes(q)
+        || (sec.querySelector(".char-intro")?.textContent || "").toLowerCase().includes(q);
+      items.forEach(el => {
+        const ok = headMatch || el.dataset.search.includes(q);
+        el.classList.toggle("char-hidden", !ok);
+        if (ok) shown++;
+      });
+      sec.classList.toggle("char-hidden", !headMatch && !shown);
+      if (headMatch || shown) {
+        sec.classList.remove("collapsed");
+        anyVisible = true;
+      }
+    });
+    emptyMsg.classList.toggle("char-hidden", !q || anyVisible);
+  }
+  filterInp.addEventListener("input", applyFilter);
+
   return box;
 }
 
 // first: het (eerste) beeld met de uitleg eronder; file zonder first: een extra beeld van hetzelfde karakter
 function charCell(c, k, first, items, order, file = first && first.file) {
   const [src0, ...more] = k.sources || [];
+  const search = [k.name, k.by, k.text, ...(k.sources || []).flat()].join(" ").toLowerCase();
   let cell;
   if (file) {
     cell = makeImageBlock(c, file, items.findIndex(it => it.f === file), items);
     cell.querySelector(".floater").setAttribute("aria-label", `${k.name} – open groot`);
   } else {
     cell = document.createElement("figure");
-    cell.className = "cell";
-    cell.innerHTML = `<div class="cell-img"><div class="floater char-empty">${esc(k.name)}</div></div><figcaption></figcaption>`;
+    cell.className = "cell char-card";
+    cell.innerHTML = `<figcaption></figcaption>`;
   }
   cell.dataset.order = order;
+  cell.dataset.search = search;
   if (src0) cell.classList.add("has-link");
-  cell.querySelector("figcaption").innerHTML = `${pad(k.nr)} ${esc(k.name)}${src0 ? ` <a class="img-link" href="${esc(src0[1])}" target="_blank" rel="noopener">${esc(domain(src0[1]))}</a>` : ""}`;
+  cell.querySelector("figcaption").innerHTML = `<span class="char-nr">${pad(k.nr)}</span> ${esc(k.name)}${src0 ? ` <a class="img-link" href="${esc(src0[1])}" target="_blank" rel="noopener">${esc(domain(src0[1]))}</a>` : ""}`;
   if (first || !file) {
     cell.id = "karakter-" + k.nr;
     cell.classList.add("char");
     cell.insertAdjacentHTML("beforeend", `
       <div class="char-text">
-        <p class="char-by">${esc(k.by)}</p>
-        <p>${esc(k.text)}</p>
+        ${k.by ? `<p class="char-by">${esc(k.by)}</p>` : ""}
+        ${k.text ? `<p>${esc(k.text)}</p>` : ""}
         ${more.length ? `<p class="char-src">${more.map(([label, url]) => out(url, label)).join("")}</p>` : ""}
       </div>`);
   }
@@ -644,8 +870,8 @@ function buildArchief() {
       });
       sec.appendChild(eg);
     }
-    // websites onderaan het thema, in een eigen rij
-    if (links.length) {
+    // websites onderaan het thema, in een eigen rij (bij karakters staan ze al gestructureerd in makeCharacters)
+    if (links.length && !c.sections) {
       const linkGrid = document.createElement("div");
       linkGrid.className = "gallery link-gallery";
       links.forEach((l, i) => linkGrid.appendChild(makeLinkBlock(c, l, i)));
