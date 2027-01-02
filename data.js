@@ -247,6 +247,7 @@ window.COLLECTIONS = [
     ],
     "folder": "images/greymatterv1",
     "images": [
+      "6-1250x1250.jpg",
       "Scherm_afbeelding 2026-12-16 om 13.08.25.jpg",
       "Friend.com_subway_ad_defaced.jpg",
       "Scherm_afbeelding 2026-12-16 om 10.48.33.jpg",
